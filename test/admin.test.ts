@@ -27,7 +27,7 @@ async function levantar(t: { after(fn: () => Promise<void>): void }) {
     };
     t.after(async () => { await puerta.cerrar(); await nx.apagar(); });
     nx.iniciar();
-    return { nx, pedir };
+    return { nx, pedir, base };
 }
 
 test('tokens: firma, vencimiento y revocación', () => {
@@ -38,6 +38,22 @@ test('tokens: firma, vencimiento y revocación', () => {
     assert.equal(verificarToken(token, 's'.repeat(40), Math.floor(Date.now() / 1000) + 10), null, 'revocado');
     const viejo = firmarToken({ sub: 'owner', rol: 'owner' }, 's'.repeat(40), -1);
     assert.equal(verificarToken(viejo.token, 's'.repeat(40), 0), null, 'vencido');
+});
+
+test('panel web /owner: se sirve con política de seguridad estricta y sin claves adentro', async (t) => {
+    const { base } = await levantar(t);
+    const r = await fetch(base + '/owner');
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+    assert.match(r.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+    assert.equal(r.headers.get('x-frame-options'), 'DENY');
+    assert.match(await r.text(), /\/owner\/app\.js/);
+    const js = await fetch(base + '/owner/app.js');
+    assert.equal(js.status, 200);
+    const codigo = await js.text();
+    assert.match(codigo, /\/v1\/sesion/);
+    assert.doesNotMatch(codigo, /\.innerHTML\s*=|insertAdjacentHTML|outerHTML/, 'nunca innerHTML: los nombres de grupos los escribe cualquiera');
+    assert.equal((await fetch(base + '/owner/otro.js')).status, 401, 'solo los 3 archivos del panel son públicos');
 });
 
 test('API: salud libre, el resto pide token; clave incorrecta da 401', async (t) => {

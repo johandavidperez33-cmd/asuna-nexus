@@ -6,6 +6,12 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
+
+const DIR_WEB = new URL('../../web/', import.meta.url);
+const PANEL = new Map<string, [string, Buffer]>(
+    ([['index.html', 'text/html; charset=utf-8'], ['app.js', 'text/javascript; charset=utf-8'], ['estilo.css', 'text/css; charset=utf-8']] as const)
+        .flatMap(([f, tipo]) => { try { return [[`/owner/${f}`, [tipo, readFileSync(new URL(f, DIR_WEB))]] as [string, [string, Buffer]]]; } catch { return []; } }),
+);
 import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
 
 /** Versión del código que está corriendo (commit corto), para saber si el servidor ya se actualizó. */
@@ -116,7 +122,10 @@ export class PuertaAdmin {
     }
 
     async #atender(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-        const ip = req.socket.remoteAddress ?? '?';
+        // Detrás de Caddy (mismo servidor) la IP real viene en X-Forwarded-For; de nadie más se cree esa cabecera.
+        const directa = req.socket.remoteAddress ?? '?';
+        const reenviada = String(req.headers['x-forwarded-for'] ?? '').split(',')[0]!.trim();
+        const ip = (directa === '127.0.0.1' || directa === '::1' || directa === '::ffff:127.0.0.1') && reenviada ? reenviada.slice(0, 60) : directa;
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'no-store');
         try {
@@ -125,6 +134,16 @@ export class PuertaAdmin {
             // Android (HttpURLConnection) no sabe mandar PATCH: lo manda como POST con esta cabecera.
             const metodo = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH' ? 'PATCH' : (req.method ?? 'GET');
 
+            // Panel web del Owner: tres archivos fijos, con política de seguridad estricta (solo código propio).
+            if (metodo === 'GET' && (ruta === '/owner' || PANEL.has(ruta))) {
+                const [tipo, cuerpo] = PANEL.get(ruta === '/owner' ? '/owner/index.html' : ruta)!;
+                res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+                res.setHeader('X-Frame-Options', 'DENY');
+                res.setHeader('Referrer-Policy', 'no-referrer');
+                res.writeHead(200, { 'content-type': tipo });
+                res.end(cuerpo);
+                return;
+            }
             if (metodo === 'GET' && ruta === '/v1/salud') return this.#json(res, 200, { ok: true, version: VERSION });
             if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
 
