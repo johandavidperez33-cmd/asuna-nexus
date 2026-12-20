@@ -23,6 +23,7 @@ export interface MensajeEntrante {
 export interface EnvioMinimo {
     sendMessage(jid: string, contenido: Record<string, unknown>, opciones?: Record<string, unknown>): Promise<unknown>;
     groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[]; subject?: string }>;
+    profilePictureUrl?(jid: string, tipo?: 'preview' | 'image'): Promise<string | undefined>;
     user?: { id: string } | undefined;
 }
 
@@ -93,6 +94,10 @@ export class MotorMensajes {
     #escuchas = new Map<string, Map<string, Escucha>>();
     /** chat|jid → hasta cuándo se borran sus mensajes (#secuestrar). Casi siempre vacío. */
     #silenciados = new Map<string, number>();
+    /** Últimos mensajes de texto por grupo (solo en RAM, máx. 60 por grupo) para #resumen y #historia. */
+    #recientes = new CacheLRU<string, { n: string; t: string }[]>({ max: 2_000, ttlMs: 6 * 60 * 60_000 });
+    /** Palabras con nota de voz guardada (#guardaraudio), por grupo. Se relee cada minuto. */
+    #disparadores = new CacheLRU<string, string[]>({ max: 5_000, ttlMs: 60_000 });
     #cadenas = new Map<string, { cola: Promise<void>; n: number }>();
     #latencias = new Latencias(2048);
     #stats: EstadisticasMotor = { recibidos: 0, comandos: 0, duplicados: 0, limitados: 0, errores: 0, descartados: 0 };
@@ -158,10 +163,21 @@ export class MotorMensajes {
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
         }
         const prefijo = this.#o.prefijos.find((p) => texto.startsWith(p));
-        if (!prefijo) { if (texto) this.#probarEscuchas(sock, chat, msg, texto); return; }
+        if (esGrupoAct && texto && msg.key.participant) {
+            const l = this.#recientes.get(chat) ?? [];
+            l.push({ n: (msg.pushName ?? numeroDe(msg.key.participant)).slice(0, 40), t: texto.slice(0, 300) });
+            if (l.length > 60) l.shift();
+            this.#recientes.set(chat, l);
+        }
+        if (!prefijo) {
+            if (texto) { this.#probarDisparador(sock, chat, msg, texto); this.#probarEscuchas(sock, chat, msg, texto); }
+            return;
+        }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
         if (!ficha) return;
+        // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
+        if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
 
         // El mismo mensaje llega a cada bot del grupo: solo lo atiende el primero.
         const clave = `${chat}|${msg.key.id ?? ''}`;
@@ -239,6 +255,9 @@ export class MotorMensajes {
                     menciones: (ci?.mentionedJid ?? []) as string[],
                     citado: ci?.quotedMessage ? { remitente: String(ci.participant ?? ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
                     participantes: () => this.#participantes(sock, chat),
+                    admins: async () => { if (!esGrupo) return []; await this.#esAdmin(sock, chat, ''); return [...(this.#admins.get(chat) ?? [])].filter((j) => j.endsWith('@s.whatsapp.net') || j.endsWith('@lid')); },
+                    fotoPerfil: async (jid) => { try { return (await sock.profilePictureUrl?.(jid, 'image')) ?? null; } catch { return null; } },
+                    recientes: () => [...(this.#recientes.get(chat) ?? [])],
                     enviarA: async (jid, contenido) => { await sock.sendMessage(jid, contenido); },
                     escuchar: (k, ms, fn) => {
                         const m = this.#escuchas.get(chat) ?? new Map<string, Escucha>();
@@ -260,6 +279,21 @@ export class MotorMensajes {
             this.#latencias.anotar(performance.now() - t0);
             if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat);
         });
+    }
+
+    /** #guardaraudio: si alguien escribe exactamente una palabra guardada en el grupo, se manda esa nota de voz. */
+    #probarDisparador(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string): void {
+        if (!chat.endsWith('@g.us') || texto.length > 40) return;
+        let palabras = this.#disparadores.get(chat);
+        if (!palabras) { palabras = this.#db.dato<string[]>('audiosIdx', chat, []); this.#disparadores.set(chat, palabras); }
+        const p = texto.toLowerCase().trim();
+        if (!palabras.includes(p)) return;
+        const clave = `d|${chat}|${msg.key.id ?? ''}`;
+        if (this.#vistos.has(clave)) return;
+        this.#vistos.set(clave, true);
+        const b64 = this.#db.dato<string>('audio', chat + '|' + p, '');
+        if (!b64) return;
+        void sock.sendMessage(chat, { audio: Buffer.from(b64, 'base64'), mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: msg }).catch(() => {});
     }
 
     /** Respuesta sin prefijo: solo se mira si en ese chat hay un juego esperando. */

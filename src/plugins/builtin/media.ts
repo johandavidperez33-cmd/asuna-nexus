@@ -1,4 +1,5 @@
 import type { Contexto } from '../runtime.ts';
+import { stickerDeTexto } from './imagenes.ts';
 
 function explicar(e: unknown): string {
     const err = e as Error & { codigo?: string };
@@ -14,13 +15,17 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const c = ctx.comando;
     const medio = await ctx.medio();
     if (c === 's' || c === 'sticker' || c === 'stiker') {
+        if (!medio && ctx.args.length) {
+            try { await stickerDeTexto(ctx, ctx.args.join(' '), 'blanco'); } catch (e) { await ctx.responder(explicar(e)); }
+            return;
+        }
         if (!medio || (medio.tipo !== 'imagen' && medio.tipo !== 'video' && medio.tipo !== 'sticker')) {
-            await ctx.responder(`🖼️ Manda una foto, GIF o video corto con *${ctx.prefijo}s*, o responde a uno con *${ctx.prefijo}s*.`);
+            await ctx.responder(`🖼️ Manda una foto, GIF o video corto con *${ctx.prefijo}s*, responde a uno, o escribe *${ctx.prefijo}s hola* para un sticker de texto.`);
             return;
         }
         await ctx.reaccionar('⏳');
         try {
-            const pack = ctx.args.join(' ').trim() || 'Asuna Nexus';
+            const pack = ctx.args.join(' ').trim() || ctx.db.dato<string>('packNombre', ctx.remitente, '') || 'Asuna Nexus';
             const sticker = await ctx.servicios.media.sticker(medio.datos, pack.slice(0, 40), ctx.nombre || 'Asuna');
             await ctx.enviar({ sticker });
             await ctx.reaccionar('✅');

@@ -1,0 +1,182 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { banco } from './banco.ts';
+import { calcular, leerCuando } from '../src/plugins/builtin/herramientas.ts';
+import { crearPdf, medidasJpeg, partir } from '../src/plugins/builtin/imagenes.ts';
+import { esperar } from './falso.ts';
+
+const U = (n: number) => `5730000001${String(n).padStart(2, '0')}@s.whatsapp.net`;
+
+/** Cambia fetch por respuestas fijas según la URL (aquí no hay internet). */
+function internetFalso(t: { after(fn: () => void): void }, rutas: [RegExp, unknown][]): string[] {
+    const pedidas: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+        const u = String(url);
+        pedidas.push(u + (init?.body ? ' ' + String(init.body) : ''));
+        const r = rutas.find(([re]) => re.test(u));
+        if (!r) throw new Error('sin red: ' + u);
+        const cuerpo = typeof r[1] === 'string' || Buffer.isBuffer(r[1]) ? r[1] : JSON.stringify(r[1]);
+        return new Response(cuerpo as BodyInit, { status: 200 });
+    }) as typeof fetch;
+    t.after(() => { globalThis.fetch = real; });
+    return pedidas;
+}
+
+test('calculadora: respeta el orden de las operaciones y no ejecuta código', () => {
+    assert.equal(calcular('(5+3)*2'), 16);
+    assert.equal(calcular('2+3*4^2'), 50);
+    assert.equal(calcular('-3 + 10 % 4'), -1);
+    assert.equal(calcular('1,5 x 2'), 3);
+    assert.throws(() => calcular('process.exit()'));
+    assert.throws(() => calcular('1/0'));
+    assert.throws(() => calcular('(1+2'));
+});
+
+test('recordar: entiende 10m, 2h y horas exactas en hora de Colombia', () => {
+    const base = Date.UTC(2026, 0, 10, 15, 0); // 10:00 en Colombia
+    assert.equal(leerCuando('10m', base), base + 600_000);
+    assert.equal(leerCuando('2h', base), base + 7_200_000);
+    assert.equal(leerCuando('8pm', base), Date.UTC(2026, 0, 11, 1, 0)); // 20:00 COL = 01:00 UTC
+    assert.equal(leerCuando('9am', base), Date.UTC(2026, 0, 11, 14, 0)); // ya pasó: mañana
+    assert.equal(leerCuando('5s', base), null); // muy poco
+    assert.equal(leerCuando('hola', base), null);
+});
+
+test('utilidades sin internet: dado, elegir, buscar, notas, memoria y medidores', async () => {
+    const { nx, decir } = banco();
+    assert.match(await decir('#dado 20', U(1)), /Dado de 20 caras: \*\d+\*/);
+    assert.match(await decir('#elegir pizza | sushi', U(1)), /\*(pizza|sushi)\*/);
+    assert.match(await decir('#calcular 2*(3+4)', U(1)), /= \*14\*/);
+    assert.match(await decir('#buscar descargar musica', U(1)), /#play/);
+    assert.match(await decir('#nota comprar pan', U(2)), /⬜ \*1\.\* comprar pan/);
+    assert.match(await decir('#nota listo 1', U(2)), /✅ \*1\.\* comprar pan/);
+    assert.match(await decir('#memoria recuerda que Ana cumple el 5 de mayo', U(3)), /lo recordaré/);
+    assert.match(await decir('#memoria', U(30)), /Ana cumple el 5 de mayo/);
+    assert.match(await decir('#olvidame', U(3)), /Olvidé 1/);
+    const a = await decir('#simp', U(4), { menciones: [U(5)] });
+    assert.match(a, /es \*\d+% simp\*/);
+    assert.equal(await decir('#simp', U(4), { menciones: [U(5)] }), a, 'mismo resultado el mismo día');
+    assert.match(await decir('#horoscopo leo', U(6)), /Leo hoy/);
+    assert.match(await decir('#picoyplaca', U(6)), /no está disponible/);
+    await nx.apagar();
+});
+
+test('#sub off: el sub-bot deja de responder en ese grupo y lo atiende otro', async () => {
+    const { nx, decir } = banco();
+    // La sesión de prueba se llama "principal": su número no coincide, así que pide escribir desde el sub-bot.
+    assert.match(await decir('#sub off', U(8)), /tu\* sub-bot/);
+    nx.db.guardarDato('suboff', '120363000000000123@g.us', ['principal']);
+    assert.equal(await decir('#ping', U(8)), '');
+    nx.db.guardarDato('suboff', '120363000000000123@g.us', []);
+    assert.match(await decir('#ping', U(8)), /Pong|ms/i);
+    await nx.apagar();
+});
+
+test('IA: sin clave avisa; con clave manda la petición correcta a Claude', async (t) => {
+    const { nx, s, decir } = banco();
+    const antes = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.match(await decir('#ia hola', U(9)), /no está configurada/);
+    process.env.ANTHROPIC_API_KEY = 'clave-de-prueba';
+    t.after(() => { if (antes) process.env.ANTHROPIC_API_KEY = antes; else delete process.env.ANTHROPIC_API_KEY; });
+    const pedidas = internetFalso(t, [[/api\.anthropic\.com/, { stop_reason: 'end_turn', content: [{ type: 'text', text: '¡Hola! 🌹' }] }]]);
+    await decir('#ia hola', U(31));
+    await esperar(50);
+    assert.ok(s.enviados.some((e) => /Hola! 🌹/.test(String(e.contenido.text))), 'la respuesta de la IA llega al chat');
+    assert.match(pedidas[0]!, /"model":"claude-opus-5-5"/);
+    assert.match(pedidas[0]!, /"content":"hola"/);
+    assert.doesNotMatch(pedidas[0]!, /clave-de-prueba/, 'la clave va en la cabecera, no en el cuerpo');
+    await nx.apagar();
+});
+
+test('#resumen usa los mensajes recientes del grupo', async (t) => {
+    const { nx, decir } = banco();
+    process.env.ANTHROPIC_API_KEY = 'x';
+    t.after(() => { delete process.env.ANTHROPIC_API_KEY; });
+    const pedidas = internetFalso(t, [[/api\.anthropic\.com/, { stop_reason: 'end_turn', content: [{ type: 'text', text: '• Se habló de fútbol' }] }]]);
+    assert.match(await decir('#resumen', U(10)), /no hay suficientes/);
+    for (const m of ['hola', 'quién vio el partido', 'ganó nacional', 'qué golazo', 'mañana hay otro']) await decir(m, U(11));
+    await decir('#resumen', U(12));
+    await esperar(30);
+    assert.match(pedidas.at(-1)!, /ganó nacional/);
+    await nx.apagar();
+});
+
+test('internet (falso): clima, dólar, partidos y polla que paga al que acierta', async (t) => {
+    const ev = (estado: 'pre' | 'post', l = '0', v = '0') => ({ events: [{ id: 'E1', date: new Date(Date.now() + 3_600_000).toISOString(), name: 'Nacional at Millonarios',
+        status: { type: { state: estado, shortDetail: '', completed: estado === 'post' } },
+        competitions: [{ competitors: [{ homeAway: 'home', score: l, team: { displayName: 'Nacional' } }, { homeAway: 'away', score: v, team: { displayName: 'Millonarios' } }] }] }] });
+    let partido = ev('pre');
+    internetFalso(t, [
+        [/geocoding-api/, { results: [{ name: 'Medellín', country: 'Colombia', latitude: 6.2, longitude: -75.5 }] }],
+        [/api\.open-meteo/, { current: { temperature_2m: 24.4, apparent_temperature: 25, relative_humidity_2m: 70, weather_code: 2, wind_speed_10m: 8 }, daily: { temperature_2m_max: [27], temperature_2m_min: [17], precipitation_probability_max: [40] } }],
+        [/open\.er-api/, { rates: { COP: 4000, MXN: 18, ARS: 1000, PEN: 3.7, CLP: 900, VES: 40, EUR: 0.9 } }],
+        [/scoreboard/, { get events() { return partido.events; } }],
+    ]);
+    const { nx, decir } = banco();
+    assert.match(await decir('#clima medellin', U(13)), /Medellín[\s\S]*24°C/);
+    assert.match(await decir('#dolar 10', U(13)), /COP: \*\$40\.000\*/);
+    assert.match(await decir('#partidos colombia', U(14)), /Nacional vs Millonarios/);
+    nx.db.tocarUsuario(U(15), ''); nx.db.sumarMonedas(U(15), 10_000);
+    nx.db.tocarUsuario(U(16), ''); nx.db.sumarMonedas(U(16), 10_000);
+    assert.match(await decir('#polla', U(32)), /1\.\* Nacional vs Millonarios/);
+    assert.match(await decir('#polla 1 local 5000', U(15)), /Apostaste/);
+    assert.match(await decir('#polla 1 visita 5000', U(16)), /Apostaste/);
+    partido = ev('post', '2', '1');
+    assert.match(await decir('#polla', U(17)), /terminó 2-1/);
+    assert.equal(nx.db.usuario(U(15))!.monedas, 15_000, 'el que acertó se lleva todo el pozo');
+    assert.equal(nx.db.usuario(U(16))!.monedas, 5_000);
+    await nx.apagar();
+});
+
+test('#web busca en Bing y abre un resultado por número', async (t) => {
+    internetFalso(t, [
+        [/bing\.com\/search/, '<li class="b_algo"><h2><a href="https://ejemplo.com/arepas">Receta de <b>arepas</b></a></h2></li>'],
+        [/ejemplo\.com\/arepas/, '<html><title>Arepas</title><body><p>Mezcla la harina con agua.</p></body></html>'],
+    ]);
+    const { nx, decir } = banco();
+    assert.match(await decir('#web arepas', U(18)), /1\.\* Receta de arepas/);
+    await esperar(2_100);
+    assert.match(await decir('#web 1', U(18)), /Arepas[\s\S]*Mezcla la harina/);
+    await nx.apagar();
+});
+
+test('partir texto en líneas', () => {
+    assert.deepEqual(partir('hola mundo bonito', 10), ['hola mundo', 'bonito']);
+    assert.equal(partir('a'.repeat(25), 10).length, 3);
+});
+
+const hayFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('PDF: junta JPEG en un PDF válido', { skip: !hayFfmpeg && 'sin ffmpeg' }, () => {
+    const jpg = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=120x80:d=1', '-frames:v', '1', '-f', 'mjpeg', 'pipe:1']);
+    assert.deepEqual(medidasJpeg(jpg), [120, 80]);
+    const pdf = crearPdf([jpg, jpg]);
+    const s = pdf.toString('latin1');
+    assert.ok(s.startsWith('%PDF-1.4'));
+    assert.match(s, /\/Count 2/);
+    const xref = Number(/startxref\n(\d+)/.exec(s)![1]);
+    assert.equal(s.slice(xref, xref + 4), 'xref', 'la tabla xref apunta al lugar correcto');
+});
+
+/** Espera hasta que el bot mande algo (las conversiones de ffmpeg tardan más que un texto). */
+async function hastaQueResponda(s: { enviados: { contenido: Record<string, unknown> }[] }, antes: number, ms = 15_000) {
+    const fin = Date.now() + ms;
+    while (Date.now() < fin && s.enviados.length <= antes) await esperar(50);
+    return s.enviados.slice(antes);
+}
+
+test('stickers de texto: #s hola, #brat, #ttp, #qc y #drake', { skip: !hayFfmpeg && 'sin ffmpeg' }, async () => {
+    const { nx, s, decir } = banco();
+    for (const [cmd, campo] of [['#s hola', 'sticker'], ['#brat soy asi', 'sticker'], ['#ttp hola', 'sticker'], ['#qc que tal', 'sticker'], ['#drake estudiar | dormir', 'image'], ['#tweet hoy no madrugo', 'image']] as const) {
+        const antes = s.enviados.length;
+        void decir(cmd, U(19 + antes % 5));
+        const r = await hastaQueResponda(s, antes);
+        const b = r[0]?.contenido[campo] as Buffer | undefined;
+        assert.ok(Buffer.isBuffer(b) && b.length > 100, `${cmd} manda ${campo} (llegó: ${JSON.stringify(r[0]?.contenido).slice(0, 120)})`);
+        if (campo === 'sticker') assert.equal(b.subarray(8, 12).toString(), 'WEBP');
+    }
+    await nx.apagar();
+});

@@ -37,6 +37,12 @@ export interface Contexto {
     citado: { remitente: string; texto: string; id: string } | null;
     /** Miembros del grupo (vacío en privado). Con caché de 5 min. */
     participantes(): Promise<string[]>;
+    /** Admins del grupo (vacío en privado). */
+    admins(): Promise<string[]>;
+    /** Link de la foto de perfil (null si no tiene o es privada). */
+    fotoPerfil(jid: string): Promise<string | null>;
+    /** Últimos mensajes de texto del grupo (máx. 60, solo en RAM). */
+    recientes(): { n: string; t: string }[];
     /** Manda un mensaje a otro chat (por ejemplo, una confesión del privado al grupo). */
     enviarA(jid: string, contenido: Record<string, unknown>): Promise<void>;
     /**

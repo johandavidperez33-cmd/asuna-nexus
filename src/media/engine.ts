@@ -124,6 +124,54 @@ export class MotorMedia {
         return this.#unaVez(op + ':' + args.join(' '), entrada, (senal) => this.#convertirConArchivo(entrada, tipo, ['-hide_banner', '-loglevel', 'error', ...args], senal), timeoutMs);
     }
 
+    /**
+     * Crea una imagen o un video SIN archivo de entrada (texto sobre color, tarjetas): ffmpeg con lavfi.
+     * `clave` identifica el resultado para no repetir el mismo trabajo.
+     */
+    async generar(clave: string, args: string[], timeoutMs = 30_000): Promise<Buffer> {
+        return this.#unaVez('gen', Buffer.from(clave + '\0' + args.join('\0')), (senal) => correr(this.#o.ffmpeg,
+            ['-hide_banner', '-loglevel', 'error', ...args], { timeoutMs, maxSalida: 10 * MB, senal }), timeoutMs);
+    }
+
+    /** Busca en YouTube (sin descargar): título, duración y link de los primeros resultados. */
+    async buscarYoutube(que: string, n = 5, senal?: AbortSignal): Promise<{ titulo: string; duracionS: number; url: string }[]> {
+        const limpio = que.trim().slice(0, 120);
+        if (!limpio) throw new ErrorMedio('formato', 'Falta qué buscar');
+        return this.#cola.encolar({
+            prioridad: 3, nombre: 'busqueda', timeoutMs: 45_000,
+            ejecutar: async (s) => {
+                const info = JSON.parse((await correr(this.#o.ytdlp, ['--flat-playlist', '--dump-single-json', '--no-warnings', '--', `ytsearch${Math.min(n, 10)}:${limpio}`],
+                    { timeoutMs: 40_000, maxSalida: 4 * MB, senal: senal ? AbortSignal.any([s, senal]) : s })).toString('utf8')) as { entries?: { title?: string; duration?: number; url?: string; id?: string }[] };
+                return (info.entries ?? []).filter((e) => e.id || e.url).map((e) => ({
+                    titulo: (e.title ?? 'Sin título').slice(0, 100), duracionS: Math.round(e.duration ?? 0), url: e.url?.startsWith('http') ? e.url : `https://www.youtube.com/watch?v=${e.id}`,
+                }));
+            },
+        });
+    }
+
+    /**
+     * Descarga un link de otra red (TikTok, Instagram, Facebook, X…) con yt-dlp, con los mismos límites.
+     * Solo para contenido que el usuario tenga derecho a usar.
+     */
+    async descargarLink(url: string, senalExterna?: AbortSignal): Promise<ResultadoDescarga> {
+        if (!/^https:\/\/[^\s]+$/i.test(url) || url.length > 500) throw new ErrorMedio('formato', 'Ese link no es válido');
+        return this.#cola.encolar({
+            prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
+            ejecutar: async (senal) => {
+                const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
+                const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', url],
+                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number };
+                const duracion = Math.round(info.duration ?? 0);
+                if (duracion > this.#o.maxDuracionS) throw new ErrorMedio('tamano', `Dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
+                const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`,
+                    '-f', 'best[ext=mp4][height<=720]/best[height<=720]/best', '-o', '-', '--', url],
+                    { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
+                if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
+                return { titulo: (info.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: 'video/mp4' };
+            },
+        });
+    }
+
     /** Sticker → PNG. */
     async aImagen(webp: Buffer): Promise<Buffer> {
         if (this.#validarEntrada(webp) !== 'webp') throw new ErrorMedio('formato', 'Eso no es un sticker');

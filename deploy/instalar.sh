@@ -10,7 +10,7 @@ NODE_VERSION="${NODE_VERSION:-22}"
 [ "$(id -u)" -eq 0 ] || { echo "❌ Ejecuta con sudo"; exit 1; }
 echo "📦 Paquetes del sistema…"
 apt-get update -y
-apt-get install -y ca-certificates curl git ffmpeg xz-utils python3
+apt-get install -y ca-certificates curl git ffmpeg xz-utils python3 fonts-dejavu-core
 # yt-dlp (para #play y #video): binario oficial del proyecto, se actualiza con 'yt-dlp -U'
 curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
 chmod 755 /usr/local/bin/yt-dlp

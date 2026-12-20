@@ -16,8 +16,8 @@ Estado: fase 1 (núcleo), fase 2 (app Android *Asuna Nexus Admin*, carpeta `andr
 | Almacenamiento | SQLite (incluido en Node) en modo WAL, migraciones, paginación por cursor, copias verificadas | `src/storage/db.ts` |
 | API de administración | REST `/v1` + eventos en vivo para la futura app; tokens cortos, límite de intentos, auditoría | `src/admin/` |
 
-Comandos incluidos por ahora: `#ping`, `#menu`, `#balance`, `#daily`, `#code` (sub-bot), `#estado` (Owner),
-`#s` (sticker), `#toimg`, `#mp3`, `#play`, `#video`.
+Comandos: los del Asuna viejo menos las secciones de Owner y admins (más de 300 nombres). Lista, límites y
+lo que falta probar contra internet real: [`docs/comandos.md`](docs/comandos.md).
 
 El servidor necesita `ffmpeg` (lo instala `deploy/instalar.sh`) y `yt-dlp` para `#play`/`#video`.
 
