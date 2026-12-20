@@ -103,6 +103,37 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
     await nx.apagar();
 });
 
+test('#code con id @lid usa el teléfono real (participantAlt), no el id interno', async () => {
+    const sockets: SocketFalso[] = [];
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const s = new SocketFalso(); sockets.push(s); setTimeout(() => s.pedirQr(), 5); return s;
+    }, REGISTROS, log);
+    const s = new SocketFalso();
+    const m = msg('#code', '123456789012345@lid');
+    m.key.participantAlt = '573000000013@s.whatsapp.net';
+    nx.mensajes.recibir('principal', s, m);
+    await esperar(80);
+    assert.ok(textos(s).includes('ABCD1234'));
+    assert.deepEqual(sockets.flatMap((x) => x.codigosPedidos), ['573000000013'], 'el código se pide para el teléfono, no para el @lid');
+    await nx.apagar();
+});
+
+test('#code con @lid sin teléfono visible pide el número y lo usa', async () => {
+    const sockets: SocketFalso[] = [];
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const s = new SocketFalso(); sockets.push(s); setTimeout(() => s.pedirQr(), 5); return s;
+    }, REGISTROS, log);
+    const s = new SocketFalso();
+    nx.mensajes.recibir('principal', s, msg('#code', '123456789012345@lid'));
+    await esperar(80);
+    assert.ok(textos(s).some((t) => t.includes('no me deja ver tu número')));
+    assert.equal(sockets.flatMap((x) => x.codigosPedidos).length, 0, 'no pide un código que nunca vincularía');
+    nx.mensajes.recibir('principal', s, msg('#code +57 300 000 0014', '123456789012345@lid'));
+    await esperar(80);
+    assert.deepEqual(sockets.flatMap((x) => x.codigosPedidos), ['573000000014']);
+    await nx.apagar();
+});
+
 test('un plugin que explota no tumba el motor y responde amable', async () => {
     const nx = new Nexus(configPrueba(dirTemporal()), async () => new SocketFalso(), [
         ...REGISTROS,

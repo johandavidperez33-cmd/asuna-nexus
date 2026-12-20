@@ -16,7 +16,7 @@ import { sugerirComando } from '../plugins/sugerir.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
 export interface MensajeEntrante {
-    key: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null; participant?: string | null };
+    key: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null; participant?: string | null; participantAlt?: string | null; remoteJidAlt?: string | null };
     pushName?: string | null;
     message?: Record<string, any> | null;
     messageTimestamp?: number | { toNumber(): number } | null;
@@ -118,6 +118,17 @@ type Escucha = { hasta: number; fn: (r: Respuesta) => Promise<boolean> | boolean
 
 const numeroDe = (jid: string) => jid.split('@')[0]!.split(':')[0]!.replace(/\D/g, '');
 
+/**
+ * Número de teléfono real de quien escribe. WhatsApp ahora manda a muchos como "@lid" (un id interno,
+ * no su teléfono); Baileys trae el teléfono aparte en participantAlt / remoteJidAlt.
+ */
+export function telefonoDe(key: MensajeEntrante['key'], esGrupo: boolean): string {
+    const jid = (esGrupo ? key.participant : key.remoteJid) ?? '';
+    const alt = (esGrupo ? key.participantAlt : key.remoteJidAlt) ?? '';
+    if (jid.endsWith('@lid') && alt.endsWith('@s.whatsapp.net')) return numeroDe(alt);
+    return numeroDe(jid);
+}
+
 export class MotorMensajes {
     #vistos = new CacheLRU<string, true>({ max: 50_000, ttlMs: 10 * 60_000 });
     #usoUsuario = new CacheLRU<string, number[]>({ max: 20_000, ttlMs: 10_000 });
@@ -218,9 +229,8 @@ export class MotorMensajes {
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
         // no puede, otro bot del grupo lo atiende.
         {
-            const quien = (esGrupoAct ? msg.key.participant : chat) ?? '';
-            const owner = this.#o.owners.includes(numeroDe(quien));
-            const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
+            const owner = this.#o.owners.includes(telefonoDe(msg.key, esGrupoAct));
+            const dueno = !!cfg.dueno && telefonoDe(msg.key, esGrupoAct) === numeroDe(cfg.dueno);
             if (!owner) {
                 if (cfg.modo === 'pausa' || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
                 if (cfg.modo === 'privado' && !dueno) return;
@@ -242,7 +252,7 @@ export class MotorMensajes {
 
         const esGrupo = chat.endsWith('@g.us');
         const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
-        const numero = numeroDe(remitente);
+        const numero = telefonoDe(msg.key, esGrupo);
         const esOwner = this.#o.owners.includes(numero);
 
         if (!esGrupo && !esOwner && !this.#privado) return;
@@ -326,6 +336,7 @@ export class MotorMensajes {
                         this.#escuchas.set(chat, m);
                     },
                     silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
+                    perdonarEspera: () => { this.#enfriamientos.delete(`${remitente}|${ficha.id}`); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
                 // Tiempo de respuesta elegido en la app (parece más humano). Con "escribiendo…" mientras espera.
@@ -358,7 +369,7 @@ export class MotorMensajes {
         if (!nombre || /\s/.test(texto[prefijo.length] ?? ' ')) return; // "# hola" o "#" solo: no es un comando
         const esGrupo = chat.endsWith('@g.us');
         const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
-        const numero = numeroDe(remitente);
+        const numero = telefonoDe(msg.key, esGrupo);
         const esOwner = this.#o.owners.includes(numero);
         if (esGrupo && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         if (!esOwner) {

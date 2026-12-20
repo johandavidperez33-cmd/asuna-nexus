@@ -18,7 +18,8 @@ export class SocketFalso implements SocketMinimo {
     cerrar(codigo?: number): void {
         this.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'cerrada', output: { statusCode: codigo } } } });
     }
-    async requestPairingCode(): Promise<string> { return 'ABCD1234'; }
+    codigosPedidos: string[] = [];
+    async requestPairingCode(numero: string): Promise<string> { this.codigosPedidos.push(numero); return 'ABCD1234'; }
     async sendMessage(jid: string, contenido: Record<string, unknown>): Promise<unknown> {
         this.enviados.push({ jid, contenido });
         return {};

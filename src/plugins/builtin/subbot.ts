@@ -8,7 +8,14 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         if (!permitido) return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Pídelo en el grupo oficial del bot.');
     }
     // Se vincula el número de quien escribe; el Owner puede indicar otro.
-    const numero = ctx.esOwner && ctx.args[0] ? ctx.args[0].replace(/\D/g, '') : ctx.numero;
+    // WhatsApp a veces oculta el teléfono (id "@lid"): con ese número el código nunca vincularía,
+    // así que se le pide a la persona que escriba su número.
+    const oculto = ctx.remitente.endsWith('@lid') && ctx.numero === ctx.remitente.split('@')[0]!.split(':')[0];
+    const numero = (ctx.esOwner || oculto) && ctx.args[0] ? ctx.args.join('').replace(/\D/g, '') : ctx.numero;
+    if (oculto && !ctx.args[0]) {
+        ctx.perdonarEspera?.();
+        return ctx.responder(`📵 WhatsApp no me deja ver tu número.\n✍️ Escribe *${ctx.prefijo}code* y tu número con código de país, así:\n*${ctx.prefijo}code 573001234567*`);
+    }
     await ctx.reaccionar('⏳');
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);

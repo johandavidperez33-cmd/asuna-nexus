@@ -51,6 +51,8 @@ export interface Contexto {
      */
     escuchar(clave: string, ms: number, fn: (r: Respuesta) => Promise<boolean> | boolean): void;
     dejarDeEscuchar(clave: string): void;
+    /** El comando no llegó a hacer nada (faltó un dato): no gasta la espera entre usos. */
+    perdonarEspera?(): void;
     /** Borra los mensajes de esa persona en este grupo durante `ms` (el bot debe ser admin). 0 = liberar. */
     silenciar(jid: string, ms: number): void;
     /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
