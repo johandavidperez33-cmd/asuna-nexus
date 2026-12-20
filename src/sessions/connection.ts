@@ -218,7 +218,10 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
     async pedirCodigoVinculo(numero: string): Promise<string> {
         const s = this.#socket;
         if (!s?.requestPairingCode) throw new Error('La sesión no está lista para vincular');
-        if (s.authState?.creds?.registered) throw new Error('Esta sesión ya está vinculada');
+        if (this.#estado === 'abierta') throw new Error('Esta sesión ya está vinculada');
+        // Si un intento anterior quedó a medias (el teléfono puso el código pero WhatsApp cortó antes de
+        // terminar), Baileys deja registered=true sin estar conectado: se limpia y se pide un código nuevo.
+        if (s.authState?.creds?.registered) s.authState.creds.registered = false;
         return s.requestPairingCode(numero);
     }
 }
