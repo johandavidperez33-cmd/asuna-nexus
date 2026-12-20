@@ -12,6 +12,7 @@ import { ColaLlena, TareaVencida, Planificador } from '../core/scheduler.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen } from '../storage/db.ts';
 import type { MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
+import { sugerirComando } from '../plugins/sugerir.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
 export interface MensajeEntrante {
@@ -211,7 +212,7 @@ export class MotorMensajes {
         }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
-        if (!ficha) return;
+        if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
@@ -345,6 +346,56 @@ export class MotorMensajes {
             this.#latencias.anotar(performance.now() - t0);
             if (--cadena.n === 0 && this.#cadenas.get(claveCadena) === cadena) this.#cadenas.delete(claveCadena);
         });
+    }
+
+    /**
+     * Comando mal escrito: "🤔 *#stiker* no existe. ¿Quisiste decir *#sticker*?".
+     * Solo responde si hay uno MUY parecido que esa persona pueda usar en este bot; si no, calla
+     * (así no contesta a "...", "!!!" o a palabras que empiezan con un prefijo por casualidad).
+     * Respeta lo mismo que un comando normal: modo del bot, horario, límite por usuario y un solo bot por mensaje.
+     */
+    #sugerir(sesionId: string, sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string, prefijo: string, nombre: string, cfg: ConfigSesion): void {
+        if (!nombre || /\s/.test(texto[prefijo.length] ?? ' ')) return; // "# hola" o "#" solo: no es un comando
+        const esGrupo = chat.endsWith('@g.us');
+        const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
+        const numero = numeroDe(remitente);
+        const esOwner = this.#o.owners.includes(numero);
+        if (esGrupo && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
+        if (!esOwner) {
+            const dueno = !!cfg.dueno && numero === numeroDe(cfg.dueno);
+            if (cfg.modo === 'pausa' || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
+            if (cfg.modo === 'privado' && !dueno) return;
+            if (cfg.modo === 'grupos' && !esGrupo) return;
+            if (cfg.modo === 'chats' && esGrupo) return;
+            if (esGrupo && cfg.gruposPermitidos.length && !cfg.gruposPermitidos.includes(chat)) return;
+            if (!enHorario(cfg.horaInicio, cfg.horaFin)) return;
+            if (!esGrupo && !this.#privado) return;
+        }
+        const usables = new Set<string>();
+        for (const [n, f] of this.#plugins.nombres()) {
+            if (f.permiso === 'owner' && !esOwner) continue;
+            if (!esOwner && cfg.comandosOff.includes(f.id)) continue;
+            if (!this.#plugins.disponible(f.id).ok) continue;
+            usables.add(n);
+        }
+        const ids = new Set<string>(); // "stiker" y "sticker" son el mismo comando: se sugiere una vez
+        const opciones = sugerirComando(nombre, usables).filter((o) => { const id = this.#plugins.buscar(o)?.id ?? o; return !ids.has(id) && !!ids.add(id); });
+        if (!opciones.length) return;
+
+        const clave = `s|${chat}|${msg.key.id ?? ''}`;
+        if (this.#vistos.has(clave)) return; // otro bot del grupo ya lo atendió
+        this.#vistos.set(clave, true);
+        if (!esOwner && !this.#dentroDelLimite(remitente)) { this.#stats.limitados++; return; }
+        const usuario = this.#db.usuario(remitente);
+        if (usuario && !usuario.activo && !esOwner) return;
+        const grupo = esGrupo ? this.#db.grupo(chat) : undefined;
+        if (grupo && !grupo.activo && !esOwner) return;
+
+        const escrito = nombre.length > 25 ? nombre.slice(0, 25) + '…' : nombre;
+        const lista = opciones.map((o) => `*${prefijo}${o}*`);
+        const cual = lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(', ')} o ${lista.at(-1)}`;
+        const t = `🤔 *${prefijo}${escrito}* no existe.\n✨ ¿Quisiste decir ${cual}?\n📜 Escribe *${prefijo}menu* para ver todos.`;
+        void sock.sendMessage(chat, { text: t }, { quoted: msg }).catch(() => {});
     }
 
     /** #guardaraudio: si alguien escribe exactamente una palabra guardada en el grupo, se manda esa nota de voz. */

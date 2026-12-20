@@ -153,6 +153,11 @@ export class MotorPlugins {
         return this.#porNombre.get(nombre.toLowerCase())?.registro.ficha;
     }
 
+    /** Todos los nombres de comando con su ficha (para sugerir el correcto cuando escriben mal uno). */
+    *nombres(): IterableIterator<[string, FichaPlugin]> {
+        for (const [n, e] of this.#porNombre) yield [n, e.registro.ficha];
+    }
+
     fichas(): FichaPlugin[] {
         return [...this.#porId.values()].map((e) => e.registro.ficha);
     }
