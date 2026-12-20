@@ -1,7 +1,21 @@
 // Lista de plugins. Aquí solo va la FICHA de cada uno; su código se carga la primera vez que se usa.
 // Para agregar un comando: crea builtin/<nombre>.ts con `export async function ejecutar(ctx)` y agrega su ficha aquí.
 
-import type { Registro } from './runtime.ts';
+import type { Registro, ModuloPlugin, Permiso } from './runtime.ts';
+import type { Prioridad } from '../core/scheduler.ts';
+
+type Fila = [id: string, nombres: string[], descripcion: string, uso: string, extra?: { espera?: number; permiso?: Permiso; grupo?: boolean; ms?: number; prio?: Prioridad }];
+
+/** Fichas compactas para paquetes grandes de comandos (un mismo archivo atiende varios). */
+function paquete(categoria: string, cargar: () => Promise<ModuloPlugin>, filas: Fila[]): Registro[] {
+    return filas.map(([id, nombres, descripcion, uso, x = {}]) => ({
+        ficha: { id, version: '1.0.0', nombres, descripcion, uso, categoria, permiso: x.permiso ?? 'todos', soloGrupo: x.grupo, timeoutMs: x.ms ?? 10_000, prioridad: x.prio ?? 2, enfriamientoMs: x.espera },
+        cargar,
+    }));
+}
+
+const economia = () => import('./builtin/economia.ts');
+const casino = () => import('./builtin/casino.ts');
 
 export const REGISTROS: Registro[] = [
     {
@@ -11,14 +25,6 @@ export const REGISTROS: Registro[] = [
     {
         ficha: { id: 'menu', version: '1.0.0', nombres: ['menu', 'menú', 'help', 'ayuda'], descripcion: 'Muestra los comandos.', uso: 'menu', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 5_000 },
         cargar: () => import('./builtin/menu.ts'),
-    },
-    {
-        ficha: { id: 'economia.balance', version: '1.0.0', nombres: ['balance', 'bal', 'saldo'], descripcion: 'Tu saldo de monedas.', uso: 'balance', categoria: 'Economía', permiso: 'todos', timeoutMs: 5_000, prioridad: 2 },
-        cargar: () => import('./builtin/economia.ts'),
-    },
-    {
-        ficha: { id: 'economia.daily', version: '1.0.0', nombres: ['daily', 'diario'], descripcion: 'Reclama ¥30.000 cada 24 horas.', uso: 'daily', categoria: 'Economía', permiso: 'todos', timeoutMs: 5_000, prioridad: 2 },
-        cargar: () => import('./builtin/economia.ts'),
     },
     {
         ficha: { id: 'subbot.code', version: '1.0.0', nombres: ['code', 'subbot', 'serbot'], descripcion: 'Vincula tu número como sub-bot (te da un código).', uso: 'code', categoria: 'Sub-bots', permiso: 'todos', timeoutMs: 30_000, prioridad: 2, enfriamientoMs: 120_000 },
@@ -48,4 +54,64 @@ export const REGISTROS: Registro[] = [
         ficha: { id: 'media.video', version: '1.0.0', nombres: ['video', 'ytmp4'], descripcion: 'Busca un video en YouTube y lo manda (máx. 480p).', uso: 'video [nombre o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 200_000, prioridad: 3, enfriamientoMs: 30_000 },
         cargar: () => import('./builtin/descargas.ts'),
     },
+    ...paquete('Perfil y economía', economia, [
+        ['economia.balance', ['balance', 'bal', 'saldo'], 'Tu saldo de monedas y banco.', 'balance [@usuario]'],
+        ['economia.daily', ['daily', 'diario'], 'Reclama ¥30.000 cada 24 h (más con racha 🔥).', 'daily'],
+        ['economia.setperfil', ['setperfil'], 'Crea tu perfil paso a paso (o cambia un dato).', 'setperfil [campo valor]'],
+        ['economia.perfil', ['perfil'], 'Monedas, colecciones, nivel y estadísticas.', 'perfil [@usuario]'],
+        ['economia.top', ['top'], 'Los 10 más ricos del grupo (o en tabla).', 'top [tabla]', { espera: 5_000 }],
+        ['economia.mensajes', ['mensajes'], 'Quién escribe más en el grupo.', 'mensajes [@usuario]', { grupo: true }],
+        ['economia.inactivos', ['inactivos'], 'Los miembros más inactivos.', 'inactivos [días]', { grupo: true, permiso: 'admin' }],
+        ['economia.work', ['w', 'work', 'trabajar'], 'Trabaja y gana monedas (cada 1 min).', 'work'],
+        ['economia.pesca', ['pesca', 'pescar'], 'Pesca y vende lo que saques (cada 1 min).', 'pesca'],
+        ['economia.minar', ['minar'], 'Mina y vende minerales (cada 1 min).', 'minar'],
+        ['economia.cazar', ['cazar'], 'Caza monstruos (cada 5 min).', 'cazar'],
+        ['economia.cosechar', ['cosechar'], 'Cosecha y vende (cada 5 min).', 'cosechar'],
+        ['economia.aventura', ['aventura'], 'Sal de aventura (cada 10 min).', 'aventura'],
+        ['economia.mendigar', ['mendigar'], 'Pide unas monedas (cada 2 min).', 'mendigar'],
+        ['economia.cofre', ['cofre'], 'Cofre gratis cada día.', 'cofre'],
+        ['economia.semanal', ['semanal'], 'Recompensa grande cada 7 días.', 'semanal'],
+        ['economia.mensual', ['mensual'], 'Recompensa enorme cada mes.', 'mensual'],
+        ['economia.recompensas', ['recompensas'], 'Cuánto falta para cada recompensa.', 'recompensas'],
+        ['economia.crime', ['crime', 'crimen'], 'Arriesga para ganar mucho o pagar multa (cada 2 min).', 'crime'],
+        ['economia.hackear', ['hackear', 'robar'], 'Intenta robarle monedas a alguien (cada 5 min).', 'hackear @usuario'],
+        ['economia.banco', ['banco'], 'Tu banco: gana 2 % al día y no te lo roban.', 'banco'],
+        ['economia.depositar', ['depositar', 'dep'], 'Guarda monedas en el banco.', 'depositar [cantidad|todo]'],
+        ['economia.retirar', ['retirar'], 'Saca monedas del banco.', 'retirar [cantidad|todo]'],
+        ['economia.tienda', ['tienda'], 'Objetos: escudo, trébol, anillo, poción…', 'tienda'],
+        ['economia.comprar', ['comprar'], 'Compra un objeto de la tienda.', 'comprar [objeto] [cantidad]'],
+        ['economia.inventario', ['inventario', 'inv'], 'Tus objetos y acciones.', 'inventario'],
+        ['economia.mercado', ['mercado'], 'Compra y vende Pokémon, waifus, guerreros y objetos.', 'mercado [vender|comprar N]'],
+        ['economia.bolsa', ['bolsa'], 'Acciones que suben y bajan cada hora.', 'bolsa [comprar|vender] [código] [cant.]'],
+        ['economia.transferir', ['transferir', 'dar'], 'Pásale monedas a alguien.', 'transferir @usuario [cantidad]'],
+        ['economia.atrapar', ['atrapar'], 'Atrapa la lluvia de monedas del grupo.', 'atrapar', { grupo: true }],
+        ['economia.misiones', ['misiones'], '3 retos diarios con premio.', 'misiones'],
+        ['economia.mascota', ['mascota'], 'Mascota virtual: cuídala o se escapa.', 'mascota [adoptar|alimentar|jugar|bañar]'],
+        ['economia.temporada', ['temporada'], 'Los 3 más activos de la semana ganan premio el lunes.', 'temporada', { grupo: true }],
+        ['economia.canjear', ['canjear'], 'Canjea un código que regala dinero.', 'canjear [código]'],
+        ['economia.negocio', ['negocio', 'negocios'], 'Negocios que dan dinero cada hora.', 'negocio [comprar N|cobrar]'],
+        ['economia.rangos', ['rangos'], 'Rangos que salen en tu perfil.', 'rangos'],
+        ['economia.comprarrango', ['comprarrango'], 'Compra un rango.', 'comprarrango N'],
+        ['economia.wrapped', ['wrapped'], 'Resumen de todo lo que has hecho.', 'wrapped'],
+    ]),
+    ...paquete('Minijuegos de dinero', casino, [
+        ['casino.blackjack', ['blackjack', 'bj'], 'Blackjack contra el bot.', 'blackjack [apuesta]'],
+        ['casino.pedir', ['pedir'], 'Pide carta en tu blackjack.', 'pedir'],
+        ['casino.plantarse', ['plantarse'], 'Te plantas en tu blackjack.', 'plantarse'],
+        ['casino.poker', ['poker', 'póker'], 'Tu mano de 5 cartas contra la del bot.', 'poker [apuesta]'],
+        ['casino.slot', ['slot', 'slots'], 'Tragamonedas (3 iguales paga x6, 💎 x10).', 'slot [apuesta]'],
+        ['casino.coinflip', ['coinflip', 'cf'], 'Cara o sello: si aciertas, doblas.', 'coinflip [cara/sello] [apuesta]'],
+        ['casino.loteria', ['loteria', 'lotería'], 'Boleto ¥1.000, premio ¥15.000.', 'loteria [1-20]'],
+        ['casino.apostar', ['apostar'], 'Ruleta en vivo para el grupo.', 'apostar [rojo/negro/par/impar/0-36] [cant.]'],
+        ['casino.girar', ['girar'], 'Gira la ruleta del grupo.', 'girar'],
+        ['casino.millonario', ['millonario'], '¿Quién quiere ser millonario? 10 preguntas, hasta ¥50.000.', 'millonario', { espera: 30_000 }],
+        ['casino.ruletarusa', ['ruletarusa'], '1 bala en 6: sobrevive y gana el 20 %.', 'ruletarusa [apuesta]'],
+        ['casino.avion', ['avion', 'avión'], 'El multiplicador sube: bájate antes de que caiga.', 'avion [apuesta]'],
+        ['casino.bajar', ['bajar'], 'Te bajas del avión.', 'bajar'],
+    ]),
+    ...paquete('Piedra, papel o tijera', casino, [
+        ['ppt.piedra', ['piedra'], 'Juegas piedra contra el bot.', 'piedra', { espera: 3_000 }],
+        ['ppt.papel', ['papel'], 'Juegas papel contra el bot.', 'papel', { espera: 3_000 }],
+        ['ppt.tijera', ['tijera', 'tijeras'], 'Juegas tijera contra el bot.', 'tijera', { espera: 3_000 }],
+    ]),
 ];

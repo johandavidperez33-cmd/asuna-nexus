@@ -31,8 +31,31 @@ export interface Contexto {
     /** Imagen/video/sticker/audio del mensaje o del mensaje citado (null si no hay). Con límite de tamaño. */
     medio(): Promise<{ datos: Buffer; tipo: 'imagen' | 'video' | 'sticker' | 'audio' } | null>;
     reaccionar(emoji: string): Promise<void>;
+    /** Personas mencionadas con @ en el mensaje. */
+    menciones: string[];
+    /** Mensaje respondido (si hay): quién lo escribió y su texto. */
+    citado: { remitente: string; texto: string; id: string } | null;
+    /** Miembros del grupo (vacío en privado). Con caché de 5 min. */
+    participantes(): Promise<string[]>;
+    /** Manda un mensaje a otro chat (por ejemplo, una confesión del privado al grupo). */
+    enviarA(jid: string, contenido: Record<string, unknown>): Promise<void>;
+    /**
+     * Escucha respuestas SIN prefijo en este chat (trivia, ahorcado…) durante `ms`.
+     * La función devuelve true si la respuesta la "consumió". Una escucha por chat y clave.
+     */
+    escuchar(clave: string, ms: number, fn: (r: Respuesta) => Promise<boolean> | boolean): void;
+    dejarDeEscuchar(clave: string): void;
     /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
     servicios: Servicios;
+}
+
+export interface Respuesta {
+    texto: string;
+    remitente: string;
+    nombre: string;
+    citadoId: string | null;
+    responder(texto: string, menciones?: string[]): Promise<void>;
+    enviar(contenido: Record<string, unknown>): Promise<void>;
 }
 
 export interface Servicios {

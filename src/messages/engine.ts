@@ -10,7 +10,7 @@ import { Latencias } from '../core/latencias.ts';
 import { ColaLlena, TareaVencida, type Planificador } from '../core/scheduler.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen } from '../storage/db.ts';
-import type { MotorPlugins, Servicios, Contexto } from '../plugins/runtime.ts';
+import type { MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
 export interface MensajeEntrante {
@@ -22,7 +22,7 @@ export interface MensajeEntrante {
 
 export interface EnvioMinimo {
     sendMessage(jid: string, contenido: Record<string, unknown>, opciones?: Record<string, unknown>): Promise<unknown>;
-    groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[] }>;
+    groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[]; subject?: string }>;
     user?: { id: string } | undefined;
 }
 
@@ -70,6 +70,17 @@ export function extraerTexto(m: Record<string, any> | null | undefined): string 
         ?? m.templateButtonReplyMessage?.selectedId ?? '');
 }
 
+/** contextInfo del mensaje (menciones y mensaje citado), esté en el tipo que esté. */
+function contexto(m: Record<string, any> | null | undefined): Record<string, any> | undefined {
+    if (!m) return undefined;
+    const interior = m.ephemeralMessage?.message ?? m.viewOnceMessage?.message ?? m.viewOnceMessageV2?.message;
+    if (interior) return contexto(interior);
+    for (const v of Object.values(m)) if (v && typeof v === 'object' && (v as any).contextInfo) return (v as any).contextInfo;
+    return undefined;
+}
+
+type Escucha = { hasta: number; fn: (r: Respuesta) => Promise<boolean> | boolean };
+
 const numeroDe = (jid: string) => jid.split('@')[0]!.split(':')[0]!.replace(/\D/g, '');
 
 export class MotorMensajes {
@@ -77,6 +88,9 @@ export class MotorMensajes {
     #usoUsuario = new CacheLRU<string, number[]>({ max: 20_000, ttlMs: 10_000 });
     #enfriamientos = new CacheLRU<string, number>({ max: 50_000, ttlMs: 10 * 60_000 });
     #admins = new CacheLRU<string, Set<string>>({ max: 2_000, ttlMs: 5 * 60_000 });
+    #miembros = new CacheLRU<string, string[]>({ max: 1_000, ttlMs: 5 * 60_000 });
+    /** chat → (clave → escucha). Solo chats con un juego en curso; se vacía solo al vencer. */
+    #escuchas = new Map<string, Map<string, Escucha>>();
     #cadenas = new Map<string, { cola: Promise<void>; n: number }>();
     #latencias = new Latencias(2048);
     #stats: EstadisticasMotor = { recibidos: 0, comandos: 0, duplicados: 0, limitados: 0, errores: 0, descartados: 0 };
@@ -87,6 +101,8 @@ export class MotorMensajes {
     #log: Logger;
     #servicios: Servicios;
     alContar?: (sesionId: string) => void;
+    /** Cada mensaje de grupo (también los que no son comandos): para #mensajes, #nivel, #temporada. Sin contenido. */
+    alActividad?: (grupo: string, remitente: string) => void;
     descargador?: Descargador;
 
     constructor(o: OpcionesMotor, plugins: MotorPlugins, plan: Planificador, db: Almacen, servicios: Servicios, log: Logger) {
@@ -107,6 +123,7 @@ export class MotorMensajes {
         this.#usoUsuario.recortar(fraccion);
         this.#enfriamientos.recortar(fraccion);
         this.#admins.recortar(fraccion);
+        this.#miembros.recortar(fraccion);
     }
 
     /** Punto de entrada: un mensaje recibido por la sesión `sesionId`. Nunca lanza errores. */
@@ -127,8 +144,13 @@ export class MotorMensajes {
         if (ts && Date.now() / 1000 - ts > this.#o.maxAntiguedadS) return;
 
         const texto = extraerTexto(msg.message).trim();
+        const esGrupoAct = chat.endsWith('@g.us');
+        if (esGrupoAct && msg.key.participant) {
+            const k = `a|${chat}|${msg.key.id ?? ''}`;
+            if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
+        }
         const prefijo = this.#o.prefijos.find((p) => texto.startsWith(p));
-        if (!prefijo) return;
+        if (!prefijo) { if (texto) this.#probarEscuchas(sock, chat, msg, texto); return; }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
         if (!ficha) return;
@@ -189,6 +211,7 @@ export class MotorMensajes {
             nombre: ficha.id,
             timeoutMs: ficha.timeoutMs,
             ejecutar: async (senal) => {
+                const ci = contexto(msg.message);
                 const esAdmin = esOwner || (esGrupo && ficha.permiso === 'admin' ? await this.#esAdmin(sock, chat, remitente) : false);
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
@@ -205,6 +228,16 @@ export class MotorMensajes {
                         return { datos: await this.descargador(hallado.contenido, tipoWa, 25 * 1024 * 1024), tipo };
                     },
                     reaccionar: async (emoji) => { await sock.sendMessage(chat, { react: { text: emoji, key: msg.key } }); },
+                    menciones: (ci?.mentionedJid ?? []) as string[],
+                    citado: ci?.quotedMessage ? { remitente: String(ci.participant ?? ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
+                    participantes: () => this.#participantes(sock, chat),
+                    enviarA: async (jid, contenido) => { await sock.sendMessage(jid, contenido); },
+                    escuchar: (k, ms, fn) => {
+                        const m = this.#escuchas.get(chat) ?? new Map<string, Escucha>();
+                        m.set(k, { hasta: Date.now() + ms, fn });
+                        this.#escuchas.set(chat, m);
+                    },
+                    dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
                 await this.#plugins.ejecutar(ficha.id, ctx);
             },
@@ -218,6 +251,47 @@ export class MotorMensajes {
             this.#latencias.anotar(performance.now() - t0);
             if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat);
         });
+    }
+
+    /** Respuesta sin prefijo: solo se mira si en ese chat hay un juego esperando. */
+    #probarEscuchas(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string): void {
+        const m = this.#escuchas.get(chat);
+        if (!m) return;
+        const ahora = Date.now();
+        for (const [k, e] of m) if (e.hasta < ahora) m.delete(k);
+        if (!m.size) { this.#escuchas.delete(chat); return; }
+        const clave = `r|${chat}|${msg.key.id ?? ''}`;
+        if (this.#vistos.has(clave)) return; // otro bot del grupo ya la tomó
+        this.#vistos.set(clave, true);
+        const remitente = (chat.endsWith('@g.us') ? msg.key.participant : chat) ?? '';
+        if (!this.#dentroDelLimite(remitente)) return;
+        const ci = contexto(msg.message);
+        const r: Respuesta = {
+            texto: texto.slice(0, 200), remitente, nombre: msg.pushName ?? '', citadoId: ci?.stanzaId ? String(ci.stanzaId) : null,
+            responder: async (t, menciones = []) => { await sock.sendMessage(chat, { text: t, mentions: menciones }, { quoted: msg }); },
+            enviar: async (c) => { await sock.sendMessage(chat, c, { quoted: msg }); },
+        };
+        const escuchas = [...m.values()];
+        const cadena = this.#cadenas.get(chat) ?? { cola: Promise.resolve(), n: 0 };
+        if (cadena.n >= this.#o.maxPorChat) return;
+        cadena.n++;
+        this.#cadenas.set(chat, cadena);
+        cadena.cola = cadena.cola.then(() => this.#plan.encolar({
+            prioridad: 2, nombre: 'respuesta', timeoutMs: 15_000,
+            ejecutar: async () => { for (const e of escuchas) if (await e.fn(r)) break; },
+        })).catch((e: unknown) => { this.#log.warn({ err: (e as Error).message }, 'falló una respuesta de juego'); })
+            .finally(() => { if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat); });
+    }
+
+    async #participantes(sock: EnvioMinimo, chat: string): Promise<string[]> {
+        if (!chat.endsWith('@g.us') || !sock.groupMetadata) return [];
+        const c = this.#miembros.get(chat);
+        if (c) return c;
+        try {
+            const ids = (await sock.groupMetadata(chat)).participants.map((p) => p.id);
+            this.#miembros.set(chat, ids);
+            return ids;
+        } catch { return []; }
     }
 
     #dentroDelLimite(remitente: string): boolean {

@@ -9,6 +9,7 @@ import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
 import { MotorMensajes, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
 import { hacerCopia, listarCopias } from './storage/copias.ts';
+import { semanaActual, cerrarTemporada } from './plugins/lib/comun.ts';
 import { MotorMedia } from './media/engine.ts';
 import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
 import type { FabricaSocket } from './sessions/connection.ts';
@@ -41,6 +42,8 @@ export class Nexus implements Nucleo {
     #listo = false;
     #contadorMensajes = new Map<string, number>();
     #avisados = new Map<string, number>();
+    /** grupo|jid → mensajes desde el último volcado (máx. 50.000 claves; se vuelca cada minuto). */
+    #actividad = new Map<string, { n: number; ultimo: number }>();
     #relojMantenimiento: NodeJS.Timeout | undefined;
 
     constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger, extra: { media?: MotorMedia; descargador?: Descargador } = {}) {
@@ -72,6 +75,11 @@ export class Nexus implements Nucleo {
             { prefijos: cfg.prefijos, owners: cfg.owners, maxPorUsuario: 8, maxPorChat: 10, maxAntiguedadS: 120 },
             this.plugins, this.plan, this.db, servicios, log.child({ modulo: 'mensajes' }));
         this.mensajes.descargador = extra.descargador;
+        this.mensajes.alActividad = (g, j) => {
+            const k = g + '|' + j;
+            const a = this.#actividad.get(k);
+            if (a) { a.n++; a.ultimo = Date.now(); } else if (this.#actividad.size < 50_000) this.#actividad.set(k, { n: 1, ultimo: Date.now() });
+        };
         this.mensajes.alContar = (id) => this.#contadorMensajes.set(id, (this.#contadorMensajes.get(id) ?? 0) + 1);
 
         this.sesiones = new TejidoSesiones(this.db, fabrica, this.gob, log.child({ modulo: 'sesiones' }), {
@@ -212,6 +220,15 @@ export class Nexus implements Nucleo {
 
     /** Los contadores de mensajes por sesión se escriben en lote (no una escritura por mensaje). */
     #volcarContadores(): void {
+        if (this.#actividad.size) {
+            const lote = [...this.#actividad].map(([k, v]) => { const i = k.indexOf('|'); return { grupo: k.slice(0, i), jid: k.slice(i + 1), n: v.n, ultimo: v.ultimo }; });
+            this.#actividad.clear();
+            try {
+                const semana = semanaActual();
+                this.db.sumarActividad(lote, semana);
+                for (const g of new Set(lote.map((f) => f.grupo))) cerrarTemporada(this.db, g, semana);
+            } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude guardar actividad'); }
+        }
         if (!this.#contadorMensajes.size) return;
         const lote = [...this.#contadorMensajes];
         this.#contadorMensajes.clear();

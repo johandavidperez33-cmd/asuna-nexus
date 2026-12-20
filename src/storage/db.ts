@@ -79,6 +79,14 @@ const MIGRACIONES: string[] = [
         detalle TEXT NOT NULL DEFAULT ''
     ) STRICT;
     CREATE INDEX incidentes_instante ON incidentes(instante);`,
+    // v4: datos de los juegos (un registro JSON por usuario/grupo/tema) y actividad por grupo (sin contenido).
+    `CREATE TABLE datos (ambito TEXT NOT NULL, clave TEXT NOT NULL, valor TEXT NOT NULL, actualizado INTEGER NOT NULL,
+        PRIMARY KEY (ambito, clave)) STRICT, WITHOUT ROWID;
+    CREATE TABLE actividad (
+        grupo TEXT NOT NULL, jid TEXT NOT NULL,
+        mensajes INTEGER NOT NULL DEFAULT 0, ultimo INTEGER NOT NULL DEFAULT 0,
+        semana INTEGER NOT NULL DEFAULT 0, semana_id INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (grupo, jid)) STRICT, WITHOUT ROWID;`,
 ];
 
 export interface Dispositivo {
@@ -378,6 +386,71 @@ export class Almacen {
         const hayMas = filas.length > limite;
         if (hayMas) filas.pop();
         return { items: filas, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
+    }
+
+    // ── Datos de juegos (JSON) ───────────────────────────────
+    dato<T>(ambito: string, clave: string, defecto: T): T {
+        const f = this.db.prepare('SELECT valor FROM datos WHERE ambito = ? AND clave = ?').get(ambito, clave) as { valor: string } | undefined;
+        if (!f) return defecto;
+        try { return JSON.parse(f.valor) as T; } catch { return defecto; }
+    }
+
+    guardarDato(ambito: string, clave: string, valor: unknown): void {
+        this.db.prepare(`INSERT INTO datos(ambito, clave, valor, actualizado) VALUES(?, ?, ?, ?)
+            ON CONFLICT(ambito, clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).run(ambito, clave, JSON.stringify(valor), Date.now());
+    }
+
+    borrarDato(ambito: string, clave: string): void {
+        this.db.prepare('DELETE FROM datos WHERE ambito = ? AND clave = ?').run(ambito, clave);
+    }
+
+    /** Todos los registros de un ámbito (por ejemplo, los anuncios del mercado). Máx. 500. */
+    datosDe<T>(ambito: string): { clave: string; valor: T }[] {
+        const filas = this.db.prepare('SELECT clave, valor FROM datos WHERE ambito = ? ORDER BY clave LIMIT 500').all(ambito) as { clave: string; valor: string }[];
+        return filas.flatMap((f) => { try { return [{ clave: f.clave, valor: JSON.parse(f.valor) as T }]; } catch { return []; } });
+    }
+
+    /** Lee, cambia y guarda en una sola transacción (sin carreras). */
+    cambiarDato<T, R>(ambito: string, clave: string, defecto: T, fn: (v: T) => R): R {
+        return this.transaccion(() => {
+            const v = this.dato<T>(ambito, clave, defecto);
+            const r = fn(v);
+            this.guardarDato(ambito, clave, v);
+            return r;
+        });
+    }
+
+    // ── Actividad por grupo (contadores en lote) ─────────────
+    sumarActividad(lote: { grupo: string; jid: string; n: number; ultimo: number }[], semanaId: number): void {
+        const st = this.db.prepare(`INSERT INTO actividad(grupo, jid, mensajes, ultimo, semana, semana_id) VALUES(?, ?, ?, ?, ?, ?)
+            ON CONFLICT(grupo, jid) DO UPDATE SET mensajes = mensajes + excluded.mensajes, ultimo = excluded.ultimo,
+            semana = CASE WHEN semana_id = excluded.semana_id THEN semana + excluded.semana ELSE excluded.semana END,
+            semana_id = excluded.semana_id`);
+        this.transaccion(() => { for (const f of lote) st.run(f.grupo, f.jid, f.n, f.ultimo, f.n, semanaId); });
+    }
+
+    actividad(grupo: string, orden: 'mensajes' | 'semana' | 'ultimo', limite = 10, semanaId = 0, asc = false): { jid: string; mensajes: number; ultimo: number; semana: number }[] {
+        const col = orden === 'mensajes' ? 'mensajes' : orden === 'semana' ? 'semana' : 'ultimo';
+        const filtro = orden === 'semana' ? 'AND semana_id = ?' : '';
+        const args: (string | number)[] = [grupo];
+        if (orden === 'semana') args.push(semanaId);
+        args.push(Math.min(100, Math.max(1, limite)));
+        return this.db.prepare(`SELECT jid, mensajes, ultimo, semana FROM actividad WHERE grupo = ? ${filtro} ORDER BY ${col} ${asc ? 'ASC' : 'DESC'} LIMIT ?`)
+            .all(...args) as { jid: string; mensajes: number; ultimo: number; semana: number }[];
+    }
+
+    actividadDe(grupo: string, jid: string): { mensajes: number; ultimo: number; semana: number; semana_id: number } | undefined {
+        return this.db.prepare('SELECT mensajes, ultimo, semana, semana_id FROM actividad WHERE grupo = ? AND jid = ?').get(grupo, jid) as
+            { mensajes: number; ultimo: number; semana: number; semana_id: number } | undefined;
+    }
+
+    /** Ranking de dinero entre una lista de personas (los del grupo). */
+    masRicos(jids: string[], limite = 10): { jid: string; nombre: string; monedas: number }[] {
+        if (!jids.length) return [];
+        const out: { jid: string; nombre: string; monedas: number }[] = [];
+        const st = this.db.prepare('SELECT jid, nombre, monedas FROM usuarios WHERE jid = ?');
+        for (const j of jids.slice(0, 2000)) { const f = st.get(j) as { jid: string; nombre: string; monedas: number } | undefined; if (f) out.push(f); }
+        return out.sort((a, b) => b.monedas - a.monedas).slice(0, limite);
     }
 
     // ── Auditoría ────────────────────────────────────────────

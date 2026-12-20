@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Nexus } from '../src/nexus.ts';
+import { REGISTROS } from '../src/plugins/index.ts';
+import { crearLogger } from '../src/core/logger.ts';
+import type { MensajeEntrante } from '../src/messages/engine.ts';
+import { SocketFalso, configPrueba, dirTemporal, esperar } from './falso.ts';
+
+const log = crearLogger('silent');
+const GRUPO = '120363000000000123@g.us';
+const ANA = '573000000021@s.whatsapp.net', BETO = '573000000022@s.whatsapp.net';
+let n = 0;
+
+/** Banco de pruebas: manda textos como si fueran de WhatsApp y devuelve lo que el bot respondió. */
+export function banco() {
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => new SocketFalso(), REGISTROS, log);
+    const s = new SocketFalso();
+    const decir = async (texto: string, de = ANA, o: { menciones?: string[]; chat?: string } = {}) => {
+        const antes = s.enviados.length;
+        const chat = o.chat ?? GRUPO;
+        const m: MensajeEntrante = {
+            key: { id: 'J' + ++n, remoteJid: chat, participant: chat.endsWith('@g.us') ? de : undefined, fromMe: false }, pushName: 'P',
+            message: o.menciones ? { extendedTextMessage: { text: texto, contextInfo: { mentionedJid: o.menciones } } } : { conversation: texto },
+            messageTimestamp: Math.floor(Date.now() / 1000),
+        };
+        nx.mensajes.recibir('principal', s, m);
+        await esperar(25);
+        return s.enviados.slice(antes).map((e) => String(e.contenido.text ?? e.contenido.caption ?? '')).join('\n');
+    };
+    return { nx, s, decir };
+}
+
+test('economía: trabajar, banco, transferir y tienda', async () => {
+    const { nx, decir } = banco();
+    assert.match(await decir('#work'), /ganaste \*¥/);
+    assert.match(await decir('#work'), /Vuelve en/);
+    nx.db.sumarMonedas(ANA, 100_000);
+    const antes = nx.db.usuario(ANA)!.monedas;
+    assert.match(await decir('#depositar 50000'), /Depositaste \*¥50\.000\*/);
+    assert.equal(nx.db.usuario(ANA)!.monedas, antes - 50_000);
+    assert.match(await decir('#retirar 20000'), /Retiraste/);
+    assert.match(await decir('#retirar 999999999'), /Uso/);
+    assert.match(await decir('#transferir @x 1000', ANA, { menciones: [BETO] }), /Le pasaste \*¥1\.000\*/);
+    assert.equal(nx.db.usuario(BETO)!.monedas, 1_000);
+    assert.match(await decir('#transferir @x 999999999', ANA, { menciones: [BETO] }), /No te alcanza/);
+    await nx.apagar();
+});
+
+test('tienda: el escudo protege del #hackear y sale en el inventario', async () => {
+    const { nx, decir } = banco();
+    nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 100_000);
+    assert.match(await decir('#comprar escudo'), /Compraste 1× 🛡️/);
+    assert.match(await decir('#hackear', BETO, { menciones: [ANA] }), /escudo activo/);
+    assert.match(await decir('#inventario'), /Escudo activo/);
+    await nx.apagar();
+});
+
+test('mercado: vender un objeto, otro lo compra y el vendedor cobra 95 %', async () => {
+    const { nx, decir } = banco();
+    nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 100_000);
+    nx.db.tocarUsuario(BETO, ''); nx.db.sumarMonedas(BETO, 100_000);
+    await decir('#comprar pocion');
+    assert.match(await decir('#mercado vender objeto pocion 10000'), /Publicado \*pocion\*/);
+    assert.match(await decir('#mercado'), /1\. 🎒 \*pocion\*/);
+    assert.match(await decir('#mercado comprar 1', BETO), /Recibo/);
+    assert.equal(nx.db.usuario(ANA)!.monedas, 100_000 - 5_000 + 9_500);
+    assert.equal(nx.db.usuario(BETO)!.monedas, 90_000);
+    await nx.apagar();
+});
+
+test('casino: la apuesta se cobra, no deja apostar sin plata, blackjack termina', async () => {
+    const { nx, decir } = banco();
+    assert.match(await decir('#slot 1000'), /No te alcanza/);
+    nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 50_000);
+    const r = await decir('#slot 1000');
+    assert.match(r, /Ganaste|Perdiste/);
+    const bj = await decir('#blackjack 1000');
+    if (!/BLACKJACK/.test(bj)) {
+        assert.match(bj, /#pedir/);
+        assert.match(await decir('#plantarse'), /Ganaste|Perdiste|Empate/);
+    }
+    assert.match(await decir('#plantarse'), /No tienes partida/);
+    assert.match(await decir('#piedra'), /vs/);
+    await nx.apagar();
+});
+
+test('millonario: se responde SIN # y otro usuario no puede responder por ti', async () => {
+    const { nx, decir } = banco();
+    const q = await decir('#millonario');
+    assert.match(q, /Pregunta 1\/10/);
+    assert.equal(await decir('a', BETO), '', 'Beto no juega: se ignora');
+    const r = await decir('retirarme');
+    assert.match(r, /Te retiraste con \*¥0\*/);
+    assert.equal(await decir('a'), '', 'ya no hay juego: un "a" normal no se responde');
+    await nx.apagar();
+});
+
+test('actividad: se cuentan los mensajes del grupo (sin guardar el texto) para #mensajes', async () => {
+    const dir = dirTemporal();
+    const nx = new Nexus(configPrueba(dir), async () => new SocketFalso(), REGISTROS, log);
+    const s = new SocketFalso();
+    for (let i = 0; i < 5; i++) nx.mensajes.recibir('principal', s, { key: { id: 'ACT' + i, remoteJid: GRUPO, participant: BETO, fromMe: false }, message: { conversation: 'hola' }, messageTimestamp: Math.floor(Date.now() / 1000) });
+    await nx.apagar(); // vuelca los contadores
+    const n2 = new Nexus(configPrueba(dir), async () => new SocketFalso(), REGISTROS, log);
+    assert.equal(n2.db.actividadDe(GRUPO, BETO)?.mensajes, 5);
+    assert.equal(JSON.stringify(n2.db.datosDe('u')).includes('hola'), false);
+    await n2.apagar();
+});
