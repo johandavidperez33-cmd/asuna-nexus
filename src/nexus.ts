@@ -39,6 +39,19 @@ export function proveedorPorClave(k: string): string | null {
     return null;
 }
 
+/** Proveedor de IA según el nombre del modelo (null si no se reconoce). */
+export function proveedorPorModelo(m: string): string | null {
+    if (m.includes('/')) return 'openrouter';
+    if (m.startsWith('claude')) return 'claude';
+    if (m.startsWith('gemini') || m.startsWith('gemma')) return 'gemini';
+    if (/^(gpt|o\d|chatgpt)/.test(m)) return 'openai';
+    if (m.startsWith('grok')) return 'xai';
+    if (m.startsWith('deepseek')) return 'deepseek';
+    if (/^(mistral|ministral|codestral|magistral|pixtral|open-mistral)/.test(m)) return 'mistral';
+    if (/^(llama|mixtral|qwen|kimi|compound)/.test(m)) return 'groq';
+    return null;
+}
+
 export class Nexus implements Nucleo {
     readonly db: Almacen;
     readonly gob: Gobernador;
@@ -319,6 +332,11 @@ export class Nexus implements Nucleo {
         if (typeof c['ia.clave'] === 'string' && c['ia.proveedor'] === undefined) {
             const p = proveedorPorClave(c['ia.clave'].trim());
             if (p) c = { ...c, 'ia.proveedor': p, 'ia.modelo': p === this.ajustes.leer('ia.proveedor') ? this.ajustes.leer('ia.modelo') : '' };
+        }
+        // Igual con el modelo: "gemini-…" va a Gemini, "gpt-…" a OpenAI, "algo/modelo" a OpenRouter…
+        if (typeof c['ia.modelo'] === 'string' && c['ia.modelo'].trim() && c['ia.proveedor'] === undefined && this.ajustes.leer('ia.proveedor') !== 'personalizado') {
+            const p = proveedorPorModelo(c['ia.modelo'].trim().toLowerCase());
+            if (p) c = { ...c, 'ia.proveedor': p };
         }
         const r = this.ajustes.cambiar(c);
         // En la auditoría va qué se cambió, nunca el valor de una clave.

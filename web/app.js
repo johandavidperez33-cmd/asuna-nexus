@@ -289,7 +289,8 @@ async function vGrupos() {
 
 async function vAjustes() {
     const r = await api('GET', '/v1/ajustes');
-    const guardar = (id, v) => intentar(() => api('PATCH', '/v1/ajustes', { [id]: v }), '✅ Guardado');
+    // Tras guardar se vuelve a dibujar: si el servidor cambió el proveedor solo (por la clave o el modelo), se ve.
+    const guardar = async (id, v) => { const x = await intentar(() => api('PATCH', '/v1/ajustes', { [id]: v }), '✅ Guardado'); if (x && id.startsWith('ia.')) pintar(); return x; };
     const campo = (a) => {
         if (a.tipo === 'bool') return fila(crece(a.titulo, a.ayuda), interruptor(a.valor, (v) => guardar(a.id, v)));
         let input;

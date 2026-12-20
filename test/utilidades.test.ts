@@ -137,6 +137,10 @@ test('Probar IA: muestra el error real del proveedor sin la clave', async (t) =>
         assert.equal(nx.ajustes.leer('ia.proveedor'), 'gemini', 'la clave AIza… elige Gemini sola');
         assert.ok(nx.cambiarAjustes({ 'ia.clave': 'gsk_x' }, 't').ok);
         assert.equal(nx.ajustes.leer('ia.proveedor'), 'groq');
+        assert.ok(nx.cambiarAjustes({ 'ia.modelo': 'gpt-4o-mini' }, 't').ok);
+        assert.equal(nx.ajustes.leer('ia.proveedor'), 'openai', 'el modelo elige el proveedor');
+        assert.ok(nx.cambiarAjustes({ 'ia.modelo': 'meta-llama/llama-3.3-70b-instruct:free' }, 't').ok);
+        assert.equal(nx.ajustes.leer('ia.proveedor'), 'openrouter');
         assert.ok(nx.cambiarAjustes({ 'ia.clave': 'AIza-secreta' }, 't').ok);
         const real = globalThis.fetch;
         globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: 'API key AIza-secreta not valid' } }), { status: 400 })) as typeof fetch;
