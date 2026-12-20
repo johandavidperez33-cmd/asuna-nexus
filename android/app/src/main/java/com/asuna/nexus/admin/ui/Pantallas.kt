@@ -282,6 +282,7 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton({ estado.cargarSesiones(desdeCero = true) }) { Text("↻") }
             }
+            OutlinedButton({ estado.abrirComandosGlobal() }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("🚫 Comandos prohibidos para TODOS los sub-bots") }
         }
     }) { s ->
         val id = s.optString("id")
@@ -298,6 +299,7 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
                 }
             }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ estado.abrirConfigBot(id) }) { Text("⚙️") }
                 OutlinedButton({ confirmar = id to "reiniciar" }) { Text("Reiniciar") }
                 OutlinedButton({ confirmar = id to "detener" }) { Text("Detener") }
                 if (s.optString("tipo") != "principal") TextButton({ confirmar = id to "borrar" }) { Text("Borrar", color = Rojo) }
@@ -315,6 +317,115 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
     }
     if (nuevo) DialogoNumero("Nuevo sub-bot", { nuevo = false }) { numero -> nuevo = false; estado.nuevoSubbot(numero) { codigo = it } }
     codigo?.let { DialogoCodigo(it) { codigo = null } }
+    ui.configBot?.let { EditorBot(it, ui.plugins, ui.ocupado, { estado.cerrarConfigBot() }) { c -> estado.guardarConfigBot(it.optString("id"), c) } }
+    ui.comandosGlobal?.let { lista ->
+        androidx.compose.ui.window.Dialog({ estado.cerrarConfigBot() }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                SelectorComandos("🚫 Prohibidos para todos los sub-bots", "Marca los comandos que NINGÚN sub-bot puede usar. El bot principal no se afecta.", ui.plugins, lista.toSet(), ui.ocupado, { estado.cerrarConfigBot() }) { estado.guardarComandosGlobal(it.toList()) }
+            }
+        }
+    }
+}
+
+private val MODOS = listOf(
+    "publico" to "🌍 Público — responde a todos",
+    "privado" to "🔒 Privado — solo a su dueño",
+    "grupos" to "👥 Solo grupos",
+    "chats" to "💬 Solo chats privados",
+    "pausa" to "⏸️ En pausa — conectado pero no responde",
+)
+
+/** Configuración completa de un bot: nombre, prefijo, modo y comandos que atiende. */
+@Composable
+private fun EditorBot(cfg: JSONObject, plugins: List<JSONObject>, ocupado: Boolean, alCerrar: () -> Unit, guardar: (JSONObject) -> Unit) {
+    var comandos by remember { mutableStateOf(false) }
+    var nombre by remember(cfg) { mutableStateOf(cfg.optString("nombre")) }
+    var prefijo by remember(cfg) { mutableStateOf(cfg.optString("prefijo")) }
+    val apagados = remember(cfg) { cfg.optJSONArray("comandosOff")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet() }
+    val global = remember(cfg) { cfg.optJSONArray("comandosOffGlobal")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet() }
+    androidx.compose.ui.window.Dialog(alCerrar, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            if (comandos) {
+                SelectorComandos("📜 Comandos de este bot", "Apaga los que este bot no debe atender." + if (global.isNotEmpty()) " (${global.size} ya están prohibidos para todos los sub-bots.)" else "", plugins, apagados, ocupado, { comandos = false }) {
+                    guardar(JSONObject().put("comandosOff", org.json.JSONArray(it.toList()))); comandos = false
+                }
+            } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (cfg.optString("tipo") == "principal") "⭐ Bot principal" else "🤖 ${cfg.optString("id")}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        TextButton(alCerrar) { Text("Cerrar") }
+                    }
+                }
+                item {
+                    Tarjeta("Modo (cómo camina)") {
+                        MODOS.forEach { (m, texto) ->
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !ocupado) { guardar(JSONObject().put("modo", m)) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(cfg.optString("modo") == m, { guardar(JSONObject().put("modo", m)) }, enabled = !ocupado)
+                                Text(texto)
+                            }
+                        }
+                        Text("Tú (Owner) siempre puedes usarlo, en cualquier modo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item {
+                    Tarjeta("Nombre y prefijo") {
+                        OutlinedTextField(nombre, { nombre = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("Nombre (opcional)") }, singleLine = true)
+                        OutlinedTextField(prefijo, { prefijo = it.take(3).trim() }, Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Prefijo propio (vacío = los generales)") }, singleLine = true)
+                        TextButton({ guardar(JSONObject().put("nombre", nombre).put("prefijo", prefijo)) }, enabled = !ocupado && (nombre != cfg.optString("nombre") || prefijo != cfg.optString("prefijo"))) { Text("Guardar") }
+                    }
+                }
+                item {
+                    Tarjeta("Comandos") {
+                        Text("${apagados.size} apagados en este bot" + if (global.isNotEmpty()) " · ${global.size} prohibidos para todos los sub-bots" else "", style = MaterialTheme.typography.bodySmall)
+                        Button({ comandos = true }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("📜 Elegir comandos") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Todos los comandos por categoría, con buscador y "todos/ninguno" por categoría. `apagados` = ids apagados. */
+@Composable
+private fun SelectorComandos(titulo: String, ayuda: String, plugins: List<JSONObject>, apagados: Set<String>, ocupado: Boolean, alCerrar: () -> Unit, guardar: (Set<String>) -> Unit) {
+    var marcados by remember(apagados) { mutableStateOf(apagados) }
+    var buscar by remember { mutableStateOf("") }
+    val porCat = remember(plugins, buscar) {
+        plugins.filter { p -> p.optString("permiso") != "owner" && (buscar.isBlank() || p.optString("nombre").contains(buscar.trim(), true) || p.optString("descripcion").contains(buscar.trim(), true)) }
+            .groupBy { it.optString("categoria").ifBlank { "Otros" } }.toSortedMap()
+    }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(titulo, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(alCerrar) { Text("Cancelar") }
+        }
+        Text(ayuda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(buscar, { buscar = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), placeholder = { Text("🔎 Buscar comando") }, singleLine = true)
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            porCat.forEach { (cat, lista) ->
+                item(key = "c-$cat") {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(cat, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton({ marcados = marcados - lista.map { it.optString("id") }.toSet() }) { Text("Todos ✅") }
+                        TextButton({ marcados = marcados + lista.map { it.optString("id") } }) { Text("Ninguno 🚫") }
+                    }
+                }
+                lista.forEach { p ->
+                    val id = p.optString("id")
+                    item(key = id) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("#" + p.optString("nombre"), fontWeight = FontWeight.Medium)
+                                Text(p.optString("descripcion"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                            Switch(id !in marcados, { marcados = if (it) marcados - id else marcados + id })
+                        }
+                    }
+                }
+            }
+        }
+        Button({ guardar(marcados) }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !ocupado && marcados != apagados) { Text("💾 Guardar (${marcados.size} apagados)") }
+    }
 }
 
 @Composable

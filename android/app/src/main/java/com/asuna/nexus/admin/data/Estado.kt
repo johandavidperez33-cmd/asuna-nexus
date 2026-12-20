@@ -35,6 +35,8 @@ data class EstadoUi(
     val copias: List<JSONObject> = emptyList(),
     val recursos: JSONObject? = null,
     val ajustes: JSONObject? = null,
+    val configBot: JSONObject? = null,
+    val comandosGlobal: List<String>? = null,
     val alertas: List<String> = emptyList(),
     val mensaje: String? = null,
     val ocupado: Boolean = false,
@@ -228,6 +230,28 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val r = pedir("POST", "/v1/copias", JSONObject())
         avisar("✅ Copia lista: ${r.optInt("sesiones")} sesiones copiadas")
         cargarAdmin()
+    }
+    private suspend fun Api.asegurarPlugins() {
+        if (_ui.value.plugins.isEmpty()) _ui.update { it.copy(plugins = pedir("GET", "/v1/plugins").lista("lista")) }
+    }
+    fun abrirConfigBot(id: String) = tarea {
+        asegurarPlugins()
+        _ui.update { it.copy(configBot = pedir("GET", "/v1/sesiones/$id/config")) }
+    }
+    fun cerrarConfigBot() = _ui.update { it.copy(configBot = null, comandosGlobal = null) }
+    fun guardarConfigBot(id: String, cambios: JSONObject) = tarea {
+        _ui.update { it.copy(configBot = pedir("PATCH", "/v1/sesiones/$id/config", cambios)) }
+        avisar("✅ Bot configurado")
+    }
+    fun abrirComandosGlobal() = tarea {
+        asegurarPlugins()
+        val l = pedir("GET", "/v1/subbots/comandos").optJSONArray("comandosOff")
+        _ui.update { it.copy(comandosGlobal = (0 until (l?.length() ?: 0)).map { i -> l!!.getString(i) }) }
+    }
+    fun guardarComandosGlobal(ids: List<String>) = tarea {
+        val l = pedir("PUT", "/v1/subbots/comandos", JSONObject().put("comandosOff", org.json.JSONArray(ids))).optJSONArray("comandosOff")
+        _ui.update { it.copy(comandosGlobal = (0 until (l?.length() ?: 0)).map { i -> l!!.getString(i) }) }
+        avisar("✅ Comandos de los sub-bots guardados")
     }
     fun cargarAjustes() = tarea { _ui.update { it.copy(ajustes = pedir("GET", "/v1/ajustes")) } }
     fun guardarAjuste(id: String, valor: Any) = tarea {
