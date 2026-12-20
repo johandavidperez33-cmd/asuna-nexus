@@ -9,7 +9,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     }
     // Se vincula el número de quien escribe; el Owner puede indicar otro.
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder('No pude identificar tu teléfono. Intenta #code por privado o pide ayuda al administrador.');
+    if (!numero) return ctx.responder(ctx.esGrupo && !ajuste<boolean>('subbots.soloGrupos')
+        ? 'WhatsApp no mostró tu teléfono. Prueba #code en privado con el bot. Evita publicar tu número en el grupo.'
+        : 'No pude verificar tu teléfono. Pide ayuda al administrador por privado.');
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     await ctx.reaccionar('⏳');
     try {

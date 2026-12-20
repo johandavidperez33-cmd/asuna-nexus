@@ -1,4 +1,4 @@
-import { telefonoSubbot } from './telefono-subbot.ts';
+import { telefonoSubbot, resolverTelefonoSubbot, type FuenteTelefono } from './telefono-subbot.ts';
 import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
 // - Deduplicación: si varios bots están en el mismo grupo, el mismo mensaje se atiende UNA sola vez.
@@ -25,6 +25,7 @@ export interface MensajeEntrante {
 
 export interface EnvioMinimo {
     sendMessage(jid: string, contenido: Record<string, unknown>, opciones?: Record<string, unknown>): Promise<unknown>;
+    signalRepository?: FuenteTelefono['signalRepository'];
     groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[]; subject?: string }>;
     profilePictureUrl?(jid: string, tipo?: 'preview' | 'image'): Promise<string | undefined>;
     user?: { id: string } | undefined;
@@ -307,7 +308,7 @@ export class MotorMensajes {
                 if (cfg.soloAdmins && esGrupo && !esAdmin && !(cfg.dueno && numero === numeroDe(cfg.dueno))) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
-                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? telefonoSubbot(msg.key) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
+                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
                     enviar: async (contenido) => { await sock.sendMessage(chat, contenido, { quoted: msg }); },
