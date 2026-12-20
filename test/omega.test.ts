@@ -100,3 +100,28 @@ test('copias: verificadas, incrementales y listables', async () => {
     assert.equal(listarCopias(dir).length, 2);
     db.cerrar();
 });
+
+test('grupos: sincronizar trae nombres y miembros; +18 y #code por grupo', async () => {
+    const { Nexus } = await import('../src/nexus.ts');
+    const { REGISTROS } = await import('../src/plugins/index.ts');
+    const { crearLogger } = await import('../src/core/logger.ts');
+    const { SocketFalso, configPrueba, dirTemporal, esperar } = await import('./falso.ts');
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const s = new SocketFalso() as SocketFalso & { groupFetchAllParticipating: () => Promise<unknown> };
+        s.groupFetchAllParticipating = async () => ({ '120363000000000999@g.us': { id: '120363000000000999@g.us', subject: 'Los Pros', size: 42 } });
+        setTimeout(() => s.abrir(), 5);
+        return s;
+    }, REGISTROS, crearLogger('silent'));
+    await nx.iniciar?.();
+    for (let i = 0; i < 60 && !nx.sesiones.conexion('principal')?.socket; i++) await esperar(50);
+    assert.ok(nx.sesiones.conexion('principal')?.socket, 'el bot falso se conectó');
+    {
+        assert.deepEqual(await nx.sincronizarGrupos('prueba'), { grupos: 1 });
+        assert.ok(nx.cambiarGrupo('120363000000000999@g.us', { mas18: true, code: true }, 'prueba'));
+        const g = (nx.listarGrupos({}) as { items: { nombre: string; miembros: number; mas18: boolean; code: boolean }[] }).items[0]!;
+        assert.equal(g.nombre, 'Los Pros');
+        assert.equal(g.miembros, 42);
+        assert.ok(g.mas18 && g.code);
+    }
+    await nx.apagar();
+});

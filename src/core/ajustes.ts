@@ -43,6 +43,7 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Canciones o videos más largos se rechazan.', tipo: 'numero', defecto: 20, min: 1, max: 60 },
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
+    { id: 'subbots.pausa', seccion: '🤖 Sub-bots', titulo: 'Pausar TODOS los sub-bots', ayuda: 'Siguen conectados pero no responden (a ti sí). El principal sigue normal.', tipo: 'bool', defecto: false },
     // GIF
     { id: 'gif.activos', seccion: '🎞️ GIF y juegos', titulo: 'GIF animados', ayuda: 'En reacciones y juegos. Apagado = solo texto (más rápido).', tipo: 'bool', defecto: true },
 ];

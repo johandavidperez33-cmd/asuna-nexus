@@ -104,6 +104,13 @@ export class Nexus implements Nucleo {
                 if (u.type !== 'notify') return;
                 for (const m of u.messages) this.mensajes.recibir(id, s, m);
             });
+            // Al conectar, trae los grupos reales (nombres y miembros) para que aparezcan en la app.
+            s.ev.on('connection.update', (u: { connection?: string }) => {
+                if (u.connection === 'open' && id === 'principal') setTimeout(() => { void this.sincronizarGrupos('sistema').catch(() => {}); }, 8_000).unref();
+            });
+            s.ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
+                for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });
+            });
             s.ev.on('group-participants.update', (c: { id: string; action: string }) => {
                 if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
             });
@@ -428,11 +435,39 @@ export class Nexus implements Nucleo {
         return this.db.listarGrupos(q);
     }
 
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean }, actor: string): boolean {
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean {
         if (!this.db.grupo(jid)) return false;
-        this.db.guardarGrupo(jid, { activo: c.activo, ...(c.code !== undefined ? { ajustes: { code: c.code } } : {}) });
+        const aj: Record<string, unknown> = {};
+        if (c.code !== undefined) aj.code = c.code;
+        if (c.mas18 !== undefined) aj['18'] = c.mas18;
+        this.db.guardarGrupo(jid, { activo: c.activo, ...(Object.keys(aj).length ? { ajustes: aj } : {}) });
+        if (c.mas18 !== undefined) this.db.auditar(actor, c.mas18 ? 'grupo.18.si' : 'grupo.18.no', jid);
         if (c.activo !== undefined) this.db.auditar(actor, c.activo ? 'grupo.activar' : 'grupo.apagar', jid);
         if (c.code !== undefined) this.db.auditar(actor, c.code ? 'grupo.code.si' : 'grupo.code.no', jid);
+        return true;
+    }
+
+    /** Trae de WhatsApp todos los grupos donde está el bot (nombre y miembros) y los guarda. */
+    async sincronizarGrupos(actor: string, sesionId = 'principal'): Promise<{ grupos: number }> {
+        const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string; size?: number; participants?: unknown[] }>> } | undefined;
+        if (!sock?.groupFetchAllParticipating) throw new Error('El bot no está conectado');
+        const todos = await sock.groupFetchAllParticipating();
+        this.db.transaccion(() => {
+            for (const g of Object.values(todos)) {
+                this.db.guardarGrupo(g.id, { nombre: (g.subject ?? '').slice(0, 100), ajustes: { miembros: g.size ?? g.participants?.length ?? 0 } });
+            }
+        });
+        this.db.auditar(actor, 'grupos.sincronizar', sesionId, String(Object.keys(todos).length));
+        return { grupos: Object.keys(todos).length };
+    }
+
+    /** El bot principal sale de un grupo. */
+    async salirDeGrupo(jid: string, actor: string): Promise<boolean> {
+        const sock = this.sesiones.conexion('principal')?.socket as unknown as { groupLeave?: (j: string) => Promise<void> } | undefined;
+        if (!sock?.groupLeave) throw new Error('El bot no está conectado');
+        await sock.groupLeave(jid);
+        this.db.guardarGrupo(jid, { activo: false });
+        this.db.auditar(actor, 'grupo.salir', jid);
         return true;
     }
 

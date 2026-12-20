@@ -378,14 +378,18 @@ export class Almacen {
         this.db.prepare(`INSERT INTO grupos(jid, actualizado) VALUES(?, ?) ON CONFLICT(jid) DO NOTHING`).run(jid, Date.now());
     }
 
-    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean }> {
+    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number }> {
         const limite = Math.min(200, Math.max(1, o.limite ?? 50));
         const desde = o.cursor ? dec(o.cursor) : '';
         const filas = this.db.prepare('SELECT jid, nombre, activo, actualizado, ajustes FROM grupos WHERE jid > ? ORDER BY jid LIMIT ?').all(desde, limite + 1) as unknown as
             { jid: string; nombre: string; activo: number; actualizado: number; ajustes: string }[];
         const hayMas = filas.length > limite;
         if (hayMas) filas.pop();
-        const items = filas.map(({ ajustes, ...f }) => { let code = false; try { code = JSON.parse(ajustes || '{}').code === true; } catch { /* vacío */ } return { ...f, code }; });
+        const items = filas.map(({ ajustes, ...f }) => {
+            let a: Record<string, unknown> = {};
+            try { a = JSON.parse(ajustes || '{}'); } catch { /* vacío */ }
+            return { ...f, code: a.code === true, mas18: a['18'] === true, miembros: Number(a.miembros) || 0 };
+        });
         return { items, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
     }
 

@@ -1,3 +1,4 @@
+import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
 // - Deduplicación: si varios bots están en el mismo grupo, el mismo mensaje se atiende UNA sola vez.
 // - Límite por usuario (anti-abuso) y espera entre usos de cada comando.
@@ -51,6 +52,7 @@ export interface ConfigSesion {
     /** Comandos (id de plugin) que este bot no atiende. */
     comandosOff: string[];
     dueno: string;
+    esSubbot: boolean;
 }
 
 export interface OpcionesMotor {
@@ -197,7 +199,7 @@ export class MotorMensajes {
             const owner = this.#o.owners.includes(numeroDe(quien));
             const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
             if (!owner) {
-                if (cfg.modo === 'pausa') return;
+                if (cfg.modo === 'pausa' || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
                 if (cfg.modo === 'privado' && !dueno) return;
                 if (cfg.modo === 'grupos' && !esGrupoAct) return;
                 if (cfg.modo === 'chats' && esGrupoAct) return;
@@ -384,6 +386,7 @@ export class MotorMensajes {
             nombre: propia.nombre ?? '',
             comandosOff: [...new Set([...(propia.comandosOff ?? []), ...global])],
             dueno: sesion?.dueno ?? '',
+            esSubbot: sesion?.tipo === 'subbot',
         };
         if (this.#cfgSesiones.size > 20_000) this.#cfgSesiones.clear();
         this.#cfgSesiones.set(id, r);

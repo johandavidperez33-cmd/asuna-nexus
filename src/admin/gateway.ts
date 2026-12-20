@@ -44,7 +44,9 @@ export interface Nucleo {
     auditoria(limite: number): unknown;
     incidentes(limite: number): unknown;
     listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean }, actor: string): boolean;
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean;
+    sincronizarGrupos(actor: string): Promise<{ grupos: number }>;
+    salirDeGrupo(jid: string, actor: string): Promise<boolean>;
     copias(): unknown;
     crearCopia(actor: string): Promise<unknown>;
     revocadosAntes(): number;
@@ -247,13 +249,22 @@ export class PuertaAdmin {
             }
             if (metodo === 'GET' && ruta === '/v1/auditoria') return responder(200, this.#n.auditoria(limite));
             if (metodo === 'GET' && ruta === '/v1/incidentes') return responder(200, this.#n.incidentes(limite));
+            if (metodo === 'POST' && ruta === '/v1/grupos/sincronizar') {
+                try { return responder(200, await this.#n.sincronizarGrupos(actor)); } catch (e) { throw new ErrorHttp(409, (e as Error).message); }
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/grupos\/([\w.:@%-]{3,120})\/salir$/))) {
+                if (req.headers['x-confirmar'] !== 'salir') throw new ErrorHttp(428, 'Falta la confirmación (cabecera X-Confirmar: salir)');
+                try { await this.#n.salirDeGrupo(decodeURIComponent(m[1]!), actor); } catch (e) { throw new ErrorHttp(409, (e as Error).message); }
+                return responder(200, { ok: true });
+            }
             if (metodo === 'GET' && ruta === '/v1/grupos') return responder(200, this.#n.listarGrupos({ cursor: url.searchParams.get('cursor'), limite }));
             if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/grupos\/([\w.:@%-]{3,120})$/))) {
                 const c = await this.#leer(req);
                 if (c.activo !== undefined && typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
                 if (c.code !== undefined && typeof c.code !== 'boolean') throw new ErrorHttp(400, 'code debe ser true o false');
-                if (c.activo === undefined && c.code === undefined) throw new ErrorHttp(400, 'Manda activo o code');
-                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
+                if (c.mas18 !== undefined && typeof c.mas18 !== 'boolean') throw new ErrorHttp(400, 'mas18 debe ser true o false');
+                if (c.activo === undefined && c.code === undefined && c.mas18 === undefined) throw new ErrorHttp(400, 'Manda activo, code o mas18');
+                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined, mas18: c.mas18 as boolean | undefined }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/copias') return responder(200, this.#n.copias());
