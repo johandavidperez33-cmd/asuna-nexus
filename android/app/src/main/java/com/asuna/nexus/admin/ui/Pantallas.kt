@@ -583,21 +583,7 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
     LaunchedEffect(Unit) { estado.cargarAdmin() }
     val fecha = remember { SimpleDateFormat("dd/MM HH:mm", Locale("es", "CO")) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Encabezado("Administración", ui, "Comandos, incidentes, copias y accesos") }
-        item {
-            Tarjeta("Comandos por categoría") {
-                ComandosPorCategoria(ui.plugins) { p ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("#" + p.optString("nombre").ifBlank { p.optString("id") }, fontWeight = FontWeight.Medium)
-                            Text("${p.optInt("usos")} usos · ${p.optInt("errores")} errores · ${p.optInt("msPromedio")} ms",
-                                style = MaterialTheme.typography.bodySmall, color = if (p.optLong("cuarentenaHasta") > System.currentTimeMillis()) Rojo else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(p.optBoolean("activo"), { estado.activarPlugin(p.optString("id"), it) })
-                    }
-                }
-            }
-        }
+        item { Encabezado("Administración", ui, "Incidentes, copias y accesos") }
         item {
             Tarjeta("Incidentes") {
                 if (ui.incidentes.isEmpty()) Text("Sin incidentes 🎉", style = MaterialTheme.typography.bodySmall)
@@ -723,13 +709,13 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
 private fun Mas(ui: EstadoUi, estado: EstadoApp) {
     var sub by rememberSaveable { mutableIntStateOf(0) }
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("🛠️ Admin", "👤 Usuarios", "🖥️ Servidores").forEachIndexed { i, t ->
+        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("📜 Comandos", "🛠️ Admin", "👤 Usuarios", "🖥️ Servidores").forEachIndexed { i, t ->
                 FilterChip(sub == i, { sub = i }, label = { Text(t) })
             }
         }
         Box(Modifier.weight(1f)) {
-            when (sub) { 0 -> Administracion(ui, estado); 1 -> Usuarios(ui, estado); else -> Servidores(ui, estado) }
+            when (sub) { 0 -> Comandos(ui, estado); 1 -> Administracion(ui, estado); 2 -> Usuarios(ui, estado); else -> Servidores(ui, estado) }
         }
     }
 }
@@ -877,5 +863,29 @@ private fun ComandosPorCategoria(plugins: List<JSONObject>, fila: @Composable (J
             Text(if (abierta == cat) "▲" else "▼", color = Lila)
         }
         if (abierta == cat) Column(Modifier.padding(start = 8.dp)) { lista.forEach { fila(it) } }
+    }
+}
+
+
+/** Todos los comandos por categoría: tocar una categoría la abre; el interruptor apaga el comando en todos los bots. */
+@Composable
+private fun Comandos(ui: EstadoUi, estado: EstadoApp) {
+    LaunchedEffect(Unit) { estado.cargarAdmin() }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Comandos", ui, "${ui.plugins.size} comandos · apagar uno lo apaga en todos los bots") }
+        item {
+            Tarjeta("Por categoría") {
+                ComandosPorCategoria(ui.plugins) { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("#" + p.optString("nombre").ifBlank { p.optString("id") }, fontWeight = FontWeight.Medium)
+                            Text("${p.optInt("usos")} usos · ${p.optInt("errores")} errores · ${p.optInt("msPromedio")} ms",
+                                style = MaterialTheme.typography.bodySmall, color = if (p.optLong("cuarentenaHasta") > System.currentTimeMillis()) Rojo else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(p.optBoolean("activo"), { estado.activarPlugin(p.optString("id"), it) })
+                    }
+                }
+            }
+        }
     }
 }

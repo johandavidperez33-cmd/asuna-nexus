@@ -1,7 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Rayo neón lila con brillo: logo de Asuna Nexus -->
-    <path android:fillColor="#559D4EDD" android:pathData="M60,25 L38,59 L52,59 L44,84 L71,46 L57,46 Z"/>
-    <path android:fillColor="#FFE0AAFF" android:pathData="M58,28 L40,58 L52,58 L46,80 L68,48 L56,48 Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M56,33 L45,55 L53,55 L50,68 L62,50 L55,50 Z"/>
+    <!-- Rayo blanco con sombra morada oscura: logo de Asuna Nexus -->
+    <path android:fillColor="#66240046" android:pathData="M60,30 L42,60 L54,60 L48,82 L70,50 L58,50 Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M58,28 L40,58 L52,58 L46,80 L68,48 L56,48 Z"/>
 </vector>
