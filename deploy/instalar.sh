@@ -38,7 +38,11 @@ npm test
 
 if [ ! -f /etc/asuna-nexus/env ]; then
   read -rp "Número del Owner (con código de país, ej 573001234567): " OWNER
-  read -rsp "Clave para el panel/app (mínimo 12 caracteres): " CLAVE; echo
+  while :; do
+    read -rsp "Clave para el panel/app (mínimo 12 caracteres, no se ve al escribir): " CLAVE; echo
+    [ "${#CLAVE}" -ge 12 ] && break
+    echo "❌ Muy corta (${#CLAVE}). Intenta otra vez."
+  done
   cp .env.example /etc/asuna-nexus/env
   sed -i "s/^NEXUS_OWNERS=.*/NEXUS_OWNERS=${OWNER//[^0-9,]/}/" /etc/asuna-nexus/env
   node herramientas/clave.ts "$CLAVE" | while IFS='=' read -r k v; do sed -i "s|^$k=.*|$k=$v|" /etc/asuna-nexus/env; done
