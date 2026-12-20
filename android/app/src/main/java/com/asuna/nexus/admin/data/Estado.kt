@@ -1,0 +1,230 @@
+package com.asuna.nexus.admin.data
+
+import android.app.Application
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+
+enum class Fase { BLOQUEADA, ENTRAR, LISTA }
+
+/** Una página de una lista larga: se piden de a 50 con cursor, nunca todo junto. */
+data class Lista(val items: List<JSONObject> = emptyList(), val siguiente: String? = null, val cargando: Boolean = false, val fin: Boolean = false)
+
+data class EstadoUi(
+    val fase: Fase = Fase.ENTRAR,
+    val resumen: JSONObject? = null,
+    val enVivo: Boolean = false,
+    val sesiones: Lista = Lista(),
+    val usuarios: Lista = Lista(),
+    val buscar: String = "",
+    val plugins: List<JSONObject> = emptyList(),
+    val auditoria: List<JSONObject> = emptyList(),
+    val dispositivos: List<JSONObject> = emptyList(),
+    val incidentes: List<JSONObject> = emptyList(),
+    val grupos: List<JSONObject> = emptyList(),
+    val copias: List<JSONObject> = emptyList(),
+    val recursos: JSONObject? = null,
+    val alertas: List<String> = emptyList(),
+    val mensaje: String? = null,
+    val ocupado: Boolean = false,
+)
+
+class EstadoApp(app: Application) : AndroidViewModel(app) {
+    private val boveda = Boveda(app)
+    private var api: Api? = null
+    private var vivo: Job? = null
+    private val _ui = MutableStateFlow(EstadoUi(fase = if (boveda.tieneSesion) Fase.BLOQUEADA else Fase.ENTRAR))
+    val ui: StateFlow<EstadoUi> = _ui.asStateFlow()
+    val servidorGuardado: String? get() = boveda.servidor
+
+    private fun avisar(m: String) = _ui.update { it.copy(mensaje = m) }
+    fun limpiarMensaje() = _ui.update { it.copy(mensaje = null) }
+
+    private fun nueva(servidor: String, renovacion: String?) = Api(servidor, renovacion) { boveda.guardar(servidor, it) }
+
+    /** Tareas de red: muestran error amable y nunca tumban la app. */
+    private fun tarea(bloque: suspend Api.() -> Unit) {
+        val a = api ?: return
+        viewModelScope.launch {
+            _ui.update { it.copy(ocupado = true) }
+            try { a.bloque() } catch (e: ErrorApi) {
+                if (e.codigo == 401) salir("Tu sesión venció. Entra otra vez.") else avisar(e.message ?: "Error")
+            } catch (e: Exception) {
+                avisar("Sin conexión con el servidor")
+            } finally { _ui.update { it.copy(ocupado = false) } }
+        }
+    }
+
+    fun entrar(servidor: String, clave: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(ocupado = true) }
+            try {
+                val base = Api.normalizar(servidor)
+                val (a, ren) = Api.entrar(base, clave, "${Build.MANUFACTURER} ${Build.MODEL}".take(60))
+                boveda.guardar(base, ren)
+                api = nueva(base, ren)
+                abrir()
+            } catch (e: IllegalArgumentException) {
+                avisar(e.message ?: "Dirección inválida")
+            } catch (e: ErrorApi) {
+                avisar(e.message ?: "No se pudo entrar")
+            } catch (e: Exception) {
+                avisar("No pude conectar con el servidor")
+            } finally { _ui.update { it.copy(ocupado = false) } }
+        }
+    }
+
+    /** Se llama después de la huella. */
+    fun desbloquear() {
+        val base = boveda.servidor
+        val ren = boveda.leer()
+        if (base == null || ren == null) { salir("Entra con la clave"); return }
+        api = api ?: nueva(base, ren)
+        abrir()
+    }
+
+    private fun abrir() {
+        _ui.update { it.copy(fase = Fase.LISTA) }
+        refrescarResumen()
+        conectarEnVivo()
+    }
+
+    /** Bloqueo por inactividad o al mandar la app al fondo: se corta el canal en vivo (ahorra batería). */
+    fun bloquear() {
+        if (_ui.value.fase != Fase.LISTA) return
+        vivo?.cancel(); vivo = null
+        api?.cerrar()
+        _ui.update { EstadoUi(fase = Fase.BLOQUEADA) }
+    }
+
+    fun salir(mensaje: String? = null) {
+        vivo?.cancel(); vivo = null
+        api = null
+        boveda.borrar()
+        _ui.value = EstadoUi(fase = Fase.ENTRAR, mensaje = mensaje)
+    }
+
+    private fun conectarEnVivo() {
+        vivo?.cancel()
+        vivo = viewModelScope.launch {
+            var espera = 2_000L
+            while (true) {
+                try {
+                    _ui.update { it.copy(enVivo = true) }
+                    api?.escucharEventos { evento, datos ->
+                        espera = 2_000L
+                        when (evento) {
+                            "resumen" -> _ui.update { it.copy(resumen = datos) }
+                            "alerta" -> _ui.update { it.copy(alertas = (listOf("⚠️ Presión ${datos.optString("nivel")} · ${datos.optInt("rssMB")} MB") + it.alertas).take(20)) }
+                            "incidente" -> _ui.update { it.copy(alertas = (listOf("🚨 ${datos.optString("tipo")}: ${datos.optString("detalle")}") + it.alertas).take(20)) }
+                            "sesion" -> _ui.update { it.copy(alertas = (listOf("🤖 ${datos.optString("id")}: ${datos.optString("estado")}") + it.alertas).take(20)) }
+                        }
+                    }
+                } catch (e: ErrorApi) {
+                    if (e.codigo == 401) runCatching { api?.pedir("GET", "/v1/salud") }
+                } catch (_: Exception) { }
+                _ui.update { it.copy(enVivo = false) }
+                delay(espera)
+                espera = (espera * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
+
+    fun refrescarResumen() = tarea { val r = pedir("GET", "/v1/resumen"); _ui.update { it.copy(resumen = r) } }
+
+    // ── Listas paginadas ────────────────────────────────────
+    private fun JSONObject.lista(clave: String): List<JSONObject> {
+        val a: JSONArray = optJSONArray(clave) ?: return emptyList()
+        return List(a.length()) { a.getJSONObject(it) }
+    }
+
+    fun cargarSesiones(desdeCero: Boolean = false) {
+        val actual = _ui.value.sesiones
+        if (actual.cargando || (actual.fin && !desdeCero)) return
+        val cursor = if (desdeCero) null else actual.siguiente
+        _ui.update { it.copy(sesiones = (if (desdeCero) Lista() else actual).copy(cargando = true)) }
+        tarea {
+            val r = pedir("GET", "/v1/sesiones?limite=50" + (cursor?.let { "&cursor=$it" } ?: ""))
+            val sig = r.optString("siguiente").takeIf { it.isNotEmpty() && it != "null" }
+            _ui.update { it.copy(sesiones = Lista((if (desdeCero) emptyList() else it.sesiones.items) + r.lista("items"), sig, false, sig == null)) }
+        }
+    }
+
+    fun buscarUsuarios(texto: String) {
+        _ui.update { it.copy(buscar = texto, usuarios = Lista()) }
+        cargarUsuarios()
+    }
+
+    fun cargarUsuarios() {
+        val actual = _ui.value.usuarios
+        if (actual.cargando || actual.fin) return
+        _ui.update { it.copy(usuarios = actual.copy(cargando = true)) }
+        val q = URLEncoder.encode(_ui.value.buscar, "UTF-8")
+        tarea {
+            val r = pedir("GET", "/v1/usuarios?limite=50&buscar=$q" + (actual.siguiente?.let { "&cursor=$it" } ?: ""))
+            val sig = r.optString("siguiente").takeIf { it.isNotEmpty() && it != "null" }
+            _ui.update { it.copy(usuarios = Lista(it.usuarios.items + r.lista("items"), sig, false, sig == null)) }
+        }
+    }
+
+    // ── Acciones ────────────────────────────────────────────
+    fun accionSesion(id: String, accion: String) = tarea {
+        if (accion == "borrar") pedir("DELETE", "/v1/sesiones/$id", extra = mapOf("X-Confirmar" to "borrar"))
+        else pedir("POST", "/v1/sesiones/$id/$accion", JSONObject())
+        avisar(when (accion) { "reiniciar" -> "🔄 Reiniciando"; "detener" -> "⏸️ Detenida"; else -> "🗑️ Borrada" })
+        cargarSesiones(desdeCero = true)
+    }
+
+    fun nuevoSubbot(numero: String, alCodigo: (String) -> Unit) = tarea {
+        val r = pedir("POST", "/v1/subbots", JSONObject().put("numero", numero))
+        alCodigo(r.optString("codigo"))
+        cargarSesiones(desdeCero = true)
+    }
+
+    fun vincularPrincipal(numero: String, alCodigo: (String) -> Unit) = tarea {
+        alCodigo(pedir("POST", "/v1/sesiones/principal/vincular", JSONObject().put("numero", numero)).optString("codigo"))
+    }
+
+    fun cambiarUsuario(jid: String, activo: Boolean) = tarea {
+        pedir("PATCH", "/v1/usuarios/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("activo", activo))
+        _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", if (activo) 1 else 0) else it })) }
+    }
+
+    fun cargarAdmin() = tarea {
+        val p = pedir("GET", "/v1/plugins").lista("lista")
+        val a = pedir("GET", "/v1/auditoria?limite=40").lista("lista")
+        val d = pedir("GET", "/v1/dispositivos").lista("lista")
+        val rc = pedir("GET", "/v1/recursos")
+        val inc = pedir("GET", "/v1/incidentes?limite=30").lista("items")
+        val g = pedir("GET", "/v1/grupos?limite=50").lista("items")
+        val c = pedir("GET", "/v1/copias").lista("items")
+        _ui.update { it.copy(plugins = p, auditoria = a, dispositivos = d, recursos = rc, incidentes = inc, grupos = g, copias = c) }
+    }
+
+    fun activarPlugin(id: String, activo: Boolean) = tarea { pedir("POST", "/v1/plugins/$id", JSONObject().put("activo", activo)); cargarAdmin() }
+    fun cambiarPerfil(perfil: String) = tarea { _ui.update { it.copy(recursos = pedir("PUT", "/v1/recursos", JSONObject().put("perfil", perfil))) }; avisar("⚙️ Perfil: $perfil") }
+    fun cambiarGrupo(jid: String, activo: Boolean) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("activo", activo))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", if (activo) 1 else 0) else it }) }
+    }
+    fun hacerCopia() = tarea {
+        avisar("💾 Haciendo copia…")
+        val r = pedir("POST", "/v1/copias", JSONObject())
+        avisar("✅ Copia lista: ${r.optInt("sesiones")} sesiones copiadas")
+        cargarAdmin()
+    }
+    fun revocarDispositivo(id: String) = tarea { pedir("DELETE", "/v1/dispositivos/$id"); cargarAdmin() }
+    fun revocarTodo() = tarea { pedir("POST", "/v1/sesion/revocar", JSONObject()); salir("🔒 Se cerraron todas las sesiones") }
+
+    override fun onCleared() { vivo?.cancel() }
+}
