@@ -21,6 +21,8 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         await ctx.reaccionar('✅');
     } catch (e) {
         const err = e as Error & { codigo?: string };
+        // Queda en el registro del servidor (journalctl) para saber la causa real.
+        console.warn(JSON.stringify({ level: 40, modulo: 'descargas', comando: ctx.comando, codigo: err.codigo, err: String(err.message).slice(0, 500) }));
         await ctx.reaccionar('❌');
         const texto = err.codigo === 'tamano' ? `📦 ${err.message}.`
             : err.codigo === 'formato' ? `🔎 ${err.message}.`

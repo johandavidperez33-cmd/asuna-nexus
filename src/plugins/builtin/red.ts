@@ -9,6 +9,7 @@ const duracion = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart
 
 function explicar(e: unknown): string {
     const err = e as Error & { codigo?: string };
+    console.warn(JSON.stringify({ level: 40, modulo: 'red', codigo: err.codigo, err: String(err.message).slice(0, 500) }));
     if (err.codigo === 'tamano') return `📦 ${err.message}.`;
     if (err.codigo === 'formato') return `🔎 ${err.message}.`;
     if (err.codigo === 'no_instalado') return '🛠️ Falta yt-dlp en el servidor. Avísale al Owner.';
