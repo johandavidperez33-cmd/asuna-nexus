@@ -34,9 +34,18 @@ export const CATALOGO: DefAjuste[] = [
     // IA
     { id: 'ia.activa', seccion: '🧠 Inteligencia artificial', titulo: 'IA encendida', ayuda: 'Apaga #ia, #resumen, #roast, #historia.', tipo: 'bool', defecto: true },
     { id: 'ia.proveedor', seccion: '🧠 Inteligencia artificial', titulo: 'Proveedor', ayuda: 'Qué IA usar. "personalizado" = cualquier API compatible con OpenAI (pon la dirección abajo).', tipo: 'opcion', defecto: 'claude', opciones: ['claude', 'openai', 'gemini', 'deepseek', 'groq', 'openrouter', 'mistral', 'xai', 'personalizado'] },
-    { id: 'ia.clave', seccion: '🧠 Inteligencia artificial', titulo: 'Clave de la IA (API key)', ayuda: 'La del proveedor elegido. No se vuelve a mostrar.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave', seccion: '🧠 Inteligencia artificial', titulo: 'Clave de la IA principal (API key)', ayuda: 'La del proveedor elegido arriba. No se vuelve a mostrar.', tipo: 'secreto', defecto: '', largo: 300 },
     { id: 'ia.modelo', seccion: '🧠 Inteligencia artificial', titulo: 'Modelo', ayuda: 'Vacío = el de fábrica del proveedor. Ej: claude-haiku-5-5, gpt-4o-mini, gemini-flash-latest.', tipo: 'texto', defecto: '', largo: 100 },
     { id: 'ia.url', seccion: '🧠 Inteligencia artificial', titulo: 'Dirección de la API (solo personalizado)', ayuda: 'Ej: https://mi-servidor.com/v1 (Ollama, LM Studio, otro).', tipo: 'texto', defecto: '', largo: 200 },
+    { id: 'ia.orden', seccion: '🧠 Inteligencia artificial', titulo: 'IA de respaldo: orden', ayuda: 'Si la principal falla, prueba estas en este orden (las que tengan clave abajo). Ej: gemini,groq,openrouter', tipo: 'texto', defecto: 'gemini,groq,openrouter,mistral,deepseek,openai,xai,claude', largo: 120 },
+    { id: 'ia.clave.gemini', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de Gemini', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.groq', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de Groq', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.openrouter', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de OpenRouter', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.mistral', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de Mistral', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.deepseek', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de DeepSeek', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.openai', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de OpenAI', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.xai', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de xAI (Grok)', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.clave.claude', seccion: '🧠 Inteligencia artificial', titulo: 'Respaldo: clave de Claude', ayuda: 'Opcional. Se usa si las anteriores fallan.', tipo: 'secreto', defecto: '', largo: 300 },
     { id: 'ia.personalidad', seccion: '🧠 Inteligencia artificial', titulo: 'Personalidad', ayuda: 'Cómo habla Asuna.', tipo: 'textoLargo', defecto: '', largo: 2000 },
     { id: 'ia.largo', seccion: '🧠 Inteligencia artificial', titulo: 'Largo máximo de respuesta (tokens)', ayuda: 'Más = respuestas más largas y más caras.', tipo: 'numero', defecto: 1024, min: 128, max: 4096 },
     // Descargas
@@ -123,6 +132,12 @@ function validar(d: DefAjuste, v: unknown): boolean | string | number | { error:
             if (t.length > (d.largo ?? 200)) return { error: `máximo ${d.largo} caracteres` };
             if (d.id === 'ia.url' && t && !/^https?:\/\/[^\s]+$/.test(t)) return { error: 'debe empezar con https://' };
             if (d.id === 'descargas.cookies' && t && !(/\t/.test(t) && /youtube\.com/.test(t))) return { error: 'no parece un cookies.txt de YouTube (formato Netscape, con youtube.com)' };
+            if (d.id === 'ia.orden') {
+                const l = t.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+                const ok = ['claude', 'gemini', 'groq', 'openrouter', 'mistral', 'deepseek', 'openai', 'xai'];
+                if (l.some((x) => !ok.includes(x))) return { error: `solo: ${ok.join(', ')}` };
+                return [...new Set(l)].join(',');
+            }
             if (d.id === 'general.prefijos') {
                 const l = t.split(',').map((x) => x.trim()).filter(Boolean);
                 if (!l.length || l.length > 5 || l.some((x) => x.length > 3)) return { error: 'de 1 a 5 prefijos de máximo 3 letras' };

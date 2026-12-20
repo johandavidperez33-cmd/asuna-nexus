@@ -661,7 +661,7 @@ private fun Ajustes(ui: EstadoUi, estado: EstadoApp) {
                     if (abierta == sec && sec.contains("Inteligencia")) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Button({ estado.probarIA() }, Modifier.fillMaxWidth(), enabled = !ui.ocupado) { Text("🧪 Probar IA") }
-                        ui.pruebaIA?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✅")) Verde else Rojo, modifier = Modifier.padding(top = 6.dp)) }
+                        ui.pruebaIA?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.contains("✅")) Verde else Rojo, modifier = Modifier.padding(top = 6.dp)) }
                     }
                 }
             }

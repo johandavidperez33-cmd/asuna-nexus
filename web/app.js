@@ -307,8 +307,8 @@ async function vAjustes() {
         const salida = h('div', { clase: 'suave', estilo: 'margin-top:8px' }, '⏳ Probando…');
         boton.after(salida);
         api('POST', '/v1/ia/probar', {}).then((x) => {
-            salida.textContent = x.ok ? `✅ Funciona (${x.proveedor} · ${x.modelo}): ${x.respuesta}` : `❌ ${x.proveedor} · ${x.modelo || 'sin modelo'}: ${x.error}`;
-            salida.style.color = x.ok ? 'var(--verde)' : 'var(--rojo)';
+            salida.replaceChildren(...(x.todas?.length ? x.todas : [{ proveedor: x.proveedor, modelo: x.modelo, ok: x.ok, detalle: x.error || x.respuesta }]).map((r, i) =>
+                h('div', { estilo: `color:${r.ok ? 'var(--verde)' : 'var(--rojo)'};margin:3px 0` }, `${i + 1}. ${r.ok ? '✅' : '❌'} ${r.proveedor} · ${r.modelo || 'sin modelo'}: ${r.detalle}`)));
         }).catch((e) => { salida.textContent = '❌ ' + e.message; });
     };
     const boton = h('button', { clase: 'btn', estilo: 'margin-top:10px', onclick: probar }, '🧪 Probar IA');

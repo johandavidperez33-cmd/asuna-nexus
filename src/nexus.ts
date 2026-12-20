@@ -240,16 +240,22 @@ export class Nexus implements Nucleo {
 
     verAjustes() { return this.ajustes.paraApp(); }
 
-    /** Botón "Probar IA" de la app: pregunta corta y devuelve la respuesta o el error real del proveedor. */
-    async probarIA(): Promise<{ ok: boolean; respuesta?: string; error?: string; proveedor: string; modelo: string }> {
-        const { preguntarIA, modeloActual } = await import('./plugins/lib/claude.ts');
-        const proveedor = String(this.ajustes.leer('ia.proveedor'));
-        try {
-            const respuesta = await preguntarIA('Responde solo: "¡Funciono! 🌹"', 'Prueba', AbortSignal.timeout(45_000), 50);
-            return { ok: true, respuesta, proveedor, modelo: modeloActual() };
-        } catch (e) {
-            return { ok: false, error: (e as Error).message, proveedor, modelo: modeloActual() };
-        }
+    /** Botón "Probar IA": prueba CADA IA con clave y dice cuál funciona (y el error real de las que no). */
+    async probarIA(): Promise<{ ok: boolean; respuesta?: string; error?: string; proveedor: string; modelo: string; todas: { proveedor: string; modelo: string; ok: boolean; detalle: string }[] }> {
+        const { preguntarA, candidatos } = await import('./plugins/lib/claude.ts');
+        const lista = candidatos();
+        const todas = await Promise.all(lista.map(async (c) => {
+            try {
+                const r = await preguntarA(c, 'Responde solo: "¡Funciono! 🌹"', 'Prueba', AbortSignal.timeout(45_000), 50);
+                return { proveedor: c.proveedor, modelo: c.modelo, ok: true, detalle: r.slice(0, 80) };
+            } catch (e) {
+                return { proveedor: c.proveedor, modelo: c.modelo, ok: false, detalle: (e as Error).message };
+            }
+        }));
+        const buena = todas.find((x) => x.ok);
+        const p = todas[0] ?? { proveedor: String(this.ajustes.leer('ia.proveedor')), modelo: '', ok: false, detalle: 'Sin claves puestas' };
+        return buena ? { ok: true, respuesta: buena.detalle, proveedor: buena.proveedor, modelo: buena.modelo, todas }
+            : { ok: false, error: p.detalle, proveedor: p.proveedor, modelo: p.modelo, todas };
     }
 
     verConfigSesion(id: string) {

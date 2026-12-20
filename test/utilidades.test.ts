@@ -155,6 +155,34 @@ test('Probar IA: muestra el error real del proveedor sin la clave', async (t) =>
     } finally { await nx.apagar(); }
 });
 
+test('varias IA: si la principal falla, responde la de respaldo y queda primera', async (t) => {
+    const { nx, s, decir } = banco();
+    try {
+        assert.ok(nx.cambiarAjustes({ 'ia.proveedor': 'gemini', 'ia.clave': 'AIza-1', 'ia.clave.groq': 'gsk_2', 'ia.orden': 'groq, gemini' }, 't').ok);
+        assert.equal(nx.ajustes.cambiar({ 'ia.orden': 'gemini,chatgpt' }).ok, false, 'orden con proveedor raro rechazado');
+        const pedidas: string[] = [];
+        const real = globalThis.fetch;
+        globalThis.fetch = (async (u: string | URL) => {
+            pedidas.push(String(u));
+            if (String(u).includes('googleapis')) return new Response('{"error":{"message":"quota"}}', { status: 429 });
+            return new Response(JSON.stringify({ choices: [{ message: { content: 'Hola desde el respaldo' } }] }), { status: 200 });
+        }) as typeof fetch;
+        t.after(() => { globalThis.fetch = real; });
+        await decir('#ia hola', U(35));
+        await esperar(60);
+        assert.ok(s.enviados.some((e) => /Hola desde el respaldo/.test(String(e.contenido.text))));
+        assert.ok(pedidas[0]!.includes('googleapis') && pedidas[1]!.includes('groq'), 'primero la principal, luego el respaldo');
+        pedidas.length = 0;
+        await decir('#ia otra', U(36));
+        await esperar(60);
+        assert.ok(pedidas[0]!.includes('groq'), 'la que funcionó va primero');
+        const p = await nx.probarIA();
+        assert.equal(p.todas.length, 2);
+        assert.ok(p.ok && p.proveedor === 'groq');
+        assert.equal(p.todas.find((x) => x.proveedor === 'gemini')!.ok, false);
+    } finally { await nx.apagar(); }
+});
+
 test('#resumen usa los mensajes recientes del grupo', async (t) => {
     const { nx, decir } = banco();
     process.env.ANTHROPIC_API_KEY = 'x';

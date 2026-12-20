@@ -261,8 +261,12 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     fun probarIA() = tarea {
         _ui.update { it.copy(pruebaIA = "⏳ Probando…") }
         val r = pedir("POST", "/v1/ia/probar", JSONObject())
-        val txt = if (r.optBoolean("ok")) "✅ Funciona (${r.optString("proveedor")} · ${r.optString("modelo")}): ${r.optString("respuesta")}"
-            else "❌ ${r.optString("proveedor")} · ${r.optString("modelo").ifBlank { "sin modelo" }}: ${r.optString("error")}"
+        val todas = r.optJSONArray("todas")
+        val txt = if (todas != null && todas.length() > 0) (0 until todas.length()).joinToString("\n") { i ->
+            val x = todas.getJSONObject(i)
+            "${i + 1}. ${if (x.optBoolean("ok")) "✅" else "❌"} ${x.optString("proveedor")} · ${x.optString("modelo").ifBlank { "sin modelo" }}: ${x.optString("detalle")}"
+        } else if (r.optBoolean("ok")) "✅ Funciona (${r.optString("proveedor")}): ${r.optString("respuesta")}"
+            else "❌ ${r.optString("proveedor")}: ${r.optString("error")}"
         _ui.update { it.copy(pruebaIA = txt) }
     }
     fun cargarGruposBot(id: String) = tarea {
