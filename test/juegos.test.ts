@@ -106,3 +106,32 @@ test('actividad: se cuentan los mensajes del grupo (sin guardar el texto) para #
     assert.equal(JSON.stringify(n2.db.datosDe('u')).includes('hola'), false);
     await n2.apagar();
 });
+
+test('interacciones: sin internet igual responden con texto; +18 bloqueado sin #18on', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
+    const { nx, decir } = banco();
+    assert.match(await decir('#abrazar', ANA, { menciones: [BETO] }), /@573000000021 abrazó a @573000000022/);
+    assert.match(await decir('#llorar', BETO), /está llorando/);
+    assert.match(await decir('#follar', ANA, { menciones: [BETO] }), /\+18 apagados/);
+    nx.db.guardarGrupo(GRUPO, { ajustes: { '18': true } });
+    assert.match(await decir('#follar', BETO, { menciones: [ANA] }), /se folló a/);
+    await nx.apagar();
+});
+
+test('waifus: aparece, el primero la reclama, se vende y se regala', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
+    const { nx, decir } = banco();
+    assert.match(await decir('#reclamar'), /No hay ninguna/);
+    assert.match(await decir('#neko'), /Apareció .*Neko/);
+    assert.match(await decir('#reclamar', BETO), /se quedó con/);
+    assert.match(await decir('#reclamar'), /No hay ninguna/);
+    assert.match(await decir('#harem', BETO), /Harem de/);
+    assert.match(await decir('#regalarwaifu 1', BETO, { menciones: [ANA] }), /le regaló/);
+    assert.match(await decir('#vwaifu 1'), /Vendiste/);
+    assert.ok(nx.db.usuario(ANA)!.monedas > 0);
+    await nx.apagar();
+});

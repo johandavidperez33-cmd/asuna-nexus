@@ -104,6 +104,26 @@ export class MotorMedia {
         return ponerMetadatosSticker(webp, pack, autor);
     }
 
+    /** GIF → MP4 (WhatsApp muestra los "GIF" como video en bucle). Máx. 8 s, 480 px. */
+    async gifAMp4(gif: Buffer): Promise<Buffer> {
+        const tipo = this.#validarEntrada(gif);
+        if (tipo === 'mp4') return gif;
+        if (tipo !== 'gif' && tipo !== 'webp') throw new ErrorMedio('formato', 'Eso no es un GIF');
+        return this.#unaVez('gifmp4', gif, (senal) => correr(this.#o.ffmpeg,
+            ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-t', '8', '-vf', "scale='min(480,iw)':-2,fps=15", '-pix_fmt', 'yuv420p',
+                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-an', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'],
+            { entrada: gif, timeoutMs: 30_000, maxSalida: 10 * MB, senal }), 30_000);
+    }
+
+    /**
+     * Conversión con ffmpeg a medida (efectos de imagen, stickers de texto…). `args` usa pipe:0 y pipe:1.
+     * Pasa por la misma cola, límites y "una sola vez" que las demás.
+     */
+    async transformar(op: string, entrada: Buffer, args: string[], timeoutMs = 30_000): Promise<Buffer> {
+        const tipo = this.#validarEntrada(entrada);
+        return this.#unaVez(op + ':' + args.join(' '), entrada, (senal) => this.#convertirConArchivo(entrada, tipo, ['-hide_banner', '-loglevel', 'error', ...args], senal), timeoutMs);
+    }
+
     /** Sticker → PNG. */
     async aImagen(webp: Buffer): Promise<Buffer> {
         if (this.#validarEntrada(webp) !== 'webp') throw new ErrorMedio('formato', 'Eso no es un sticker');

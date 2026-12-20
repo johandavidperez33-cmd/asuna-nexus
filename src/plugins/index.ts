@@ -14,8 +14,14 @@ function paquete(categoria: string, cargar: () => Promise<ModuloPlugin>, filas: 
     }));
 }
 
+/** Los id de plugin solo llevan a-z, 0-9, punto y guion. */
+const idSeguro = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ñ/g, 'n').replace(/[^a-z0-9.-]/g, '');
+
 const economia = () => import('./builtin/economia.ts');
 const casino = () => import('./builtin/casino.ts');
+const interacciones = () => import('./builtin/interacciones.ts');
+const waifus = () => import('./builtin/waifus.ts');
+import { SFW, NSFW } from './lib/gifs.ts';
 
 export const REGISTROS: Registro[] = [
     {
@@ -112,6 +118,22 @@ export const REGISTROS: Registro[] = [
     ...paquete('Piedra, papel o tijera', casino, [
         ['ppt.piedra', ['piedra'], 'Juegas piedra contra el bot.', 'piedra', { espera: 3_000 }],
         ['ppt.papel', ['papel'], 'Juegas papel contra el bot.', 'papel', { espera: 3_000 }],
-        ['ppt.tijera', ['tijera', 'tijeras'], 'Juegas tijera contra el bot.', 'tijera', { espera: 3_000 }],
+        ['ppt.tijera', ['tijera'], 'Juegas tijera contra el bot.', 'tijera', { espera: 3_000 }],
+    ]),
+    ...paquete('Interacciones con GIF', interacciones, [
+        ...SFW.map(([c, , , solo]): Fila => [`gif.${idSeguro(c)}`, [c], solo.replace('{a} ', '').replace(/^./, (x) => x.toUpperCase()), `${c} [@usuario]`, { espera: 3_000, ms: 30_000 }]),
+        ...NSFW.map(([c]): Fila => [`gif18.${idSeguro(c)}`, [c], '🔞 Solo con #18on activo.', `${c} [@usuario]`, { espera: 3_000, ms: 30_000, grupo: true }]),
+    ]),
+    ...paquete('Waifus y nekos', waifus, [
+        ['waifu.waifu', ['waifu'], 'Aparece una waifu con su valor.', 'waifu', { ms: 30_000 }],
+        ['waifu.neko', ['neko'], 'Aparece una neko.', 'neko', { ms: 30_000 }],
+        ['waifu.husbando', ['husbando'], 'Aparece un husbando.', 'husbando', { ms: 30_000 }],
+        ['waifu.kitsune', ['kitsune'], 'Aparece una kitsune.', 'kitsune', { ms: 30_000 }],
+        ['waifu.reclamar', ['reclamar', 'claim'], 'Quédatela (2 min para reclamar, cada 3 min).', 'reclamar'],
+        ['waifu.harem', ['harem'], 'Tu colección.', 'harem [@usuario] [página]'],
+        ['waifu.verwaifu', ['verwaifu'], 'Ver otra vez una de tu harem.', 'verwaifu [nº]', { ms: 30_000 }],
+        ['waifu.vwaifu', ['vwaifu'], 'Véndelas por monedas.', 'vwaifu [nº|todo]'],
+        ['waifu.regalarwaifu', ['regalarwaifu'], 'Regálale una waifu a alguien.', 'regalarwaifu @persona [nº]'],
+        ['waifu.topwaifus', ['topwaifus'], 'Quién tiene más waifus en el grupo.', 'topwaifus', { espera: 10_000 }],
     ]),
 ];
