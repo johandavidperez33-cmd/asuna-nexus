@@ -16,12 +16,22 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     try {
         const r = await ctx.servicios.media.descargar(que, audio ? 'audio' : 'video', ctx.senal);
         if (audio) {
-            const ficha = `╭─── 🌹 *ASUNA MUSIC* 🌹 ───╮\n│ 🎶 *${r.titulo}*\n${r.canal ? `│ 🎤 ${r.canal}\n` : ''}│ ⏱️ ${duracion(r.duracionS)}\n╰────────── ❀ ──────────╯`;
+            const num = (n?: number) => (n === undefined ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)} mil` : String(n));
+            const fecha = r.fecha && /^\d{8}$/.test(r.fecha) ? `${r.fecha.slice(6)}/${r.fecha.slice(4, 6)}/${r.fecha.slice(0, 4)}` : '';
+            const datos = [`⏱️ ${duracion(r.duracionS)}`, r.vistas !== undefined ? `👁️ ${num(r.vistas)}` : '', r.likes !== undefined ? `❤️ ${num(r.likes)}` : '', fecha ? `📅 ${fecha}` : ''].filter(Boolean).join(' · ');
             let caratula: Buffer | null = null;
             if (ajuste<boolean>('descargas.caratula') && r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
-            if (caratula) await ctx.enviar({ image: caratula, caption: ficha });
-            else await ctx.responder(ficha);
-            await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });
+            // La carátula va pegada al audio (tarjeta con foto, título, datos y link de YouTube).
+            await ctx.enviar({
+                audio: r.archivo, mimetype: r.mimetype,
+                contextInfo: { externalAdReply: {
+                    title: `🌹 ${r.titulo}`.slice(0, 100),
+                    body: `${r.canal ? '🎤 ' + r.canal + '\n' : ''}${datos}${r.link ? '\n🔗 ' + r.link : ''}`.slice(0, 250),
+                    mediaType: 1, renderLargerThumbnail: true, showAdAttribution: false,
+                    ...(caratula ? { thumbnail: caratula } : {}),
+                    ...(r.link ? { sourceUrl: r.link, mediaUrl: r.link } : {}),
+                } },
+            });
         } else {
             await ctx.enviar({ video: r.archivo, mimetype: r.mimetype, caption: `🎬 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}` });
         }

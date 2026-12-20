@@ -30,9 +30,16 @@ export interface ResultadoDescarga {
     /** Link de la carátula (miniatura de YouTube), si hay. */
     miniatura?: string;
     canal?: string;
+    link?: string;
+    vistas?: number;
+    likes?: number;
+    /** AAAAMMDD */
+    fecha?: string;
 }
 
 const MB = 1024 * 1024;
+
+interface InfoYt { title?: string; duration?: number; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string; view_count?: number; like_count?: number; upload_date?: string }
 
 export class MotorMedia {
     #o: OpcionesMedia;
@@ -112,10 +119,10 @@ export class MotorMedia {
         const tipo = this.#validarEntrada(gif);
         if (tipo === 'mp4') return gif;
         if (tipo !== 'gif' && tipo !== 'webp') throw new ErrorMedio('formato', 'Eso no es un GIF');
-        return this.#unaVez('gifmp4', gif, (senal) => correr(this.#o.ffmpeg,
-            ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-t', '8', '-vf', "scale='min(480,iw)':-2,fps=15", '-pix_fmt', 'yuv420p',
-                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-an', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'],
-            { entrada: gif, timeoutMs: 30_000, maxSalida: 10 * MB, senal }), 30_000);
+        // Ancho y alto pares (libx264 lo exige) y MP4 normal con "faststart": WhatsApp no reproduce bien los fragmentados.
+        return this.#unaVez('gifmp4', gif, (senal) => this.#aMp4(gif,
+            ['-t', '8', '-vf', "scale='trunc(min(480,iw)/2)*2':'trunc(ow/a/2)*2',fps=15", '-pix_fmt', 'yuv420p',
+                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-an'], senal), 30_000);
     }
 
     /**
@@ -208,6 +215,21 @@ export class MotorMedia {
         }
     }
 
+    /** Convierte a un MP4 normal (con índice al inicio). La salida va a un archivo temporal que se borra siempre. */
+    async #aMp4(entrada: Buffer, args: string[], senal: AbortSignal): Promise<Buffer> {
+        const dir = await fs.mkdtemp(path.join(this.#o.dirTemporal, 'nexus-media-'));
+        const salida = path.join(dir, 'salida.mp4');
+        try {
+            await correr(this.#o.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', ...args, '-movflags', '+faststart', '-f', 'mp4', '-y', salida],
+                { entrada, timeoutMs: 30_000, maxSalida: 1 * MB, senal });
+            const r = await fs.readFile(salida);
+            if (r.length > 10 * MB) throw new ErrorMedio('tamano', 'El GIF quedó muy pesado');
+            return r;
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    }
+
     /** Cambia la duración máxima (desde los ajustes de la app). */
     fijarMaxDuracion(segundos: number): void { this.#o.maxDuracionS = Math.max(60, Math.min(3600, Math.round(segundos))); }
 
@@ -226,7 +248,7 @@ export class MotorMedia {
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
                 const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
-                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: { title?: string; duration?: number; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string }[]; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string };
+                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: InfoYt[] } & InfoYt;
                 const e = info.entries?.[0] ?? info;
                 if (!e.webpage_url) throw new ErrorMedio('formato', 'No encontré resultados');
                 const duracion = Math.round(e.duration ?? 0);
@@ -237,7 +259,7 @@ export class MotorMedia {
                 const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
                     { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
                 if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
-                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60) };
+                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60), link: e.webpage_url, vistas: e.view_count, likes: e.like_count, fecha: e.upload_date };
             },
         });
     }

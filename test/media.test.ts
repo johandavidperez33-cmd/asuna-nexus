@@ -100,6 +100,7 @@ test('#s convierte la foto del mensaje; sin foto explica cómo se usa; #play fun
     assert.ok(s.enviados.some((e) => Buffer.isBuffer(e.contenido.audio)), 'mandó el audio');
     const textos = s.enviados.map((e) => e.contenido.text).filter(Boolean).join('\n');
     assert.match(textos, /Manda una foto/);
-    assert.match(textos, /Canción de prueba/);
+    const tarjeta = s.enviados.find((e) => e.contenido.audio)!.contenido.contextInfo as { externalAdReply: { title: string } };
+    assert.match(tarjeta.externalAdReply.title, /Canción de prueba/, 'el título va pegado al audio');
     await nx.apagar();
 });
