@@ -21,6 +21,8 @@ const economia = () => import('./builtin/economia.ts');
 const casino = () => import('./builtin/casino.ts');
 const interacciones = () => import('./builtin/interacciones.ts');
 const waifus = () => import('./builtin/waifus.ts');
+const pokemon = () => import('./builtin/pokemon.ts');
+const dbz = () => import('./builtin/dbz.ts');
 import { SFW, NSFW } from './lib/gifs.ts';
 
 export const REGISTROS: Registro[] = [
@@ -135,5 +137,29 @@ export const REGISTROS: Registro[] = [
         ['waifu.vwaifu', ['vwaifu'], 'Véndelas por monedas.', 'vwaifu [nº|todo]'],
         ['waifu.regalarwaifu', ['regalarwaifu'], 'Regálale una waifu a alguien.', 'regalarwaifu @persona [nº]'],
         ['waifu.topwaifus', ['topwaifus'], 'Quién tiene más waifus en el grupo.', 'topwaifus', { espera: 10_000 }],
+    ]),
+    ...paquete('Colección Pokémon', pokemon, [
+        ['poke.pokemon', ['pokemon', 'poke'], 'Captura un Pokémon salvaje (cada 3 min).', 'pokemon', { ms: 30_000 }],
+        ['poke.pokedex', ['pokedex'], 'Tu equipo, su poder (CP) y su valor.', 'pokedex [@usuario] [página]'],
+        ['poke.vender', ['vender'], 'Vende Pokémon (uno, repetidos o todos).', 'vender [nº|repetidos|todo]'],
+        ['poke.duelo', ['duelo'], 'Combate Pokémon por turnos.', 'duelo @usuario [apuesta] [nº]'],
+        ['poke.aceptar', ['aceptar'], 'Acepta un reto de duelo.', 'aceptar [nº]'],
+        ['poke.rechazar', ['rechazar'], 'Rechaza un reto de duelo.', 'rechazar'],
+        ['poke.entrenar', ['entrenar'], 'Sube nivel y CP (¡y evoluciona!). Con piedra no evoluciona.', 'entrenar [nº] · entrenar piedra [nº]', { ms: 30_000 }],
+        ['poke.intercambiar', ['intercambiar'], 'Cambia un Pokémon (o guerrero con dbz) con alguien.', 'intercambiar [dbz] @usuario [tu nº] [su nº]'],
+        ['poke.gimnasio', ['gimnasio'], 'Jefe legendario: el grupo lo ataca junto.', 'gimnasio', { grupo: true, ms: 30_000 }],
+        ['poke.atacar', ['atacar'], 'Ataca al jefe del gimnasio.', 'atacar [nº]', { grupo: true }],
+        ['poke.subasta', ['subasta'], 'Subasta tu Pokémon (3 min).', 'subasta [nº] [precio]', { grupo: true, ms: 30_000 }],
+        ['poke.pujar', ['pujar'], 'Puja en la subasta del grupo.', 'pujar [cantidad]', { grupo: true }],
+    ]),
+    ...paquete('Dragon Ball Z', dbz, [
+        ['dbz.invocar', ['invocar'], 'Shenlong te da un guerrero al azar (cada 3 min).', 'invocar'],
+        ['dbz.guerreros', ['guerreros'], 'Tu colección de guerreros.', 'guerreros [@usuario] [página]'],
+        ['dbz.album', ['dbzalbum'], 'Tu álbum: cuántos tienes de cada rareza.', 'dbzalbum'],
+        ['dbz.info', ['dbzinfo'], 'Ficha de un personaje.', 'dbzinfo [nombre]'],
+        ['dbz.vender', ['dbzvender'], 'Vende guerreros (uno, repetidos o todos).', 'dbzvender [nº|repetidos|todo]'],
+        ['dbz.duelo', ['dbzduelo'], 'Duelo de guerreros.', 'dbzduelo @usuario [apuesta] [nº]'],
+        ['dbz.aceptar', ['dbzaceptar'], 'Acepta un reto DBZ.', 'dbzaceptar [nº]'],
+        ['dbz.rechazar', ['dbzrechazar'], 'Rechaza un reto DBZ.', 'dbzrechazar'],
     ]),
 ];

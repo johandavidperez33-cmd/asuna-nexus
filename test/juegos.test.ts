@@ -135,3 +135,50 @@ test('waifus: aparece, el primero la reclama, se vende y se regala', async (t) =
     assert.ok(nx.db.usuario(ANA)!.monedas > 0);
     await nx.apagar();
 });
+
+test('pokémon: capturar, pokédex, entrenar hasta evolucionar, vender', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
+    const { nx, decir } = banco();
+    const { crearPoke } = await import('../src/plugins/builtin/pokemon.ts');
+    const { cambiarU, leerU } = await import('../src/plugins/lib/comun.ts');
+    const r = await decir('#pokemon');
+    assert.match(r, /Atrapaste|escapó/);
+    cambiarU(nx.db, ANA, (u) => { u.pokemon = [crearPoke(4, 15)]; }); // Charmander Nv.15 → evoluciona en 16
+    nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 10_000);
+    const e = await decir('#entrenar 1');
+    assert.match(e, /evolucionó a \*Charmeleon\*/);
+    assert.match(await decir('#pokedex'), /Charmeleon/);
+    assert.match(await decir('#vender 1'), /Vendiste \*Charmeleon\*/);
+    assert.equal(leerU(nx.db, ANA).pokemon.length, 0);
+    await nx.apagar();
+});
+
+test('pokémon: intercambio solo con aceptación y duelo con apuesta paga al ganador', async () => {
+    const { nx, decir } = banco();
+    const { crearPoke } = await import('../src/plugins/builtin/pokemon.ts');
+    const { cambiarU, leerU } = await import('../src/plugins/lib/comun.ts');
+    cambiarU(nx.db, ANA, (u) => { u.pokemon = [crearPoke(25, 10)]; });
+    cambiarU(nx.db, BETO, (u) => { u.pokemon = [crearPoke(1, 10)]; });
+    assert.match(await decir('#intercambiar 1 1', ANA, { menciones: [BETO] }), /ofrece \*Pikachu\* por \*Bulbasaur\*/);
+    assert.equal(leerU(nx.db, ANA).pokemon[0]!.n, 'Pikachu', 'nada cambia sin aceptar');
+    assert.match(await decir('#intercambiar aceptar', BETO), /Hecho/);
+    assert.equal(leerU(nx.db, ANA).pokemon[0]!.n, 'Bulbasaur');
+    for (const j of [ANA, BETO]) { nx.db.tocarUsuario(j, ''); nx.db.sumarMonedas(j, 10_000); }
+    await decir('#duelo 5000 1', ANA, { menciones: [BETO] });
+    const fin = await decir('#aceptar 1', BETO);
+    assert.match(fin, /Gana/);
+    const total = nx.db.usuario(ANA)!.monedas + nx.db.usuario(BETO)!.monedas;
+    assert.equal(total, 20_000, 'el dinero no se crea ni se pierde');
+    await nx.apagar();
+});
+
+test('dbz: invocar, álbum, ficha y vender repetidos', async () => {
+    const { nx, decir } = banco();
+    assert.match(await decir('#invocar'), /Shenlong/);
+    assert.match(await decir('#dbzalbum'), /Tu álbum DBZ/);
+    assert.match(await decir('#dbzinfo vegeta'), /Príncipe|príncipe/);
+    assert.match(await decir('#dbzvender repetidos'), /Uso|Vendiste \*0\*|Vendiste/);
+    await nx.apagar();
+});
