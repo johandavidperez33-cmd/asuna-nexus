@@ -91,6 +91,8 @@ interface InfoYt { title?: string; duration?: number; webpage_url?: string; thum
 export class MotorMedia {
     #o: OpcionesMedia;
     #cola: Planificador;
+    /** Fila aparte para YouTube y redes: una descarga larga no hace esperar a los stickers (que usan #cola). */
+    #colaRed: Planificador;
     #enCurso = new Map<string, Promise<Buffer>>();
     #hechos = new CacheLRU<string, Buffer>({ max: 30, ttlMs: 5 * 60_000 });
 
@@ -100,15 +102,17 @@ export class MotorMedia {
             ytdlp: o.ytdlp ?? 'yt-dlp',
             concurrencia: o.concurrencia ?? Math.max(1, Math.floor(os.availableParallelism() / 2)),
             maxEntradaMB: o.maxEntradaMB ?? 25,
-            maxDescargaMB: o.maxDescargaMB ?? 60,
-            maxDuracionS: o.maxDuracionS ?? 20 * 60,
+            maxDescargaMB: o.maxDescargaMB ?? 100, // WhatsApp acepta audios/videos de hasta ~100 MB
+            maxDuracionS: o.maxDuracionS ?? 90 * 60,
             dirTemporal: o.dirTemporal ?? os.tmpdir(),
         };
         this.#cola = new Planificador({ concurrencia: this.#o.concurrencia, limitesCola: [0, 0, 0, 50, 10] });
+        // Descargar es casi todo esperar a la red (poca CPU): pueden ir varias a la vez.
+        this.#colaRed = new Planificador({ concurrencia: Math.max(3, this.#o.concurrencia), limitesCola: [0, 0, 0, 40, 10] });
     }
 
     get estadisticas() {
-        return { ...this.#cola.estadisticas(), concurrencia: this.#cola.concurrencia, enCache: this.#hechos.size };
+        return { ...this.#cola.estadisticas(), concurrencia: this.#cola.concurrencia, enCache: this.#hechos.size, descargas: this.#colaRed.estadisticas() };
     }
 
     /** El gobernador baja o sube la concurrencia según la presión de memoria. */
@@ -196,7 +200,7 @@ export class MotorMedia {
     async buscarYoutube(que: string, n = 5, senal?: AbortSignal): Promise<{ titulo: string; duracionS: number; url: string }[]> {
         const limpio = que.trim().slice(0, 120);
         if (!limpio) throw new ErrorMedio('formato', 'Falta qué buscar');
-        return this.#cola.encolar({
+        return this.#colaRed.encolar({
             prioridad: 3, nombre: 'busqueda', timeoutMs: 45_000,
             ejecutar: async (s) => {
                 const info = JSON.parse((await correr(this.#o.ytdlp, [...await this.#argsYt(), '--flat-playlist', '--dump-single-json', '--no-warnings', '--', `ytsearch${Math.min(n, 10)}:${limpio}`],
@@ -214,7 +218,7 @@ export class MotorMedia {
      */
     async descargarLink(url: string, senalExterna?: AbortSignal): Promise<ResultadoDescarga> {
         if (!/^https:\/\/[^\s]+$/i.test(url) || url.length > 500) throw new ErrorMedio('formato', 'Ese link no es válido');
-        return this.#cola.encolar({
+        return this.#colaRed.encolar({
             prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
@@ -339,7 +343,7 @@ export class MotorMedia {
     }
 
     /** Cambia la duración máxima (desde los ajustes de la app). */
-    fijarMaxDuracion(segundos: number): void { this.#o.maxDuracionS = Math.max(60, Math.min(3600, Math.round(segundos))); }
+    fijarMaxDuracion(segundos: number): void { this.#o.maxDuracionS = Math.max(60, Math.min(4 * 3600, Math.round(segundos))); }
 
     /**
      * Busca y descarga de YouTube con yt-dlp. `que` es un link de YouTube o una búsqueda.
@@ -351,8 +355,8 @@ export class MotorMedia {
         const esLink = /^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(limpio);
         if (/^https?:\/\//i.test(limpio) && !esLink) throw new ErrorMedio('formato', 'Solo acepto links de YouTube');
         const objetivo = esLink ? limpio : `ytsearch1:${limpio}`;
-        return this.#cola.encolar({
-            prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
+        return this.#colaRed.encolar({
+            prioridad: 3, nombre: 'descarga', timeoutMs: 12 * 60_000, // lo largo tarda lo que tenga que tardar
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
                 // UNA sola llamada a YouTube: busca, revisa la duración (antes de bajar) y descarga a un archivo temporal.
@@ -365,7 +369,7 @@ export class MotorMedia {
                     const salida = (await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--no-progress',
                         '--match-filter', `duration <= ${this.#o.maxDuracionS}`, '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f,
                         '-o', path.join(dir, 'archivo.%(ext)s'), '--no-simulate', '--print', 'after_move:%()j', '--', objetivo],
-                    { timeoutMs: 150_000, maxSalida: 8 * MB, senal: unir })).toString('utf8').trim();
+                    { timeoutMs: 11 * 60_000, maxSalida: 8 * MB, senal: unir })).toString('utf8').trim();
                     const linea = salida.split('\n').filter((l) => l.startsWith('{')).pop();
                     if (!linea) throw new ErrorMedio('tamano', `No encontré resultados o dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
                     const e = JSON.parse(linea) as InfoYt & { filepath?: string };

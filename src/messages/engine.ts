@@ -8,7 +8,7 @@ import { ajuste } from '../core/ajustes.ts';
 
 import { CacheLRU } from '../core/cache.ts';
 import { Latencias } from '../core/latencias.ts';
-import { ColaLlena, TareaVencida, type Planificador } from '../core/scheduler.ts';
+import { ColaLlena, TareaVencida, Planificador } from '../core/scheduler.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen } from '../storage/db.ts';
 import type { MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
@@ -137,6 +137,8 @@ export class MotorMensajes {
     #o: OpcionesMotor;
     #plugins: MotorPlugins;
     #plan: Planificador;
+    /** Comandos lentos (descargas, IA…): fila propia, así nunca ocupan los lugares de los comandos rápidos. */
+    #planLento = new Planificador({ concurrencia: 8, limitesCola: [0, 0, 50, 200, 100] });
     #db: Almacen;
     #log: Logger;
     #servicios: Servicios;
@@ -286,7 +288,7 @@ export class MotorMensajes {
         // Tiempo de respuesta elegido en la app: se suma al tiempo máximo del comando para no cortarlo.
         const rMin = ajuste<number>('general.retrasoMin'), rMax = Math.max(rMin, ajuste<number>('general.retrasoMax'));
         const espera = rMax > 0 && !esOwner ? rMin + Math.floor(Math.random() * (rMax - rMin + 1)) : 0;
-        cadena.cola = cadena.cola.then(() => this.#plan.encolar({
+        cadena.cola = cadena.cola.then(() => (ficha.timeoutMs > 15_000 ? this.#planLento : this.#plan).encolar({
             prioridad: ficha.prioridad,
             nombre: ficha.id,
             timeoutMs: ficha.timeoutMs + espera,

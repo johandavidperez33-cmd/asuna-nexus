@@ -65,11 +65,11 @@ const TODOS: Registro[] = [
         cargar: () => import('./builtin/media.ts'),
     },
     {
-        ficha: { id: 'media.play', version: '1.0.0', nombres: ['play', 'musica', 'música'], descripcion: 'Busca una canción en YouTube y la manda en audio.', uso: 'play [canción o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 200_000, prioridad: 3, enfriamientoMs: 20_000 },
+        ficha: { id: 'media.play', version: '1.0.0', nombres: ['play', 'musica', 'música'], descripcion: 'Busca una canción en YouTube y la manda en audio.', uso: 'play [canción o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 13 * 60_000, prioridad: 3, enfriamientoMs: 20_000 },
         cargar: () => import('./builtin/descargas.ts'),
     },
     {
-        ficha: { id: 'media.video', version: '1.0.0', nombres: ['video', 'ytmp4'], descripcion: 'Busca un video en YouTube y lo manda (máx. 480p).', uso: 'video [nombre o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 200_000, prioridad: 3, enfriamientoMs: 30_000 },
+        ficha: { id: 'media.video', version: '1.0.0', nombres: ['video', 'ytmp4'], descripcion: 'Busca un video en YouTube y lo manda (máx. 480p).', uso: 'video [nombre o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 13 * 60_000, prioridad: 3, enfriamientoMs: 30_000 },
         cargar: () => import('./builtin/descargas.ts'),
     },
     ...paquete('Perfil y economía', economia, [

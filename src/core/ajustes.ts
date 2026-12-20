@@ -55,7 +55,7 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'descargas.activas', seccion: '📥 Descargas', titulo: 'Descargas encendidas', ayuda: 'Apaga #play, #video, #dl…', tipo: 'bool', defecto: true },
     { id: 'descargas.caratula', seccion: '📥 Descargas', titulo: 'Carátula en la música', ayuda: 'Manda la portada antes del audio.', tipo: 'bool', defecto: true },
     { id: 'descargas.cookies', seccion: '📥 Descargas', titulo: 'Cookies de YouTube', ayuda: 'Si #play falla por "confirma que no eres un bot": pega aquí el archivo cookies.txt (formato Netscape) de una cuenta de YouTube. Usa una cuenta secundaria. Vacío = sin cookies.', tipo: 'secreto', defecto: '', largo: 200_000 },
-    { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Canciones o videos más largos se rechazan.', tipo: 'numero', defecto: 20, min: 1, max: 60 },
+    { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Más largo se rechaza. Lo largo tarda más en llegar, pero no frena al resto del bot.', tipo: 'numero', defecto: 90, min: 1, max: 240 },
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
     { id: 'subbots.pausa', seccion: '🤖 Sub-bots', titulo: 'Pausar TODOS los sub-bots', ayuda: 'Siguen conectados pero no responden (a ti sí). El principal sigue normal.', tipo: 'bool', defecto: false },
