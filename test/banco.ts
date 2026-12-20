@@ -11,7 +11,8 @@ let n = 0;
 
 /** Banco de pruebas: manda textos como si fueran de WhatsApp y devuelve lo que el bot respondió. */
 export function banco() {
-    const nx = new Nexus(configPrueba(dirTemporal()), async () => new SocketFalso(), REGISTROS, log);
+    const dir = dirTemporal();
+    const nx = new Nexus(configPrueba(dir), async () => new SocketFalso(), REGISTROS, log);
     const s = new SocketFalso();
     const decir = async (texto: string, de = ANA, o: { menciones?: string[]; chat?: string } = {}) => {
         const antes = s.enviados.length;
@@ -25,6 +26,6 @@ export function banco() {
         await esperar(25);
         return s.enviados.slice(antes).map((e) => String(e.contenido.text ?? e.contenido.caption ?? '')).join('\n');
     };
-    return { nx, s, decir };
+    return { nx, s, decir, dir };
 }
 

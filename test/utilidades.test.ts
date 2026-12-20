@@ -91,6 +91,25 @@ test('IA: sin clave avisa; con clave manda la petición correcta a Claude', asyn
     await nx.apagar();
 });
 
+test('cookies de YouTube: se validan, van a un archivo privado y se borran', async () => {
+    const { nx, dir } = banco();
+    try {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        assert.equal(nx.ajustes.cambiar({ 'descargas.cookies': 'hola' }).ok, false, 'texto cualquiera rechazado');
+        const ck = '# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tPREF\tx=1';
+        assert.ok(nx.ajustes.cambiar({ 'descargas.cookies': ck }).ok);
+        const archivo = path.join(dir, 'yt-cookies.txt');
+        assert.ok(fs.readFileSync(archivo, 'utf8').includes('.youtube.com'));
+        assert.equal(fs.statSync(archivo).mode & 0o777, 0o600, 'solo el bot lo puede leer');
+        const app = nx.ajustes.paraApp().ajustes.find((a) => a.id === 'descargas.cookies')!;
+        assert.equal(app.valor, '', 'nunca se devuelven');
+        assert.equal(app.puesto, true);
+        assert.ok(nx.ajustes.cambiar({ 'descargas.cookies': '' }).ok);
+        assert.equal(fs.existsSync(archivo), false, 'al borrarlas se borra el archivo');
+    } finally { await nx.apagar(); }
+});
+
 test('IA: otro proveedor (compatible con OpenAI) desde la app', async (t) => {
     const { nx, s, decir } = banco();
     assert.ok(nx.ajustes.cambiar({ 'ia.proveedor': 'groq', 'ia.clave': 'gsk-prueba', 'ia.modelo': '' }).ok);

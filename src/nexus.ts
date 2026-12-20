@@ -3,6 +3,8 @@
 
 import { Ajustes } from './core/ajustes.ts';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Config } from './config.ts';
 import { Gobernador, type NivelPresion } from './core/governor.ts';
@@ -82,6 +84,13 @@ export class Nexus implements Nucleo {
             const p = String(this.ajustes.leer('general.prefijos')).split(',').filter(Boolean);
             this.mensajes.fijarAjustes({ prefijos: p.length ? p : cfg.prefijos, maxPorUsuario: Number(this.ajustes.leer('general.limite')), privado: Boolean(this.ajustes.leer('general.privado')) });
             this.media.fijarMaxDuracion(Number(this.ajustes.leer('descargas.maxMinutos')) * 60);
+            // Cookies de YouTube: a un archivo privado (solo el usuario del bot lo lee). Vacío = se borra.
+            const cookies = String(this.ajustes.leer('descargas.cookies') || '');
+            const ruta = path.join(cfg.dirDatos, 'yt-cookies.txt');
+            try {
+                if (cookies) { fs.writeFileSync(ruta, cookies.endsWith('\n') ? cookies : cookies + '\n', { mode: 0o600 }); this.media.fijarCookies(ruta); }
+                else { fs.rmSync(ruta, { force: true }); this.media.fijarCookies(null); }
+            } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude guardar las cookies'); }
         };
         aplicarAjustes();
         this.ajustes.alCambiar(aplicarAjustes);

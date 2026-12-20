@@ -295,10 +295,12 @@ async function vAjustes() {
         let input;
         if (a.tipo === 'opcion') input = h('select', { onchange: (e) => guardar(a.id, e.target.value) }, a.opciones.map((o) => h('option', { value: o, selected: o === a.valor }, o)));
         else if (a.tipo === 'textoLargo') input = h('textarea', { value: a.valor ?? '', maxLength: a.largo || 2000 });
+        else if (a.tipo === 'secreto' && a.largo > 1000) input = h('textarea', { value: '', maxLength: a.largo, placeholder: a.puesto ? '•••••• (ya puestas; pega otras para cambiarlas)' : 'Pega aquí el contenido de cookies.txt', autocomplete: 'off', spellcheck: false });
         else if (a.tipo === 'numero') input = h('input', { type: 'number', value: a.valor, min: a.min, max: a.max });
         else input = h('input', { type: a.tipo === 'secreto' ? 'password' : 'text', value: a.tipo === 'secreto' ? '' : a.valor ?? '', placeholder: a.tipo === 'secreto' ? (a.puesto ? '•••••• (ya puesta; escribe para cambiarla)' : 'Sin poner') : '', maxLength: a.largo || 200, autocomplete: 'off' });
         const boton = a.tipo === 'opcion' ? null : h('button', { clase: 'btn', estilo: 'margin-top:6px', onclick: () => guardar(a.id, a.tipo === 'numero' ? Number(input.value) : input.value) }, 'Guardar');
-        return h('label', { clase: 'campo' }, h('span', {}, a.titulo), input, boton, h('div', { clase: 'suave' }, a.ayuda));
+        const borrar = a.tipo === 'secreto' && a.puesto ? h('button', { clase: 'btn peligro', estilo: 'margin:6px 0 0 6px', onclick: async () => { if (confirmar('¿Borrar ' + a.titulo + '?') && await guardar(a.id, '')) pintar(); } }, 'Borrar') : null;
+        return h('div', { clase: 'campo' }, h('span', { estilo: 'display:block;font-weight:600;margin-bottom:4px' }, a.titulo), input, boton, borrar, h('div', { clase: 'suave' }, a.ayuda));
     };
     $main.replaceChildren(cabecera('Ajustes', 'Todo el bot, por secciones. Se aplica al instante.'),
         h('div', { clase: 'rejilla' }, r.secciones.map((sec) => tarjeta(sec, r.ajustes.filter((a) => a.seccion === sec).map(campo)))));

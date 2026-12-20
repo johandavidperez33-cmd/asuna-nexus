@@ -42,6 +42,7 @@ export const CATALOGO: DefAjuste[] = [
     // Descargas
     { id: 'descargas.activas', seccion: '📥 Descargas', titulo: 'Descargas encendidas', ayuda: 'Apaga #play, #video, #dl…', tipo: 'bool', defecto: true },
     { id: 'descargas.caratula', seccion: '📥 Descargas', titulo: 'Carátula en la música', ayuda: 'Manda la portada antes del audio.', tipo: 'bool', defecto: true },
+    { id: 'descargas.cookies', seccion: '📥 Descargas', titulo: 'Cookies de YouTube', ayuda: 'Si #play falla por "confirma que no eres un bot": pega aquí el archivo cookies.txt (formato Netscape) de una cuenta de YouTube. Usa una cuenta secundaria. Vacío = sin cookies.', tipo: 'secreto', defecto: '', largo: 200_000 },
     { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Canciones o videos más largos se rechazan.', tipo: 'numero', defecto: 20, min: 1, max: 60 },
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
@@ -121,6 +122,7 @@ function validar(d: DefAjuste, v: unknown): boolean | string | number | { error:
             const t = v.replace(/\r/g, '').trim();
             if (t.length > (d.largo ?? 200)) return { error: `máximo ${d.largo} caracteres` };
             if (d.id === 'ia.url' && t && !/^https?:\/\/[^\s]+$/.test(t)) return { error: 'debe empezar con https://' };
+            if (d.id === 'descargas.cookies' && t && !(/\t/.test(t) && /youtube\.com/.test(t))) return { error: 'no parece un cookies.txt de YouTube (formato Netscape, con youtube.com)' };
             if (d.id === 'general.prefijos') {
                 const l = t.split(',').map((x) => x.trim()).filter(Boolean);
                 if (!l.length || l.length > 5 || l.some((x) => x.length > 3)) return { error: 'de 1 a 5 prefijos de máximo 3 letras' };

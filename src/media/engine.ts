@@ -40,7 +40,51 @@ export interface ResultadoDescarga {
 const MB = 1024 * 1024;
 
 /** Pokébola dibujada con ffmpeg (sin archivos extra): mitades que se sacuden y se separan, destello y el Pokémon. */
-const FILTRO_POKEBOLA = `color=c=0x1a0b2e:s=512x512:r=24:d=4[bg];nullsrc=s=300x150:r=24:d=4,format=rgba,geq=r='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,225)))':g='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,30)))':b='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,45)))':a='if(lt(hypot(X-150,Y-150),149),255,if(lt(hypot(X-150,Y-150),150),128,0))'[top];nullsrc=s=300x150:r=24:d=4,format=rgba,geq=r='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,240)))':g='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,240)))':b='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,245)))':a='if(lt(hypot(X-150,Y),149),255,if(lt(hypot(X-150,Y),150),128,0))'[bot];[0:v]scale=420:420,format=rgba,fade=t=in:st=1.5:d=0.5:alpha=1[poke];color=c=white:s=512x512:r=24:d=4,format=rgba,fade=t=in:st=1.35:d=0.15:alpha=1,fade=t=out:st=1.5:d=0.6:alpha=1[flash];[bg][poke]overlay=x=46:y=46:enable='gte(t,1.5)'[a];[a][top]overlay=x='106+if(lt(t,1.3),14*sin(2*PI*2.5*t),0)':y='if(lt(t,1.3),106,106-(t-1.3)*700)':eval=frame[b];[b][bot]overlay=x='106+if(lt(t,1.3),14*sin(2*PI*2.5*t),0)':y='if(lt(t,1.3),256,256+(t-1.3)*700)':eval=frame[c];[c][flash]overlay,format=yuv420p[v]`;
+// Animación de captura (5 s, 30 fps): la Pokébola cae rebotando, se sacude 3 veces, brilla el botón, destello,
+// las mitades salen volando, aparece un halo de luz y el Pokémon crece con un pequeño rebote. Destellos al final.
+const D = 5;
+const MITAD = (abajo: boolean) => {
+    const y = abajo ? 'Y' : '(Y-150)';
+    const borde = abajo ? 'lt(Y,9)' : 'gt(Y,140)';
+    const color = abajo ? ['240', '240', '245'] : ['230', '30', '50'];
+    const canal = (c: string) => `if(lt(hypot(X-150,${y}),22),255,if(lt(hypot(X-150,${y}),34),25,if(${borde},25,${c})))`;
+    return `nullsrc=s=300x150:r=30:d=${D},format=rgba,geq=r='${canal(color[0]!)}':g='${canal(color[1]!)}':b='${canal(color[2]!)}':a='if(lt(hypot(X-150,${y}),148),255,if(lt(hypot(X-150,${y}),150),120,0))'`;
+};
+const XB = `106+if(between(t,0.6,1.8),20*sin(2*PI*2.5*(t-0.6))*(1.8-t),0)`;
+const YB = `if(lt(t,0.6),-300+406*(t/0.6)*(t/0.6),if(lt(t,0.75),106-30*sin(PI*(t-0.6)/0.15),106))`;
+const ABRE = 2.0;
+const TAM = `420*min(1,(t-${ABRE})/0.45)*(1+0.12*sin(PI*min(1,(t-${ABRE})/0.45)))`;
+const DESTELLOS = [[90, 110], [420, 90], [70, 380], [440, 400], [256, 60], [250, 460], [130, 250], [395, 250]]
+    .map(([x, y], i) => `drawbox=x=${x}:y=${y}:w=8:h=8:color=white@0.95:t=fill:enable='gte(t,2.5)*lt(mod(t+${i * 0.13},0.6),0.25)'`).join(',');
+const FILTRO_POKEBOLA = [
+    `color=c=0x12061f:s=512x512:r=30:d=${D},format=rgba[fondo]`,
+    `nullsrc=s=128x128:r=30:d=${D},format=rgba,geq=r=157:g=78:b=221:a='200*max(0,1-hypot(X-64,Y-64)/64)',scale=512:512[luz]`,
+    `nullsrc=s=128x128:r=30:d=${D},format=rgba,geq=r=255:g=245:b=255:a='255*max(0,1-hypot(X-64,Y-64)/50)',scale=512:512,fade=t=in:st=${ABRE}:d=0.2:alpha=1[halo]`,
+    `${MITAD(false)}[top]`,
+    `${MITAD(true)}[bot]`,
+    `nullsrc=s=24x24:r=30:d=${D},format=rgba,geq=r=255:g=255:b=180:a='if(lt(hypot(X-12,Y-12),11),255,0)',fade=t=in:st=1.75:d=0.1:alpha=1[boton]`,
+    `[0:v]format=rgba,scale=w='max(2,${TAM})':h='max(2,${TAM})':eval=frame[poke]`,
+    `color=c=white:s=512x512:r=30:d=${D},format=rgba,fade=t=in:st=${ABRE - 0.15}:d=0.15:alpha=1,fade=t=out:st=${ABRE}:d=0.6:alpha=1[flash]`,
+    `[fondo][luz]overlay[a1]`,
+    `[a1][halo]overlay=enable='gte(t,${ABRE})'[a2]`,
+    `[a2][poke]overlay=x='(W-w)/2':y='(H-h)/2':eval=frame:enable='gte(t,${ABRE})'[a3]`,
+    `[a3][top]overlay=x='${XB}':y='if(lt(t,${ABRE}),${YB},106-(t-${ABRE})*900)':eval=frame[a4]`,
+    `[a4][bot]overlay=x='${XB}':y='if(lt(t,${ABRE}),${YB}+150,256+(t-${ABRE})*900)':eval=frame[a5]`,
+    `[a5][boton]overlay=x='${XB}+138':y='${YB}+138':eval=frame:enable='between(t,1.75,${ABRE})'[a6]`,
+    `[a6][flash]overlay,${DESTELLOS},format=yuv420p[v]`,
+].join(';');
+
+// Aparición de una carta (waifus): halo morado que late, la imagen crece desde el centro con rebote y destellos.
+const TAM_C = `460*min(1,t/0.5)*(1+0.1*sin(PI*min(1,t/0.5)))`;
+const FILTRO_REVELAR = [
+    `color=c=0x12061f:s=512x512:r=30:d=4,format=rgba[fondo]`,
+    `nullsrc=s=128x128:r=30:d=4,format=rgba,geq=r=199:g=125:b=255:a='(150+60*sin(2*PI*T))*max(0,1-hypot(X-64,Y-64)/64)',scale=512:512[luz]`,
+    `[0:v]format=rgba,scale=460:460:force_original_aspect_ratio=decrease,pad=460:460:(ow-iw)/2:(oh-ih)/2:color=0x00000000,scale=w='max(2,${TAM_C})':h='max(2,${TAM_C})':eval=frame[carta]`,
+    `color=c=white:s=512x512:r=30:d=4,format=rgba,fade=t=out:st=0:d=0.5:alpha=1[flash]`,
+    `[fondo][luz]overlay[a1]`,
+    `[a1][carta]overlay=x='(W-w)/2':y='(H-h)/2':eval=frame[a2]`,
+    `[a2][flash]overlay,${DESTELLOS.replaceAll('gte(t,2.5)', 'gte(t,0.6)')},format=yuv420p[v]`,
+].join(';');
 
 interface InfoYt { title?: string; duration?: number; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string; view_count?: number; like_count?: number; upload_date?: string }
 
@@ -155,7 +199,7 @@ export class MotorMedia {
         return this.#cola.encolar({
             prioridad: 3, nombre: 'busqueda', timeoutMs: 45_000,
             ejecutar: async (s) => {
-                const info = JSON.parse((await correr(this.#o.ytdlp, ['--flat-playlist', '--dump-single-json', '--no-warnings', '--', `ytsearch${Math.min(n, 10)}:${limpio}`],
+                const info = JSON.parse((await correr(this.#o.ytdlp, [...await this.#argsYt(), '--flat-playlist', '--dump-single-json', '--no-warnings', '--', `ytsearch${Math.min(n, 10)}:${limpio}`],
                     { timeoutMs: 40_000, maxSalida: 4 * MB, senal: senal ? AbortSignal.any([s, senal]) : s })).toString('utf8')) as { entries?: { title?: string; duration?: number; url?: string; id?: string }[] };
                 return (info.entries ?? []).filter((e) => e.id || e.url).map((e) => ({
                     titulo: (e.title ?? 'Sin título').slice(0, 100), duracionS: Math.round(e.duration ?? 0), url: e.url?.startsWith('http') ? e.url : `https://www.youtube.com/watch?v=${e.id}`,
@@ -174,11 +218,11 @@ export class MotorMedia {
             prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
-                const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', url],
+                const info = JSON.parse((await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--dump-single-json', '--no-warnings', '--', url],
                     { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number };
                 const duracion = Math.round(info.duration ?? 0);
                 if (duracion > this.#o.maxDuracionS) throw new ErrorMedio('tamano', `Dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
-                const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`,
+                const archivo = await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`,
                     '-f', 'best[ext=mp4][height<=720]/best[height<=720]/best', '-o', '-', '--', url],
                     { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
                 if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
@@ -233,14 +277,34 @@ export class MotorMedia {
             const entrada = path.join(dir, 'poke.png');
             try {
                 await fs.writeFile(entrada, png, { mode: 0o600 });
-                await correr(this.#o.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-loop', '1', '-t', '4', '-i', entrada, '-filter_complex', FILTRO_POKEBOLA,
-                    '-map', '[v]', '-t', '4', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-an', '-movflags', '+faststart', '-f', 'mp4', '-y', salida],
-                    { timeoutMs: 40_000, maxSalida: 1 * MB, senal });
+                await correr(this.#o.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-loop', '1', '-t', String(D), '-i', entrada, '-filter_complex', FILTRO_POKEBOLA,
+                    '-map', '[v]', '-t', String(D), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', '-f', 'mp4', '-y', salida],
+                    { timeoutMs: 50_000, maxSalida: 1 * MB, senal });
                 return await fs.readFile(salida);
             } finally {
                 await fs.rm(dir, { recursive: true, force: true });
             }
-        }, 45_000);
+        }, 55_000);
+    }
+
+    /** Animación de aparición para una imagen (PNG/JPG/WebP): halo, crece con rebote y destellos. 4 s, MP4. */
+    async revelar(img: Buffer): Promise<Buffer> {
+        const tipo = this.#validarEntrada(img);
+        if (!['png', 'jpg', 'webp'].includes(tipo)) throw new ErrorMedio('formato', 'Debe ser una imagen');
+        return this.#unaVez('revelar', img, async (senal) => {
+            const dir = await fs.mkdtemp(path.join(this.#o.dirTemporal, 'nexus-media-'));
+            const salida = path.join(dir, 'salida.mp4');
+            const entrada = path.join(dir, 'img.' + tipo);
+            try {
+                await fs.writeFile(entrada, img, { mode: 0o600 });
+                await correr(this.#o.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-loop', '1', '-t', '4', '-i', entrada, '-filter_complex', FILTRO_REVELAR,
+                    '-map', '[v]', '-t', '4', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', '-f', 'mp4', '-y', salida],
+                    { timeoutMs: 50_000, maxSalida: 1 * MB, senal });
+                return await fs.readFile(salida);
+            } finally {
+                await fs.rm(dir, { recursive: true, force: true });
+            }
+        }, 55_000);
     }
 
     /** Convierte a un MP4 normal (con índice al inicio). La salida va a un archivo temporal que se borra siempre. */
@@ -256,6 +320,22 @@ export class MotorMedia {
         } finally {
             await fs.rm(dir, { recursive: true, force: true });
         }
+    }
+
+    #cookies: string | null = null;
+    #extraYt: string[] | null = null;
+    /** Archivo cookies.txt de YouTube (desde la app) o null. */
+    fijarCookies(ruta: string | null): void { this.#cookies = ruta; }
+
+    /** Argumentos comunes de yt-dlp: cookies y, si esta versión lo soporta, Node como motor de JavaScript de YouTube. */
+    async #argsYt(): Promise<string[]> {
+        if (this.#extraYt === null) {
+            try {
+                const ayuda = (await correr(this.#o.ytdlp, ['--help'], { timeoutMs: 15_000, maxSalida: 2 * MB })).toString('utf8');
+                this.#extraYt = ayuda.includes('--js-runtimes') ? ['--js-runtimes', 'node'] : [];
+            } catch { this.#extraYt = []; }
+        }
+        return [...this.#extraYt, ...(this.#cookies ? ['--cookies', this.#cookies] : [])];
     }
 
     /** Cambia la duración máxima (desde los ajustes de la app). */
@@ -275,7 +355,7 @@ export class MotorMedia {
             prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
-                const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
+                const info = JSON.parse((await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
                     { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: InfoYt[] } & InfoYt;
                 const e = info.entries?.[0] ?? info;
                 if (!e.webpage_url) throw new ErrorMedio('formato', 'No encontré resultados');
@@ -284,7 +364,7 @@ export class MotorMedia {
                 const f = formato === 'audio'
                     ? ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a']
                     : ['-f', 'best[ext=mp4][height<=480]/best[height<=480]/best'];
-                const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
+                const archivo = await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
                     { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
                 if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
                 return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60), link: e.webpage_url, vistas: e.view_count, likes: e.like_count, fecha: e.upload_date };

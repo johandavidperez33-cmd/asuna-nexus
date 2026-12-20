@@ -1,6 +1,7 @@
 package com.asuna.nexus.admin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.Brush
@@ -687,7 +688,7 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
         "bool" -> Switch(a.optBoolean("valor"), { guardar(it) }, enabled = !ocupado)
         "opcion" -> {
             val ops = a.optJSONArray("opciones")
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (i in 0 until (ops?.length() ?: 0)) {
                     val o = ops!!.getString(i)
                     FilterChip(a.optString("valor") == o, { guardar(o) }, label = { Text(o.removePrefix("claude-"), fontSize = 12.sp) }, enabled = !ocupado)
@@ -696,14 +697,17 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
         }
         else -> {
             val inicial = if (tipo == "secreto") "" else a.opt("valor")?.toString() ?: ""
+            // Secretos largos (ej. cookies.txt): caja de varias líneas para pegar, sin ocultar caracteres.
+            val largoMulti = tipo == "textoLargo" || (tipo == "secreto" && a.optInt("largo") > 1000)
             var texto by remember(a.optString("id"), inicial) { mutableStateOf(inicial) }
             OutlinedTextField(
                 texto, { texto = it },
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 placeholder = { if (tipo == "secreto") Text(if (a.optBoolean("puesto")) "•••••• (ya está puesta)" else "Sin poner") },
-                singleLine = tipo != "textoLargo",
-                minLines = if (tipo == "textoLargo") 3 else 1,
-                visualTransformation = if (tipo == "secreto") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                singleLine = !largoMulti,
+                minLines = if (largoMulti) 3 else 1,
+                maxLines = if (largoMulti) 8 else 1,
+                visualTransformation = if (tipo == "secreto" && !largoMulti) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 keyboardOptions = KeyboardOptions(keyboardType = if (tipo == "numero") KeyboardType.Number else if (tipo == "secreto") KeyboardType.Password else KeyboardType.Text),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

@@ -41,10 +41,16 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         // Queda en el registro del servidor (journalctl) para saber la causa real.
         console.warn(JSON.stringify({ level: 40, modulo: 'descargas', comando: ctx.comando, codigo: err.codigo, err: String(err.message).slice(0, 500) }));
         await ctx.reaccionar('❌');
+        // También en Incidentes (app y panel web) con el error real de YouTube.
+        if (!['tamano', 'formato'].includes(err.codigo ?? '') && err.name !== 'ColaLlena') {
+            try { ctx.db.incidente('aviso', 'descarga', `${ctx.comando}: ${String(err.message).slice(0, 300)}`); } catch { /* sin registro */ }
+        }
+        const pideCookies = /sign in|not a bot|cookies|confirm/i.test(String(err.message));
         const texto = err.codigo === 'tamano' ? `📦 ${err.message}.`
             : err.codigo === 'formato' ? `🔎 ${err.message}.`
             : err.codigo === 'no_instalado' ? '🛠️ Falta yt-dlp en el servidor. Avísale al Owner.'
             : err.name === 'ColaLlena' ? '🌙 Hay muchas descargas en cola. Intenta en un momento.'
+            : pideCookies ? '🍪 YouTube pide verificación. El Owner debe poner las cookies en la app (Ajustes → Descargas).'
             : '😵 YouTube no respondió. Intenta otra vez en un rato.';
         await ctx.responder(texto);
     }

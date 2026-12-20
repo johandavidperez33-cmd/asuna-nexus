@@ -200,7 +200,8 @@ export class PuertaAdmin {
             }
             if (metodo === 'GET' && ruta === '/v1/ajustes') return responder(200, this.#n.verAjustes());
             if ((metodo === 'PATCH' || metodo === 'PUT') && ruta === '/v1/ajustes') {
-                const r = this.#n.cambiarAjustes(await this.#leer(req), actor);
+                // Más grande solo aquí: las cookies de YouTube pueden pesar decenas de KB.
+                const r = this.#n.cambiarAjustes(await this.#leer(req, 256 * 1024), actor);
                 if (!r.ok) throw new ErrorHttp(400, r.error);
                 return responder(200, this.#n.verAjustes());
             }
@@ -357,7 +358,7 @@ export class PuertaAdmin {
         return true;
     }
 
-    #leer(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+    #leer(req: http.IncomingMessage, max = MAX_CUERPO): Promise<Record<string, unknown>> {
         return new Promise((ok, no) => {
             if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return no(new ErrorHttp(415, 'Usa Content-Type: application/json'));
             let total = 0;
@@ -366,7 +367,7 @@ export class PuertaAdmin {
             req.on('data', (c: Buffer) => {
                 if (excedido) return; // se descarta el resto sin guardarlo en memoria
                 total += c.length;
-                if (total > MAX_CUERPO) { excedido = true; partes.length = 0; no(new ErrorHttp(413, 'Cuerpo demasiado grande')); return; }
+                if (total > max) { excedido = true; partes.length = 0; no(new ErrorHttp(413, 'Cuerpo demasiado grande')); return; }
                 partes.push(c);
             });
             req.on('end', () => {

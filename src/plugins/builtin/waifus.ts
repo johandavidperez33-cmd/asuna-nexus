@@ -2,6 +2,7 @@
 // Imágenes de purrbot.site (husbandos: sin imagen, no hay fuente libre). Se guarda la URL, no la imagen.
 
 import type { Contexto } from '../runtime.ts';
+import { ajuste } from '../../core/ajustes.ts';
 import { dinero, azar, elegir, arroba, tiempo, MIN, leerU, cambiarU, pagar, objetivo, anotar, esperar, Partidas, traerJson, traer, type Item } from '../lib/comun.ts';
 
 const NOMBRES_F = ['Sakura', 'Yuki', 'Hana', 'Aiko', 'Mei', 'Rin', 'Kaori', 'Nana', 'Emi', 'Miku', 'Akari', 'Hikari', 'Ayame', 'Kaede', 'Sora', 'Yume', 'Mio', 'Haruka', 'Natsuki', 'Rei', 'Shiori', 'Chika', 'Momo', 'Nozomi', 'Asuka', 'Kurumi', 'Mizuki', 'Tsubaki', 'Hotaru', 'Airi'];
@@ -50,7 +51,14 @@ async function aparecer(ctx: Contexto, tipo: string): Promise<void> {
 
 async function enviarConImagen(ctx: Contexto, url: string, texto: string, menciones: string[] = []): Promise<void> {
     if (url) {
-        try { return await ctx.enviar({ image: await traer(url, ctx.senal, 5 * 1024 * 1024), caption: texto, mentions: menciones }); } catch { /* sigue con texto */ }
+        try {
+            const img = await traer(url, ctx.senal, 5 * 1024 * 1024);
+            // Con GIF encendidos: aparece animada (halo, rebote y destellos). Si falla, la imagen fija.
+            if (ajuste<boolean>('gif.activos')) {
+                try { return await ctx.enviar({ video: await ctx.servicios.media.revelar(img), gifPlayback: true, caption: texto, mentions: menciones }); } catch { /* imagen fija */ }
+            }
+            return await ctx.enviar({ image: img, caption: texto, mentions: menciones });
+        } catch { /* sigue con texto */ }
     }
     await ctx.responder(texto, menciones);
 }
