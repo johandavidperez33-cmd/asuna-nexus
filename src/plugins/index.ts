@@ -150,6 +150,7 @@ const TODOS: Registro[] = [
     ]),
     ...paquete('Colección Pokémon', pokemon, [
         ['poke.pokemon', ['pokemon', 'poke'], 'Captura un Pokémon salvaje (cada 3 min).', 'pokemon', { ms: 30_000 }],
+        ['poke.pokeinfo', ['pokeinfo', 'pinfo'], 'Ficha completa de un Pokémon: tipos, stats y descripción.', 'pokeinfo [nombre o nº]', { ms: 30_000, espera: 5_000 }],
         ['poke.pokedex', ['pokedex'], 'Tu equipo, su poder (CP) y su valor.', 'pokedex [@usuario] [página]'],
         ['poke.vender', ['vender'], 'Vende Pokémon (uno, repetidos o todos).', 'vender [nº|repetidos|todo]'],
         ['poke.duelo', ['duelo'], 'Combate Pokémon por turnos.', 'duelo @usuario [apuesta] [nº]'],

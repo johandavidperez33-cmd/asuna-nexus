@@ -3,19 +3,21 @@
 import type { Contexto } from '../runtime.ts';
 import { dinero, azar, prob, arroba, tiempo, MIN, leerU, cambiarU, pagar, cobrar, objetivo, cantidad, anotar, esperar, Partidas, traer, saldo, type Item, responderConGif } from '../lib/comun.ts';
 import { NOMBRES, EVOLUCION, poderBase, esLegendario, imagen, pokemonAlAzar } from '../lib/pokedex.ts';
+import { infoPoke, verInfo, animado } from '../lib/pokeinfo.ts';
+import { ajuste } from '../../core/ajustes.ts';
 
-export interface Poke extends Item { id: number; nv: number; cp: number; piedra?: boolean }
+export interface Poke extends Item { id: number; nv: number; cp: number; piedra?: boolean; shiny?: boolean }
 
 export function crearPoke(id: number, nv = azar(3, 15)): Poke {
     const cp = Math.round(poderBase(id) * nv * (0.85 + Math.random() * 0.3) * 10);
     return { n: NOMBRES[id]!, id, nv, cp, v: valorDe(id, cp) };
 }
 const valorDe = (id: number, cp: number) => Math.round(cp * (esLegendario(id) ? 60 : 12));
-const verPoke = (p: Poke, i?: number) => `${i !== undefined ? `${i + 1}. ` : ''}${esLegendario(p.id) ? '🌟' : '🔹'} *${p.n}* Nv.${p.nv} · CP ${p.cp} · ${dinero(p.v)}${p.piedra ? ' 🪨' : ''}`;
+const verPoke = (p: Poke, i?: number) => `${i !== undefined ? `${i + 1}. ` : ''}${p.shiny ? '✨' : esLegendario(p.id) ? '🌟' : '🔹'} *${p.n}* Nv.${p.nv} · CP ${p.cp} · ${dinero(p.v)}${p.piedra ? ' 🪨' : ''}`;
 
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const fn = ({
-        pokemon: capturar, poke: capturar, pokedex: pokedex, vender: vender, duelo: duelo, aceptar: aceptar, rechazar: rechazar,
+        pokemon: capturar, poke: capturar, pokeinfo: pokeinfo, pokedex: pokedex, vender: vender, duelo: duelo, aceptar: aceptar, rechazar: rechazar,
         entrenar: entrenar, intercambiar: intercambiar, gimnasio: gimnasio, atacar: atacar, subasta: subasta, pujar: pujar,
     } as Record<string, (c: Contexto) => Promise<void>>)[ctx.comando];
     if (fn) await fn(ctx);
@@ -26,15 +28,42 @@ async function conImagen(ctx: Contexto, id: number, texto: string, menciones: st
     catch { await ctx.responder(texto, menciones); }
 }
 
+async function conAnimacion(ctx: Contexto, id: number, shiny: boolean, texto: string, menciones: string[] = []): Promise<void> {
+    if (ajuste<boolean>('gif.activos')) {
+        try {
+            const mp4 = await ctx.servicios.media.gifAMp4(await traer(animado(id, shiny), ctx.senal, 2 * 1024 * 1024), 360);
+            return await ctx.enviar({ video: mp4, gifPlayback: true, caption: texto, mentions: menciones });
+        } catch { /* sigue con la imagen fija */ }
+    }
+    await conImagen(ctx, id, texto, menciones);
+}
+
+/** #pokeinfo [nombre o número]: ficha completa con el Pokémon animado. */
+async function pokeinfo(ctx: Contexto): Promise<void> {
+    const q = ctx.args.join(' ').trim().toLowerCase();
+    const n = Number(q);
+    const id = Number.isInteger(n) && n >= 1 && n < NOMBRES.length ? n : NOMBRES.findIndex((x, i) => i > 0 && x.toLowerCase() === q);
+    if (!q || id < 1) return ctx.responder('📖 Uso: *#pokeinfo Pikachu* o *#pokeinfo 25*');
+    const info = await infoPoke(id, ctx.senal);
+    const texto = `╭─── 🌹 *#${String(id).padStart(3, '0')} ${NOMBRES[id]}* 🌹 ───╮\n╰────────── ❀ ──────────╯\n${info ? verInfo(info) : '😵 No pude traer la ficha ahora. Intenta en un rato.'}`;
+    await conAnimacion(ctx, id, false, texto);
+}
+
 async function capturar(ctx: Contexto): Promise<void> {
     const falta = esperar(ctx, 'pokemon', 3 * MIN);
     if (falta) return ctx.responder(`⏳ Tus Pokébolas se recargan en *${tiempo(falta)}*.`);
     const id = pokemonAlAzar();
     if (!esLegendario(id) && prob(0.15)) return ctx.responder(`💨 ¡Un *${NOMBRES[id]}* salvaje escapó de la Pokébola!`);
     const p = crearPoke(id);
+    if (prob(1 / 40)) { p.shiny = true; p.v *= 3; }
     const n = cambiarU(ctx.db, ctx.remitente, (u) => { u.pokemon.push(p); return u.pokemon.length; });
     anotar(ctx, 'pokemon');
-    await conImagen(ctx, id, `${esLegendario(id) ? '🌟 *¡LEGENDARIO!* ' : ''}🎯 ¡Atrapaste a *${p.n}*!\nNv.${p.nv} · CP *${p.cp}* · Valor ${dinero(p.v)}\n📕 Tienes *${n}* Pokémon.`);
+    // Suspenso: la Pokébola se mueve… y se abre con el Pokémon animado y su ficha completa.
+    await ctx.responder(`🔴 ${arroba(ctx.remitente)} lanzó la Pokébola…\n\n⚪ *se mueve…* 1… 2… 3…`, [ctx.remitente]);
+    const [info] = await Promise.all([infoPoke(id, ctx.senal), new Promise((r) => setTimeout(r, 1_500))]);
+    const cabeza = `${p.shiny ? '✨ *¡SHINY!* ✨ ' : ''}${esLegendario(id) ? '🌟 *¡LEGENDARIO!* ' : ''}💥 *¡Clic!* La Pokébola se abrió\n\n╭─── 🌹 *#${String(id).padStart(3, '0')} ${p.n}* 🌹 ───╮\n│ 📊 Nv.${p.nv} · CP *${p.cp}* · ${dinero(p.v)}\n╰────────── ❀ ──────────╯`;
+    const texto = `${cabeza}\n${info ? '\n' + verInfo(info) + '\n' : ''}\n📕 Tienes *${n}* Pokémon.`;
+    await conAnimacion(ctx, id, !!p.shiny, texto, [ctx.remitente]);
 }
 
 async function pokedex(ctx: Contexto): Promise<void> {

@@ -115,13 +115,15 @@ export class MotorMedia {
     }
 
     /** GIF → MP4 (WhatsApp muestra los "GIF" como video en bucle). Máx. 8 s, 480 px. */
-    async gifAMp4(gif: Buffer): Promise<Buffer> {
+    /** `ancho`: agranda (sin difuminar) GIF pequeños, como los sprites de Pokémon. */
+    async gifAMp4(gif: Buffer, ancho?: number): Promise<Buffer> {
         const tipo = this.#validarEntrada(gif);
         if (tipo === 'mp4') return gif;
         if (tipo !== 'gif' && tipo !== 'webp') throw new ErrorMedio('formato', 'Eso no es un GIF');
         // Ancho y alto pares (libx264 lo exige) y MP4 normal con "faststart": WhatsApp no reproduce bien los fragmentados.
-        return this.#unaVez('gifmp4', gif, (senal) => this.#aMp4(gif,
-            ['-t', '8', '-vf', "scale='trunc(min(480,iw)/2)*2':'trunc(ow/a/2)*2',fps=15", '-pix_fmt', 'yuv420p',
+        const escala = ancho ? `scale=${Math.min(512, ancho) & ~1}:-2:flags=neighbor` : "scale='trunc(min(480,iw)/2)*2':'trunc(ow/a/2)*2'";
+        return this.#unaVez('gifmp4' + (ancho ?? ''), gif, (senal) => this.#aMp4(gif,
+            ['-t', '8', '-vf', `${escala},fps=15`, '-pix_fmt', 'yuv420p',
                 '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-an'], senal), 30_000);
     }
 
