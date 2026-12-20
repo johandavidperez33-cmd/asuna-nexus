@@ -15,6 +15,7 @@ cfg.admin.puerto = puerto;
 const log = crearLogger('warn');
 const nx = new Nexus(cfg, async () => { const s = new SocketFalso(); setTimeout(() => s.pedirQr(), 5); return s; }, REGISTROS, log);
 nx.db.tocarUsuario('573000000088@s.whatsapp.net', 'Usuario de prueba');
+nx.db.tocarGrupo('120363000000000099@g.us');
 nx.iniciar();
 await new PuertaAdmin(nx, cfg.admin, log).escuchar();
 console.log(`🧪 Servidor de prueba en http://127.0.0.1:${puerto}`);

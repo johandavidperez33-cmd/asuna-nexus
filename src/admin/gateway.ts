@@ -21,6 +21,11 @@ export interface Nucleo {
     listarPlugins(): unknown;
     activarPlugin(id: string, activo: boolean, actor: string): boolean;
     auditoria(limite: number): unknown;
+    incidentes(limite: number): unknown;
+    listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
+    cambiarGrupo(jid: string, activo: boolean, actor: string): boolean;
+    copias(): unknown;
+    crearCopia(actor: string): Promise<unknown>;
     revocadosAntes(): number;
     revocarTodo(actor: string): void;
     nuevoDispositivo(nombre: string): { id: string; renovacion: string };
@@ -198,6 +203,16 @@ export class PuertaAdmin {
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/auditoria') return responder(200, this.#n.auditoria(limite));
+            if (metodo === 'GET' && ruta === '/v1/incidentes') return responder(200, this.#n.incidentes(limite));
+            if (metodo === 'GET' && ruta === '/v1/grupos') return responder(200, this.#n.listarGrupos({ cursor: url.searchParams.get('cursor'), limite }));
+            if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/grupos\/([\w.:@%-]{3,120})$/))) {
+                const c = await this.#leer(req);
+                if (typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
+                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), c.activo, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'GET' && ruta === '/v1/copias') return responder(200, this.#n.copias());
+            if (metodo === 'POST' && ruta === '/v1/copias') return responder(201, await this.#n.crearCopia(actor));
             if (metodo === 'POST' && ruta === '/v1/sesion/revocar') {
                 this.#n.revocarTodo(actor);
                 return responder(200, { ok: true });

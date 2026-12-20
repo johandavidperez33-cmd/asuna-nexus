@@ -8,6 +8,7 @@ import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
 import { MotorMensajes, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { hacerCopia, listarCopias } from './storage/copias.ts';
 import { MotorMedia } from './media/engine.ts';
 import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
 import type { FabricaSocket } from './sessions/connection.ts';
@@ -39,6 +40,7 @@ export class Nexus implements Nucleo {
     #inicio = Date.now();
     #listo = false;
     #contadorMensajes = new Map<string, number>();
+    #avisados = new Map<string, number>();
     #relojMantenimiento: NodeJS.Timeout | undefined;
 
     constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger, extra: { media?: MotorMedia; descargador?: Descargador } = {}) {
@@ -88,7 +90,13 @@ export class Nexus implements Nucleo {
                 if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
             });
         });
-        this.sesiones.on('estado', (id, estado, motivo) => this.#bus.emit('evento', 'sesion', { id, estado, motivo }));
+        this.sesiones.on('estado', (id, estado, motivo) => {
+            this.#bus.emit('evento', 'sesion', { id, estado, motivo });
+            // Estados finales: quedan en el historial de incidentes (no se reintentan solos).
+            if (['cerrada_sesion', 'bloqueada', 'reemplazada', 'cuarentena'].includes(estado)) {
+                this.#incidente(estado === 'cerrada_sesion' ? 'aviso' : 'grave', `sesion.${estado}`, `${id}${motivo ? ': ' + motivo : ''}`);
+            }
+        });
         this.gob.on('nivel', (nivel, m) => this.#alCambiarPresion(nivel, m.rssMB));
     }
 
@@ -122,6 +130,7 @@ export class Nexus implements Nucleo {
     #alCambiarPresion(nivel: NivelPresion, rssMB: number): void {
         this.#log.warn({ nivel, rssMB: Math.round(rssMB) }, 'cambio de presión de recursos');
         this.#bus.emit('evento', 'alerta', { tipo: 'presion', nivel, rssMB: Math.round(rssMB) });
+        this.#incidente(nivel === 'critica' ? 'grave' : nivel === 'alta' ? 'aviso' : 'info', 'presion', `${nivel} (RSS ${Math.round(rssMB)} MB)`);
         if (this.#perfil !== 'adaptativo') return;
         this.#aplicarPerfil();
     }
@@ -173,8 +182,32 @@ export class Nexus implements Nucleo {
             ejecutar: async () => {
                 this.#volcarContadores();
                 this.db.limpiarAuditoria(90);
+                this.db.limpiarIncidentes(30);
+                this.db.limpiarProcesados(6 * 3_600_000);
+                this.#vigilarPlugins();
             },
         }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
+    }
+
+    #incidente(nivel: 'info' | 'aviso' | 'grave', tipo: string, detalle: string): void {
+        try { this.db.incidente(nivel, tipo, detalle); } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude guardar incidente'); }
+        if (nivel !== 'info') this.#bus.emit('evento', 'incidente', { nivel, tipo, detalle });
+    }
+
+    /**
+     * Reglas simples (sin IA): avisa de comandos lentos o que fallan mucho, una vez por hora cada uno.
+     * Lento = promedio > 5 s con 20+ usos. Falla = más del 20 % de errores con 20+ usos.
+     */
+    #vigilarPlugins(): void {
+        const ahora = Date.now();
+        for (const p of this.plugins.metricas()) {
+            if (p.usos < 20) continue;
+            const problema = p.msPromedio > 5_000 ? `lento (${p.msPromedio} ms de promedio)`
+                : p.errores / p.usos > 0.2 ? `falla mucho (${p.errores} de ${p.usos})` : '';
+            if (!problema || (this.#avisados.get(p.id) ?? 0) > ahora - 3_600_000) continue;
+            this.#avisados.set(p.id, ahora);
+            this.#incidente('aviso', 'plugin', `${p.id}: ${problema}`);
+        }
     }
 
     /** Los contadores de mensajes por sesión se escriben en lote (no una escritura por mensaje). */
@@ -293,6 +326,33 @@ export class Nexus implements Nucleo {
 
     auditoria(limite: number): unknown {
         return this.db.ultimaAuditoria(limite);
+    }
+
+    incidentes(limite: number): unknown {
+        return { items: this.db.incidentes(limite) };
+    }
+
+    listarGrupos(q: { cursor?: string | null; limite?: number }): unknown {
+        return this.db.listarGrupos(q);
+    }
+
+    cambiarGrupo(jid: string, activo: boolean, actor: string): boolean {
+        if (!this.db.grupo(jid)) return false;
+        this.db.guardarGrupo(jid, { activo });
+        this.db.auditar(actor, activo ? 'grupo.activar' : 'grupo.apagar', jid);
+        return true;
+    }
+
+    copias(): unknown {
+        return { items: listarCopias(this.#cfg.dirDatos) };
+    }
+
+    async crearCopia(actor: string): Promise<{ carpeta: string; sesiones: number; omitidas: number }> {
+        // P4: si el servidor está apurado, la copia espera (o se rechaza) en vez de quitarle recursos a los mensajes.
+        const r = await this.plan.encolar({ prioridad: 4, nombre: 'copia', timeoutMs: 10 * 60_000, ejecutar: () => hacerCopia(this.#cfg.dirDatos) });
+        this.db.auditar(actor, 'copia.crear', r.carpeta.split('/').pop() ?? '');
+        this.#incidente('info', 'copia', `${r.sesiones} sesiones copiadas, ${r.omitidas} sin cambios`);
+        return r;
     }
 
     revocadosAntes(): number {

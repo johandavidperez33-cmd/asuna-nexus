@@ -68,6 +68,17 @@ const MIGRACIONES: string[] = [
         vence INTEGER NOT NULL,
         revocado INTEGER NOT NULL DEFAULT 0
     ) STRICT;`,
+    // v3: mensajes ya atendidos (para no repetir comandos tras un reinicio) e historial de incidentes.
+    `CREATE TABLE procesados (clave TEXT PRIMARY KEY, instante INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+    CREATE INDEX procesados_instante ON procesados(instante);
+    CREATE TABLE incidentes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instante INTEGER NOT NULL,
+        nivel TEXT NOT NULL CHECK (nivel IN ('info','aviso','grave')),
+        tipo TEXT NOT NULL,
+        detalle TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    CREATE INDEX incidentes_instante ON incidentes(instante);`,
 ];
 
 export interface Dispositivo {
@@ -327,6 +338,46 @@ export class Almacen {
 
     revocarDispositivos(): void {
         this.db.prepare('UPDATE dispositivos SET revocado = 1').run();
+    }
+
+    // ── Mensajes procesados (idempotencia tras reinicios) ────
+    /** Marca el mensaje como atendido. Devuelve false si ya lo estaba (otra sesión o antes del reinicio). */
+    marcarProcesado(clave: string): boolean {
+        const r = this.db.prepare('INSERT INTO procesados(clave, instante) VALUES(?, ?) ON CONFLICT DO NOTHING').run(clave, Date.now());
+        return Number(r.changes) > 0;
+    }
+
+    limpiarProcesados(maxEdadMs: number): number {
+        return Number(this.db.prepare('DELETE FROM procesados WHERE instante < ?').run(Date.now() - maxEdadMs).changes);
+    }
+
+    // ── Incidentes ───────────────────────────────────────────
+    incidente(nivel: 'info' | 'aviso' | 'grave', tipo: string, detalle = ''): void {
+        this.db.prepare('INSERT INTO incidentes(instante, nivel, tipo, detalle) VALUES(?, ?, ?, ?)').run(Date.now(), nivel, tipo.slice(0, 60), detalle.slice(0, 300));
+    }
+
+    incidentes(limite = 50): { id: number; instante: number; nivel: string; tipo: string; detalle: string }[] {
+        return this.db.prepare('SELECT * FROM incidentes ORDER BY id DESC LIMIT ?').all(Math.min(500, Math.max(1, limite))) as unknown as
+            { id: number; instante: number; nivel: string; tipo: string; detalle: string }[];
+    }
+
+    limpiarIncidentes(dias: number): number {
+        return Number(this.db.prepare('DELETE FROM incidentes WHERE instante < ?').run(Date.now() - dias * 86_400_000).changes);
+    }
+
+    // ── Grupos (lista) ───────────────────────────────────────
+    tocarGrupo(jid: string): void {
+        this.db.prepare(`INSERT INTO grupos(jid, actualizado) VALUES(?, ?) ON CONFLICT(jid) DO NOTHING`).run(jid, Date.now());
+    }
+
+    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number }> {
+        const limite = Math.min(200, Math.max(1, o.limite ?? 50));
+        const desde = o.cursor ? dec(o.cursor) : '';
+        const filas = this.db.prepare('SELECT jid, nombre, activo, actualizado FROM grupos WHERE jid > ? ORDER BY jid LIMIT ?').all(desde, limite + 1) as unknown as
+            { jid: string; nombre: string; activo: number; actualizado: number }[];
+        const hayMas = filas.length > limite;
+        if (hayMas) filas.pop();
+        return { items: filas, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
     }
 
     // ── Auditoría ────────────────────────────────────────────

@@ -417,6 +417,35 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
             }
         }
         item {
+            Tarjeta("Incidentes") {
+                if (ui.incidentes.isEmpty()) Text("Sin incidentes 🎉", style = MaterialTheme.typography.bodySmall)
+                ui.incidentes.take(15).forEach { i ->
+                    val color = when (i.optString("nivel")) { "grave" -> Rojo; "aviso" -> MaterialTheme.colorScheme.tertiary; else -> MaterialTheme.colorScheme.onSurfaceVariant }
+                    Text("${fecha.format(Date(i.optLong("instante")))} · ${i.optString("tipo")} · ${i.optString("detalle")}",
+                        style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
+        }
+        item {
+            Tarjeta("Grupos") {
+                if (ui.grupos.isEmpty()) Text("Todavía no hay grupos", style = MaterialTheme.typography.bodySmall)
+                ui.grupos.forEach { g ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.optString("nombre").ifBlank { "•••" + g.optString("jid").substringBefore("@").takeLast(6) }, Modifier.weight(1f))
+                        Switch(g.optInt("activo") == 1, { estado.cambiarGrupo(g.optString("jid"), it) })
+                    }
+                }
+            }
+        }
+        item {
+            Tarjeta("Copias de seguridad") {
+                ui.copias.take(7).forEach { c ->
+                    Text("${fecha.format(Date(c.optLong("instante")))} · ${c.optLong("bytes") / 1024} KB", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                OutlinedButton({ estado.hacerCopia() }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !ui.ocupado) { Text("💾 Hacer copia ahora") }
+            }
+        }
+        item {
             Tarjeta("Dispositivos con acceso") {
                 ui.dispositivos.forEach { d ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

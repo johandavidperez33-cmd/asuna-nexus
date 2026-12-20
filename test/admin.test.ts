@@ -138,3 +138,21 @@ test('API: PATCH por cabecera (Android) y jid con @ codificado', async (t) => {
     assert.equal(r.estado, 200);
     assert.equal(nx.db.usuario('573000000088@s.whatsapp.net')!.activo, 0);
 });
+
+test('API: incidentes, grupos y copias', async (t) => {
+    const { nx, pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token;
+    nx.db.tocarGrupo('120363000000000055@g.us');
+    nx.db.incidente('aviso', 'presion', 'alta');
+    const inc = await pedir('/v1/incidentes', { token });
+    assert.equal(inc.json.items[0].tipo, 'presion');
+    const g = await pedir('/v1/grupos', { token });
+    assert.equal(g.json.items.length, 1);
+    const jid = encodeURIComponent('120363000000000055@g.us');
+    assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: false }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 200);
+    assert.equal(nx.db.grupo('120363000000000055@g.us')!.activo, 0);
+    assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: 'no' }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 400);
+    const c = await pedir('/v1/copias', { metodo: 'POST', token });
+    assert.equal(c.estado, 201);
+    assert.equal((await pedir('/v1/copias', { token })).json.items.length, 1);
+});

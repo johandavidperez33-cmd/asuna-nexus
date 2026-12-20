@@ -6,6 +6,7 @@
 // - No se guarda el contenido de los mensajes: solo contadores.
 
 import { CacheLRU } from '../core/cache.ts';
+import { Latencias } from '../core/latencias.ts';
 import { ColaLlena, TareaVencida, type Planificador } from '../core/scheduler.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen } from '../storage/db.ts';
@@ -77,6 +78,7 @@ export class MotorMensajes {
     #enfriamientos = new CacheLRU<string, number>({ max: 50_000, ttlMs: 10 * 60_000 });
     #admins = new CacheLRU<string, Set<string>>({ max: 2_000, ttlMs: 5 * 60_000 });
     #cadenas = new Map<string, { cola: Promise<void>; n: number }>();
+    #latencias = new Latencias(2048);
     #stats: EstadisticasMotor = { recibidos: 0, comandos: 0, duplicados: 0, limitados: 0, errores: 0, descartados: 0 };
     #o: OpcionesMotor;
     #plugins: MotorPlugins;
@@ -96,8 +98,8 @@ export class MotorMensajes {
         this.#log = log;
     }
 
-    get estadisticas(): EstadisticasMotor {
-        return { ...this.#stats };
+    get estadisticas(): EstadisticasMotor & { latenciaMs: ReturnType<Latencias['percentiles']> } {
+        return { ...this.#stats, latenciaMs: this.#latencias.percentiles() };
     }
 
     /** Recorta cachés cuando hay presión de memoria. */
@@ -135,6 +137,9 @@ export class MotorMensajes {
         const clave = `${chat}|${msg.key.id ?? ''}`;
         if (this.#vistos.has(clave)) { this.#stats.duplicados++; return; }
         this.#vistos.set(clave, true);
+        // También en disco: si el servidor se reinició y WhatsApp vuelve a entregar el mensaje, no se repite.
+        if (!this.#db.marcarProcesado(clave)) { this.#stats.duplicados++; return; }
+        const t0 = performance.now();
 
         const esGrupo = chat.endsWith('@g.us');
         const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
@@ -147,6 +152,7 @@ export class MotorMensajes {
         if (usuario && !usuario.activo && !esOwner) return;
         const grupo = esGrupo ? this.#db.grupo(chat) : undefined;
         if (grupo && !grupo.activo && !esOwner) return;
+        if (esGrupo && !grupo) this.#db.tocarGrupo(chat); // primera vez: aparece en la lista de la app
 
         const responder = async (t: string, menciones: string[] = []) => {
             await sock.sendMessage(chat, { text: t, mentions: menciones }, { quoted: msg });
@@ -209,6 +215,7 @@ export class MotorMensajes {
             const texto = e instanceof TareaVencida ? '⌛ El comando tardó demasiado. Intenta otra vez.' : '😵 Algo falló con ese comando. Ya quedó anotado.';
             await responder(texto).catch(() => {});
         }).finally(() => {
+            this.#latencias.anotar(performance.now() - t0);
             if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat);
         });
     }

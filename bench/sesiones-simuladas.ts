@@ -32,6 +32,7 @@ for (const n of cantidades) {
 
     // Tráfico: 20.000 mensajes (mitad comandos) repartidos entre las sesiones
     const t1 = Date.now();
+    const cpu0 = process.cpuUsage();
     for (let i = 0; i < 20_000; i++) {
         const s = sockets[i % sockets.length]!;
         const m: MensajeEntrante = { key: { id: 'L' + i, remoteJid: `5731${String(i % 3000).padStart(8, '0')}@s.whatsapp.net`, fromMe: false },
@@ -41,6 +42,7 @@ for (const n of cantidades) {
     }
     while (nx.plan.estadisticas().enCurso > 0 || nx.plan.estadisticas().esperando.some((x) => x > 0)) await esperar(20);
     const tTrafico = Date.now() - t1;
+    const cpu = process.cpuUsage(cpu0);
     const despues = medir();
     const st = nx.mensajes.estadisticas;
     console.log(JSON.stringify({
@@ -50,6 +52,7 @@ for (const n of cantidades) {
         heapTrasTraficoMB: Math.round(despues.heap * 10) / 10,
         rssMB: Math.round(despues.rss),
         mensajes: 20_000, traficoMs: tTrafico, comandos: st.comandos, limitados: st.limitados, errores: st.errores,
+        cpuMs: Math.round((cpu.user + cpu.system) / 1000), latenciaComandoMs: st.latenciaMs,
     }));
     await nx.apagar();
     sockets.length = 0;

@@ -13,6 +13,25 @@ Laboratorio `npm run bench -- N` con **sockets falsos** (sin WhatsApp). Mide sol
 El arranque respeta el límite (aquí 1.000/s; en producción el valor por defecto es 3/s).
 Conclusión: el núcleo **no** es el cuello de botella; el gasto real lo pone cada socket de Baileys.
 
+### Carga por escalones (EVOLUTION OMEGA, mismo contenedor)
+
+Una sola corrida seguida (`npm run bench -- 100 500 1000 3000 6000 9000`). Cada escalón: 20.000 mensajes
+de golpe (10.000 comandos `#balance`). La latencia es desde que llega el mensaje hasta que termina el
+comando, **incluye la espera en la cola** de esa ráfaga y la escritura en disco para no repetir comandos.
+
+| Sesiones | Arranque | 20.000 mensajes | CPU usada | Latencia p50 | p95 | p99 | Errores |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 0,05 s | 1,4 s | 1,3 s | 85 ms | 145 ms | 158 ms | 0 |
+| 500 | 0,08 s | 1,5 s | 1,4 s | 84 ms | 113 ms | 125 ms | 0 |
+| 1.000 | 0,13 s | 1,2 s | 1,2 s | 47 ms | 79 ms | 86 ms | 0 |
+| 3.000 | 2,1 s | 1,1 s | 1,0 s | 49 ms | 82 ms | 88 ms | 0 |
+| 6.000 | 5,0 s | 1,3 s | 1,3 s | 53 ms | 82 ms | 86 ms | 0 |
+| 9.000 | 8,1 s | 1,0 s | 1,0 s | 59 ms | 90 ms | 95 ms | 0 |
+
+Los primeros escalones salen más lentos porque el motor de JavaScript todavía no había optimizado el código.
+En la corrida seguida el heap por sesión sale ruidoso (incluso negativo), por eso la RAM por sesión se mide
+en corridas sueltas: 1.000 → 1,7 KB (RSS 171 MB), 9.000 → 1,6 KB (RSS 195 MB).
+
 ## NO medido todavía
 
 - **RAM por sesión real de Baileys.** Este entorno no puede conectarse a WhatsApp (red bloqueada). Hay que

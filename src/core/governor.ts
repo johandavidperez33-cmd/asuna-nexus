@@ -3,7 +3,7 @@
 
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
-import { monitorEventLoopDelay, performance, type IntervalHistogram } from 'node:perf_hooks';
+import { monitorEventLoopDelay, performance, PerformanceObserver, type IntervalHistogram } from 'node:perf_hooks';
 
 export type NivelPresion = 'normal' | 'alta' | 'critica';
 
@@ -20,6 +20,9 @@ export interface Muestra {
     lagP50ms: number;
     lagP99ms: number;
     usoEventLoop: number;
+    /** Pausas del recolector de basura en el intervalo. */
+    gcVeces: number;
+    gcMs: number;
     nivel: NivelPresion;
 }
 
@@ -46,6 +49,8 @@ export class Gobernador extends EventEmitter<{ nivel: [NivelPresion, Muestra]; m
     #ultimoElu = performance.eventLoopUtilization();
     #nivel: NivelPresion = 'normal';
     #historial: Muestra[] = [];
+    #gc = { veces: 0, ms: 0 };
+    #obsGc: PerformanceObserver | undefined;
 
     constructor(o: OpcionesGobernador) {
         super();
@@ -64,6 +69,8 @@ export class Gobernador extends EventEmitter<{ nivel: [NivelPresion, Muestra]; m
     iniciar(): void {
         if (this.#reloj) return;
         this.#lag.enable();
+        this.#obsGc = new PerformanceObserver((lista) => { for (const e of lista.getEntries()) { this.#gc.veces++; this.#gc.ms += e.duration; } });
+        this.#obsGc.observe({ entryTypes: ['gc'] });
         this.#reloj = setInterval(() => this.medir(), this.#o.intervaloMs);
         this.#reloj.unref();
     }
@@ -72,6 +79,7 @@ export class Gobernador extends EventEmitter<{ nivel: [NivelPresion, Muestra]; m
         clearInterval(this.#reloj);
         this.#reloj = undefined;
         this.#lag.disable();
+        this.#obsGc?.disconnect();
     }
 
     medir(): Muestra {
@@ -97,7 +105,10 @@ export class Gobernador extends EventEmitter<{ nivel: [NivelPresion, Muestra]; m
             lagP50ms: this.#lag.percentile(50) / 1e6 || 0,
             lagP99ms: this.#lag.percentile(99) / 1e6 || 0,
             usoEventLoop: elu.utilization,
+            gcVeces: this.#gc.veces,
+            gcMs: Math.round(this.#gc.ms * 10) / 10,
         };
+        this.#gc = { veces: 0, ms: 0 };
         this.#lag.reset();
         const nivel = this.#calcularNivel(m);
         const muestra: Muestra = { ...m, nivel };
