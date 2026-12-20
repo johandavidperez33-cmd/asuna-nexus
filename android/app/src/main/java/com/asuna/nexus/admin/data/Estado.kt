@@ -36,6 +36,8 @@ data class EstadoUi(
     val recursos: JSONObject? = null,
     val ajustes: JSONObject? = null,
     val configBot: JSONObject? = null,
+    /** Grupos donde está el bot que se está configurando. */
+    val gruposBot: List<JSONObject> = emptyList(),
     val comandosGlobal: List<String>? = null,
     val alertas: List<String> = emptyList(),
     val mensaje: String? = null,
@@ -253,7 +255,20 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         asegurarPlugins()
         _ui.update { it.copy(configBot = pedir("GET", "/v1/sesiones/$id/config")) }
     }
-    fun cerrarConfigBot() = _ui.update { it.copy(configBot = null, comandosGlobal = null) }
+    fun cerrarConfigBot() = _ui.update { it.copy(configBot = null, comandosGlobal = null, gruposBot = emptyList()) }
+    fun cargarGruposBot(id: String) = tarea {
+        _ui.update { it.copy(gruposBot = pedir("GET", "/v1/sesiones/$id/grupos").lista("items")) }
+    }
+    fun sincronizarGruposBot(id: String) = tarea {
+        val n = pedir("POST", "/v1/sesiones/$id/grupos/sincronizar", JSONObject()).optInt("grupos")
+        _ui.update { it.copy(gruposBot = pedir("GET", "/v1/sesiones/$id/grupos").lista("items")) }
+        avisar("👥 $n grupos de este bot")
+    }
+    fun salirGrupoBot(id: String, jid: String) = tarea {
+        pedir("POST", "/v1/sesiones/$id/grupos/" + URLEncoder.encode(jid, "UTF-8") + "/salir", JSONObject(), mapOf("X-Confirmar" to "salir"))
+        _ui.update { s -> s.copy(gruposBot = s.gruposBot.filter { it.optString("jid") != jid }) }
+        avisar("👋 El bot salió del grupo")
+    }
     fun guardarConfigBot(id: String, cambios: JSONObject) = tarea {
         _ui.update { it.copy(configBot = pedir("PATCH", "/v1/sesiones/$id/config", cambios)) }
         avisar("✅ Bot configurado")

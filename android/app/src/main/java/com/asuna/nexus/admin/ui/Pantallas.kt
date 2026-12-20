@@ -1,6 +1,9 @@
 package com.asuna.nexus.admin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -163,7 +166,10 @@ private fun PantallaBloqueada(alPedirHuella: () -> Unit, alSalir: () -> Unit) {
 
 @Composable
 private fun Principal(ui: EstadoUi, estado: EstadoApp) {
-    var pestana by rememberSaveable { mutableIntStateOf(0) }
+    // Deslizar a los lados cambia de pestaña; tocar abajo también (las dos cosas van sincronizadas).
+    val pager = rememberPagerState { PESTANAS.size }
+    val alcance = androidx.compose.runtime.rememberCoroutineScope()
+    val pestana = pager.currentPage
     val avisos = remember { SnackbarHostState() }
     LaunchedEffect(ui.mensaje) { ui.mensaje?.let { avisos.showSnackbar(it); estado.limpiarMensaje() } }
     Scaffold(
@@ -172,7 +178,7 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
             NavigationBar(containerColor = Carbon, tonalElevation = 0.dp) {
                 PESTANAS.forEachIndexed { i, (icono, nombre) ->
                     NavigationBarItem(
-                        selected = pestana == i, onClick = { pestana = i },
+                        selected = pestana == i, onClick = { alcance.launch { pager.animateScrollToPage(i) } },
                         icon = { Text(icono, fontSize = 20.sp) },
                         label = { Text(nombre, fontWeight = if (pestana == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = Uva, selectedTextColor = Lila, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -182,13 +188,15 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { margen ->
-        Box(Modifier.padding(margen)) {
-            when (pestana) {
-                0 -> Inicio(ui, estado)
-                1 -> Subbots(ui, estado)
-                2 -> Grupos(ui, estado)
-                3 -> Ajustes(ui, estado)
-                else -> Mas(ui, estado)
+        Box(Modifier.padding(margen).fillMaxSize().background(FondoNeon)) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { it }) { p ->
+                when (p) {
+                    0 -> Inicio(ui, estado)
+                    1 -> Subbots(ui, estado)
+                    2 -> Grupos(ui, estado)
+                    3 -> Ajustes(ui, estado)
+                    else -> Mas(ui, estado)
+                }
             }
         }
     }
@@ -354,7 +362,11 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
     }
     if (nuevo) DialogoNumero("Nuevo sub-bot", { nuevo = false }) { numero -> nuevo = false; estado.nuevoSubbot(numero) { codigo = it } }
     codigo?.let { DialogoCodigo(it) { codigo = null } }
-    ui.configBot?.let { EditorBot(it, ui.plugins, ui.ocupado, { estado.cerrarConfigBot() }) { c -> estado.guardarConfigBot(it.optString("id"), c) } }
+    ui.configBot?.let { cfg ->
+        val id = cfg.optString("id")
+        LaunchedEffect(id) { estado.cargarGruposBot(id) }
+        EditorBot(cfg, ui.plugins, ui.gruposBot, ui.ocupado, { estado.cerrarConfigBot() }, { estado.sincronizarGruposBot(id) }, { estado.salirGrupoBot(id, it) }) { c -> estado.guardarConfigBot(id, c) }
+    }
     ui.comandosGlobal?.let { lista ->
         androidx.compose.ui.window.Dialog({ estado.cerrarConfigBot() }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -374,7 +386,10 @@ private val MODOS = listOf(
 
 /** Configuración completa de un bot: nombre, prefijo, modo y comandos que atiende. */
 @Composable
-private fun EditorBot(cfg: JSONObject, plugins: List<JSONObject>, ocupado: Boolean, alCerrar: () -> Unit, guardar: (JSONObject) -> Unit) {
+private fun EditorBot(
+    cfg: JSONObject, plugins: List<JSONObject>, gruposBot: List<JSONObject>, ocupado: Boolean,
+    alCerrar: () -> Unit, sincronizar: () -> Unit, salir: (String) -> Unit, guardar: (JSONObject) -> Unit,
+) {
     var comandos by remember { mutableStateOf(false) }
     var nombre by remember(cfg) { mutableStateOf(cfg.optString("nombre")) }
     var prefijo by remember(cfg) { mutableStateOf(cfg.optString("prefijo")) }
@@ -411,6 +426,23 @@ private fun EditorBot(cfg: JSONObject, plugins: List<JSONObject>, ocupado: Boole
                         TextButton({ guardar(JSONObject().put("nombre", nombre).put("prefijo", prefijo)) }, enabled = !ocupado && (nombre != cfg.optString("nombre") || prefijo != cfg.optString("prefijo"))) { Text("Guardar") }
                     }
                 }
+                item {
+                    Tarjeta("Control avanzado") {
+                        Interruptor("🛡️ Solo admins del grupo", cfg.optBoolean("soloAdmins")) { guardar(JSONObject().put("soloAdmins", it)) }
+                        Interruptor("👀 Marcar mensajes como leídos", cfg.optBoolean("autoLeer")) { guardar(JSONObject().put("autoLeer", it)) }
+                        Interruptor("📵 Rechazar llamadas", cfg.optBoolean("antiLlamadas")) { guardar(JSONObject().put("antiLlamadas", it)) }
+                    }
+                }
+                item {
+                    Tarjeta("Horario (hora de Colombia)") {
+                        val ini = cfg.optInt("horaInicio"); val fin = cfg.optInt("horaFin")
+                        Text(if (ini == fin) "🕒 Todo el día" else "🕒 Atiende de ${ini}:00 a ${fin}:00", fontWeight = FontWeight.SemiBold)
+                        SelectorHora("Desde", ini) { guardar(JSONObject().put("horaInicio", it)) }
+                        SelectorHora("Hasta", fin) { guardar(JSONObject().put("horaFin", it)) }
+                        Text("Si \"Desde\" y \"Hasta\" son iguales, atiende todo el día.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item { GruposDelBot(cfg, gruposBot, ocupado, sincronizar, salir) { guardar(JSONObject().put("gruposPermitidos", org.json.JSONArray(it.toList()))) } }
                 item {
                     Tarjeta("Comandos") {
                         Text("${apagados.size} apagados en este bot" + if (global.isNotEmpty()) " · ${global.size} prohibidos para todos los sub-bots" else "", style = MaterialTheme.typography.bodySmall)
@@ -552,11 +584,11 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Encabezado("Administración", ui, "Comandos, incidentes, copias y accesos") }
         item {
-            Tarjeta("Comandos") {
-                ui.plugins.forEach { p ->
+            Tarjeta("Comandos por categoría") {
+                ComandosPorCategoria(ui.plugins) { p ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.optString("id"), fontWeight = FontWeight.Medium)
+                            Text("#" + p.optString("nombre").ifBlank { p.optString("id") }, fontWeight = FontWeight.Medium)
                             Text("${p.optInt("usos")} usos · ${p.optInt("errores")} errores · ${p.optInt("msPromedio")} ms",
                                 style = MaterialTheme.typography.bodySmall, color = if (p.optLong("cuarentenaHasta") > System.currentTimeMillis()) Rojo else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -762,5 +794,84 @@ private fun Interruptor(texto: String, valor: Boolean, cambiar: (Boolean) -> Uni
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(texto, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Switch(valor, cambiar, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Violeta, checkedThumbColor = Color.White))
+    }
+}
+
+
+/** Fondo con brillo morado arriba: da el aire futurista sin gastar batería (es un degradado fijo). */
+private val FondoNeon = Brush.verticalGradient(listOf(Uva.copy(alpha = 0.35f), Noche, Noche))
+
+/** Hora de 0 a 23 con botones − y +. */
+@Composable
+private fun SelectorHora(texto: String, hora: Int, cambiar: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(texto, Modifier.weight(1f))
+        TextButton({ cambiar((hora + 23) % 24) }) { Text("−", fontSize = 20.sp) }
+        Text("%02d:00".format(hora), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Lila)
+        TextButton({ cambiar((hora + 1) % 24) }) { Text("+", fontSize = 20.sp) }
+    }
+}
+
+/** Grupos donde está el bot: dónde responde (todos o solo los marcados) y salir de uno. */
+@Composable
+private fun GruposDelBot(cfg: JSONObject, grupos: List<JSONObject>, ocupado: Boolean, sincronizar: () -> Unit, salir: (String) -> Unit, permitir: (Set<String>) -> Unit) {
+    val permitidos = remember(cfg) { cfg.optJSONArray("gruposPermitidos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet() }
+    var confirmarSalir by remember { mutableStateOf<JSONObject?>(null) }
+    var verTodos by remember { mutableStateOf(false) }
+    Tarjeta("Grupos de este bot (${grupos.size})") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (permitidos.isEmpty()) "Responde en todos sus grupos" else "Responde solo en ${permitidos.size} grupo(s)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(sincronizar, enabled = !ocupado) { Text("↻ WhatsApp") }
+        }
+        if (grupos.isEmpty()) Text("Sin datos todavía. Toca ↻ WhatsApp (el bot debe estar conectado).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+        (if (verTodos) grupos else grupos.take(12)).forEach { g ->
+            val jid = g.optString("jid")
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(g.optString("nombre").ifBlank { jid }, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text("👥 ${g.optInt("miembros")} miembros", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Checkbox(permitidos.isEmpty() || jid in permitidos, { si ->
+                    // Al desmarcar el primero, pasa de "todos" a "solo los marcados".
+                    val base = if (permitidos.isEmpty()) grupos.map { it.optString("jid") }.toSet() else permitidos
+                    val nuevo = if (si) base + jid else base - jid
+                    permitir(if (nuevo.size == grupos.size) emptySet() else nuevo)
+                }, enabled = !ocupado)
+                TextButton({ confirmarSalir = g }) { Text("Salir", color = Rojo) }
+            }
+        }
+        if (grupos.size > 12) TextButton({ verTodos = !verTodos }) { Text(if (verTodos) "Ver menos" else "Ver los ${grupos.size}") }
+        if (permitidos.isNotEmpty()) TextButton({ permitir(emptySet()) }) { Text("✅ Responder en todos") }
+    }
+    confirmarSalir?.let { g ->
+        AlertDialog(
+            onDismissRequest = { confirmarSalir = null },
+            title = { Text("¿Salir de ${g.optString("nombre")}?") },
+            text = { Text("El bot se va del grupo. Para volver, alguien debe agregarlo otra vez.") },
+            confirmButton = { TextButton({ salir(g.optString("jid")); confirmarSalir = null }) { Text("Sí, salir", color = Rojo) } },
+            dismissButton = { TextButton({ confirmarSalir = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+/** Lista de comandos agrupada por categoría; cada categoría se abre y se cierra. */
+@Composable
+private fun ComandosPorCategoria(plugins: List<JSONObject>, fila: @Composable (JSONObject) -> Unit) {
+    val porCat = remember(plugins) { plugins.groupBy { it.optString("categoria").ifBlank { "Otros" } }.toSortedMap() }
+    var abierta by rememberSaveable { mutableStateOf<String?>(null) }
+    porCat.forEach { (cat, lista) ->
+        val activos = lista.count { it.optBoolean("activo", true) }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                .background(if (abierta == cat) Uva.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                .clickable { abierta = if (abierta == cat) null else cat }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(cat, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Pastilla("$activos/${lista.size}", if (activos == lista.size) Verde else Ambar)
+            Spacer(Modifier.width(8.dp))
+            Text(if (abierta == cat) "▲" else "▼", color = Lila)
+        }
+        if (abierta == cat) Column(Modifier.padding(start = 8.dp)) { lista.forEach { fila(it) } }
     }
 }

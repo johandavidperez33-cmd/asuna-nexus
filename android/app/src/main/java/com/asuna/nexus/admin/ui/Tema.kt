@@ -64,11 +64,16 @@ fun Tarjeta(titulo: String? = null, modifier: Modifier = Modifier, contenido: @C
         modifier = modifier.fillMaxWidth()
             .border(1.dp, Brush.linearGradient(listOf(Violeta.copy(alpha = 0.55f), Color.Transparent, Lila.copy(alpha = 0.25f))), RoundedCornerShape(22.dp)),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        // Vidrio oscuro: deja ver el brillo morado del fondo.
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)),
     ) {
         Column(Modifier.padding(18.dp)) {
             if (titulo != null) {
-                Text(titulo.uppercase(), style = MaterialTheme.typography.labelMedium, color = Lila, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = 3.dp, height = 14.dp).background(Brush.verticalGradient(listOf(Lila, Violeta)), RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.width(8.dp))
+                    Text(titulo.uppercase(), style = MaterialTheme.typography.labelMedium, color = Lila, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                }
                 Spacer(Modifier.height(10.dp))
             }
             contenido()
