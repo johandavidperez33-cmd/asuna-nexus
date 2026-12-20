@@ -1,0 +1,167 @@
+// Motor de plugins (comandos). Cada plugin declara su ficha (identificador, versión, permisos, tiempo
+// máximo, prioridad) y su código se carga SOLO la primera vez que alguien lo usa.
+// Si un plugin falla muchas veces seguidas, se aparta solo (cuarentena) sin afectar a los demás.
+//
+// Nota de seguridad: los plugins de este repositorio son código propio y confiable. Un contexto de
+// JavaScript NO es una frontera de seguridad: código de terceros tendría que correr en un proceso aparte.
+
+import type { Almacen } from '../storage/db.ts';
+import type { Prioridad } from '../core/scheduler.ts';
+
+export type Permiso = 'todos' | 'admin' | 'owner';
+
+export interface Contexto {
+    sesionId: string;
+    chat: string;
+    remitente: string;
+    numero: string;
+    nombre: string;
+    esGrupo: boolean;
+    esOwner: boolean;
+    esAdmin: boolean;
+    comando: string;
+    args: string[];
+    texto: string;
+    prefijo: string;
+    db: Almacen;
+    senal: AbortSignal;
+    responder(texto: string, menciones?: string[]): Promise<void>;
+    reaccionar(emoji: string): Promise<void>;
+    /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
+    servicios: Servicios;
+}
+
+export interface Servicios {
+    estadoSistema(): Record<string, unknown>;
+    crearSubbot(numero: string, dueno: string): Promise<{ codigo: string; sesionId: string }>;
+    listarPlugins(): FichaPlugin[];
+}
+
+export interface FichaPlugin {
+    id: string;
+    version: string;
+    nombres: string[];
+    descripcion: string;
+    uso: string;
+    categoria: string;
+    permiso: Permiso;
+    soloGrupo?: boolean;
+    timeoutMs: number;
+    prioridad: Prioridad;
+    /** Espera mínima entre usos del mismo usuario. */
+    enfriamientoMs?: number;
+}
+
+export interface ModuloPlugin {
+    ejecutar(ctx: Contexto): Promise<void>;
+}
+
+export interface Registro {
+    ficha: FichaPlugin;
+    cargar: () => Promise<ModuloPlugin>;
+}
+
+interface Estado {
+    registro: Registro;
+    modulo?: ModuloPlugin;
+    activo: boolean;
+    usos: number;
+    errores: number;
+    erroresSeguidos: number;
+    msTotal: number;
+    cuarentenaHasta: number;
+}
+
+export interface MetricasPlugin {
+    id: string;
+    version: string;
+    activo: boolean;
+    cargado: boolean;
+    usos: number;
+    errores: number;
+    msPromedio: number;
+    cuarentenaHasta: number;
+}
+
+const FALLOS_PARA_CUARENTENA = 5;
+const CUARENTENA_MS = 10 * 60_000;
+
+export class MotorPlugins {
+    #porNombre = new Map<string, Estado>();
+    #porId = new Map<string, Estado>();
+    #db: Almacen;
+
+    constructor(db: Almacen, registros: Registro[]) {
+        this.#db = db;
+        const apagados = new Set(db.ajuste<string[]>('plugins.apagados', []));
+        for (const r of registros) {
+            const f = r.ficha;
+            if (!/^[a-z0-9.-]+$/.test(f.id)) throw new Error(`Plugin con id inválido: ${f.id}`);
+            if (this.#porId.has(f.id)) throw new Error(`Plugin repetido: ${f.id}`);
+            const e: Estado = { registro: r, activo: !apagados.has(f.id), usos: 0, errores: 0, erroresSeguidos: 0, msTotal: 0, cuarentenaHasta: 0 };
+            this.#porId.set(f.id, e);
+            for (const n of f.nombres) {
+                const k = n.toLowerCase();
+                if (this.#porNombre.has(k)) throw new Error(`El nombre de comando "${k}" está repetido (${f.id})`);
+                this.#porNombre.set(k, e);
+            }
+        }
+    }
+
+    buscar(nombre: string): FichaPlugin | undefined {
+        return this.#porNombre.get(nombre.toLowerCase())?.registro.ficha;
+    }
+
+    fichas(): FichaPlugin[] {
+        return [...this.#porId.values()].map((e) => e.registro.ficha);
+    }
+
+    disponible(id: string): { ok: true } | { ok: false; motivo: string } {
+        const e = this.#porId.get(id);
+        if (!e) return { ok: false, motivo: 'no existe' };
+        if (!e.activo) return { ok: false, motivo: 'apagado' };
+        if (e.cuarentenaHasta > Date.now()) return { ok: false, motivo: 'en revisión por fallos' };
+        return { ok: true };
+    }
+
+    activar(id: string, activo: boolean): boolean {
+        const e = this.#porId.get(id);
+        if (!e) return false;
+        e.activo = activo;
+        if (activo) { e.cuarentenaHasta = 0; e.erroresSeguidos = 0; }
+        this.#db.guardarAjuste('plugins.apagados', [...this.#porId.values()].filter((x) => !x.activo).map((x) => x.registro.ficha.id));
+        return true;
+    }
+
+    /** Ejecuta el plugin (lo carga si es la primera vez) y anota métricas. Los errores se relanzan. */
+    async ejecutar(id: string, ctx: Contexto): Promise<void> {
+        const e = this.#porId.get(id);
+        if (!e) throw new Error(`plugin ${id} no existe`);
+        const t0 = performance.now();
+        try {
+            e.modulo ??= await e.registro.cargar();
+            await e.modulo.ejecutar(ctx);
+            e.erroresSeguidos = 0;
+        } catch (err) {
+            e.errores++;
+            if (++e.erroresSeguidos >= FALLOS_PARA_CUARENTENA) e.cuarentenaHasta = Date.now() + CUARENTENA_MS;
+            throw err;
+        } finally {
+            e.usos++;
+            e.msTotal += performance.now() - t0;
+        }
+    }
+
+    metricas(): MetricasPlugin[] {
+        return [...this.#porId.values()].map((e) => ({
+            id: e.registro.ficha.id,
+            version: e.registro.ficha.version,
+            activo: e.activo,
+            cargado: !!e.modulo,
+            usos: e.usos,
+            errores: e.errores,
+            msPromedio: e.usos ? Math.round(e.msTotal / e.usos) : 0,
+            cuarentenaHasta: e.cuarentenaHasta,
+        }));
+    }
+}

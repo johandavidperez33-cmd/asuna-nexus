@@ -1,0 +1,116 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Nexus } from '../src/nexus.ts';
+import { REGISTROS } from '../src/plugins/index.ts';
+import { crearLogger } from '../src/core/logger.ts';
+import { PuertaAdmin } from '../src/admin/gateway.ts';
+import { sha256, firmarToken, verificarToken } from '../src/admin/auth.ts';
+import { SocketFalso, configPrueba, dirTemporal } from './falso.ts';
+
+const log = crearLogger('silent');
+
+async function levantar(t: { after(fn: () => Promise<void>): void }) {
+    const cfg = configPrueba(dirTemporal());
+    cfg.admin.claveHash = sha256('clave-de-prueba-123');
+    const nx = new Nexus(cfg, async () => { const s = new SocketFalso(); setTimeout(() => s.pedirQr(), 5); return s; }, REGISTROS, log);
+    const puerta = new PuertaAdmin(nx, cfg.admin, log);
+    const puerto = await puerta.escuchar();
+    const base = `http://127.0.0.1:${puerto}`;
+    const pedir = async (ruta: string, o: { metodo?: string; token?: string; cuerpo?: unknown; cabeceras?: Record<string, string> } = {}) => {
+        const r = await fetch(base + ruta, {
+            method: o.metodo ?? 'GET',
+            headers: { ...(o.cuerpo !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(o.token ? { Authorization: 'Bearer ' + o.token } : {}), ...o.cabeceras },
+            body: o.cuerpo !== undefined ? JSON.stringify(o.cuerpo) : undefined,
+            signal: AbortSignal.timeout(5000),
+        });
+        const out = { estado: r.status, json: (await r.json()) as any }; return out;
+    };
+    t.after(async () => { await puerta.cerrar(); await nx.apagar(); });
+    nx.iniciar();
+    return { nx, pedir };
+}
+
+test('tokens: firma, vencimiento y revocación', () => {
+    const { token } = firmarToken({ sub: 'owner', rol: 'owner' }, 's'.repeat(40), 5);
+    assert.ok(verificarToken(token, 's'.repeat(40), 0));
+    assert.equal(verificarToken(token, 'otro'.repeat(10), 0), null, 'otra firma');
+    assert.equal(verificarToken(token + 'x', 's'.repeat(40), 0), null, 'alterado');
+    assert.equal(verificarToken(token, 's'.repeat(40), Math.floor(Date.now() / 1000) + 10), null, 'revocado');
+    const viejo = firmarToken({ sub: 'owner', rol: 'owner' }, 's'.repeat(40), -1);
+    assert.equal(verificarToken(viejo.token, 's'.repeat(40), 0), null, 'vencido');
+});
+
+test('API: salud libre, el resto pide token; clave incorrecta da 401', async (t) => {
+    const { pedir } = await levantar(t);
+    assert.equal((await pedir('/v1/salud')).estado, 200);
+    assert.equal((await pedir('/v1/resumen')).estado, 401);
+    assert.equal((await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'mala' } })).estado, 401);
+    const ok = await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } });
+    assert.equal(ok.estado, 200);
+    const r = await pedir('/v1/resumen', { token: ok.json.token });
+    assert.equal(r.estado, 200);
+    assert.equal(typeof r.json.recursos.rssMB, 'number');
+    assert.equal((await pedir('/v1/noexiste', { token: ok.json.token })).estado, 404);
+});
+
+test('API: frena la fuerza bruta de claves', async (t) => {
+    const { pedir } = await levantar(t);
+    const estados: number[] = [];
+    for (let i = 0; i < 7; i++) estados.push((await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'x' + i } })).estado);
+    assert.deepEqual(estados.slice(0, 5), [401, 401, 401, 401, 401]);
+    assert.equal(estados[5], 429);
+});
+
+test('API: sub-bots, sesiones paginadas, idempotencia, borrado con confirmación y auditoría', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const idem = { 'Idempotency-Key': 'abc-1' };
+    const a = await pedir('/v1/subbots', { metodo: 'POST', token, cuerpo: { numero: '573000000020' }, cabeceras: idem });
+    assert.equal(a.estado, 201);
+    assert.equal(a.json.codigo, 'ABCD1234');
+    const b = await pedir('/v1/subbots', { metodo: 'POST', token, cuerpo: { numero: '573000000020' }, cabeceras: idem });
+    assert.deepEqual(b.json, a.json, 'repetido: misma respuesta, sin repetir la acción');
+    assert.equal((await pedir('/v1/subbots', { metodo: 'POST', token, cuerpo: { numero: '12' } })).estado, 409);
+
+    const lista = await pedir('/v1/sesiones?limite=1', { token });
+    assert.equal(lista.json.items.length, 1);
+    assert.ok(lista.json.siguiente, 'hay otra página');
+
+    const id = a.json.sesionId as string;
+    assert.equal((await pedir(`/v1/sesiones/${id}`, { metodo: 'DELETE', token })).estado, 428, 'sin confirmar no borra');
+    assert.equal((await pedir(`/v1/sesiones/${id}`, { metodo: 'DELETE', token, cabeceras: { 'X-Confirmar': 'borrar' } })).estado, 200);
+    assert.equal((await pedir('/v1/sesiones/principal', { metodo: 'DELETE', token, cabeceras: { 'X-Confirmar': 'borrar' } })).estado, 409);
+
+    const aud = await pedir('/v1/auditoria', { token });
+    const acciones = (aud.json as { accion: string }[]).map((x) => x.accion);
+    assert.ok(acciones.includes('subbot.crear') && acciones.includes('sesion.borrar'));
+});
+
+test('API: perfiles de recursos, plugins y revocar todos los tokens', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    assert.equal((await pedir('/v1/recursos', { metodo: 'PUT', token, cuerpo: { perfil: 'turbo' } })).estado, 400);
+    const r = await pedir('/v1/recursos', { metodo: 'PUT', token, cuerpo: { perfil: 'ahorro' } });
+    assert.equal(r.json.concurrencia, 4);
+    assert.equal((await pedir('/v1/plugins/ping', { metodo: 'POST', token, cuerpo: { activo: false } })).estado, 200);
+    const pl = await pedir('/v1/plugins', { token });
+    assert.equal((pl.json as { id: string; activo: boolean }[]).find((p) => p.id === 'ping')!.activo, false);
+    assert.equal((await pedir('/v1/sesion/revocar', { metodo: 'POST', token, cuerpo: {} })).estado, 200);
+    assert.equal((await pedir('/v1/resumen', { token })).estado, 401, 'el token viejo ya no sirve');
+});
+
+test('API: cuerpo gigante o JSON roto no tumban nada', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    assert.equal((await pedir('/v1/subbots', { metodo: 'POST', token, cuerpo: { numero: 'x'.repeat(40_000) } })).estado, 413);
+    assert.equal((await pedir('/v1/salud')).estado, 200, 'sigue vivo');
+});
+
+test('API: vincular el número principal entrega el código', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const r = await pedir('/v1/sesiones/principal/vincular', { metodo: 'POST', token, cuerpo: { numero: '573000000030' } });
+    assert.equal(r.estado, 200);
+    assert.equal(r.json.codigo, 'ABCD1234');
+    assert.equal((await pedir('/v1/sesiones/noexiste/vincular', { metodo: 'POST', token, cuerpo: { numero: '573000000030' } })).estado, 409);
+});

@@ -1,0 +1,37 @@
+[Unit]
+Description=Asuna Nexus 2.0 (bot de WhatsApp)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=asuna
+Group=asuna
+WorkingDirectory=/opt/asuna-nexus
+EnvironmentFile=/etc/asuna-nexus/env
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=1024 src/main.ts
+Restart=on-failure
+RestartSec=5
+# Si falla 5 veces en 2 minutos, systemd deja de reiniciarlo (evita bucles): revisa journalctl -u asuna-nexus
+StartLimitIntervalSec=120
+StartLimitBurst=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+# Límite duro de memoria (el gobernador interno actúa antes, al 80 % y 95 % de NEXUS_PRESUPUESTO_MB)
+MemoryHigh=1800M
+MemoryMax=2G
+# Endurecimiento: sin privilegios extra y solo puede escribir en su carpeta de datos
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/asuna-nexus
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

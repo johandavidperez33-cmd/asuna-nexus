@@ -1,0 +1,310 @@
+// Almacenamiento: SQLite (node:sqlite, incluido en Node) en modo WAL.
+// Un solo archivo para los datos del bot. Las credenciales de cada sesión van en su propio archivo
+// (lo maneja Baileys con useSqliteAuthState), para aislar sesiones y poder borrarlas una por una.
+
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Migraciones versionadas: nunca se edita una ya publicada, solo se agregan nuevas al final.
+const MIGRACIONES: string[] = [
+    `CREATE TABLE usuarios (
+        jid TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL DEFAULT '',
+        rol TEXT NOT NULL DEFAULT 'usuario' CHECK (rol IN ('usuario','moderador','admin','owner')),
+        activo INTEGER NOT NULL DEFAULT 1,
+        monedas INTEGER NOT NULL DEFAULT 0 CHECK (monedas >= 0),
+        mensajes INTEGER NOT NULL DEFAULT 0,
+        creado INTEGER NOT NULL,
+        visto INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX usuarios_visto ON usuarios(visto);
+    CREATE TABLE sesiones (
+        id TEXT PRIMARY KEY,
+        tipo TEXT NOT NULL CHECK (tipo IN ('principal','subbot')),
+        numero TEXT NOT NULL DEFAULT '',
+        dueno TEXT NOT NULL DEFAULT '',
+        activa INTEGER NOT NULL DEFAULT 1,
+        estado TEXT NOT NULL DEFAULT 'nueva',
+        ultimo_error TEXT NOT NULL DEFAULT '',
+        reconexiones INTEGER NOT NULL DEFAULT 0,
+        mensajes INTEGER NOT NULL DEFAULT 0,
+        creada INTEGER NOT NULL,
+        actualizada INTEGER NOT NULL
+    ) STRICT;
+    CREATE UNIQUE INDEX sesiones_numero ON sesiones(numero) WHERE numero <> '';
+    CREATE TABLE arriendos (
+        sesion TEXT PRIMARY KEY REFERENCES sesiones(id) ON DELETE CASCADE,
+        nodo TEXT NOT NULL,
+        vence INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE grupos (
+        jid TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL DEFAULT '',
+        activo INTEGER NOT NULL DEFAULT 1,
+        ajustes TEXT NOT NULL DEFAULT '{}',
+        actualizado INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE ajustes (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE auditoria (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instante INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        accion TEXT NOT NULL,
+        objetivo TEXT NOT NULL DEFAULT '',
+        detalle TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    CREATE INDEX auditoria_instante ON auditoria(instante);`,
+];
+
+export interface Usuario {
+    jid: string;
+    nombre: string;
+    rol: 'usuario' | 'moderador' | 'admin' | 'owner';
+    activo: number;
+    monedas: number;
+    mensajes: number;
+    creado: number;
+    visto: number;
+}
+
+export interface Sesion {
+    id: string;
+    tipo: 'principal' | 'subbot';
+    numero: string;
+    dueno: string;
+    activa: number;
+    estado: string;
+    ultimo_error: string;
+    reconexiones: number;
+    mensajes: number;
+    creada: number;
+    actualizada: number;
+}
+
+export interface Pagina<T> {
+    items: T[];
+    /** Cursor para pedir la página siguiente; null si no hay más. */
+    siguiente: string | null;
+}
+
+const enc = (s: string) => Buffer.from(s, 'utf8').toString('base64url');
+const dec = (s: string) => Buffer.from(s, 'base64url').toString('utf8');
+
+export class Almacen {
+    readonly db: DatabaseSync;
+    readonly dirSesiones: string;
+
+    constructor(dirDatos: string) {
+        fs.mkdirSync(dirDatos, { recursive: true, mode: 0o700 });
+        this.dirSesiones = path.join(dirDatos, 'sesiones');
+        fs.mkdirSync(this.dirSesiones, { recursive: true, mode: 0o700 });
+        this.db = new DatabaseSync(path.join(dirDatos, 'nexus.db'));
+        this.db.exec(`PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA cache_size = -8000;
+            PRAGMA temp_store = MEMORY;`);
+        this.#migrar();
+    }
+
+    #migrar(): void {
+        const fila = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
+        for (let v = fila.user_version; v < MIGRACIONES.length; v++) {
+            this.transaccion(() => {
+                this.db.exec(MIGRACIONES[v]!);
+                this.db.exec(`PRAGMA user_version = ${v + 1}`);
+            });
+        }
+    }
+
+    get version(): number {
+        return (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    }
+
+    transaccion<T>(fn: () => T): T {
+        this.db.exec('BEGIN IMMEDIATE');
+        try {
+            const r = fn();
+            this.db.exec('COMMIT');
+            return r;
+        } catch (e) {
+            this.db.exec('ROLLBACK');
+            throw e;
+        }
+    }
+
+    cerrar(): void {
+        this.db.close();
+    }
+
+    // ── Ajustes ──────────────────────────────────────────────
+    ajuste<T>(clave: string, porDefecto: T): T {
+        const f = this.db.prepare('SELECT valor FROM ajustes WHERE clave = ?').get(clave) as { valor: string } | undefined;
+        if (!f) return porDefecto;
+        try { return JSON.parse(f.valor) as T; } catch { return porDefecto; }
+    }
+
+    guardarAjuste(clave: string, valor: unknown): void {
+        this.db.prepare('INSERT INTO ajustes(clave, valor) VALUES(?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor')
+            .run(clave, JSON.stringify(valor));
+    }
+
+    // ── Usuarios ─────────────────────────────────────────────
+    /** Registra que el usuario escribió (lo crea si no existe). Una sola sentencia. */
+    tocarUsuario(jid: string, nombre: string): void {
+        const t = Date.now();
+        this.db.prepare(`INSERT INTO usuarios(jid, nombre, creado, visto, mensajes) VALUES(?, ?, ?, ?, 1)
+            ON CONFLICT(jid) DO UPDATE SET visto = excluded.visto, mensajes = mensajes + 1,
+            nombre = CASE WHEN excluded.nombre <> '' THEN excluded.nombre ELSE nombre END`)
+            .run(jid, nombre.slice(0, 60), t, t);
+    }
+
+    usuario(jid: string): Usuario | undefined {
+        return this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(jid) as Usuario | undefined;
+    }
+
+    /** Suma (o resta, si es negativo) monedas sin dejar el saldo bajo cero. Devuelve el saldo o null si no alcanza. */
+    sumarMonedas(jid: string, cantidad: number): number | null {
+        if (!Number.isSafeInteger(cantidad)) throw new RangeError('cantidad inválida');
+        const f = this.db.prepare(`UPDATE usuarios SET monedas = monedas + ? WHERE jid = ? AND monedas + ? >= 0 RETURNING monedas`)
+            .get(cantidad, jid, cantidad) as { monedas: number } | undefined;
+        return f ? f.monedas : null;
+    }
+
+    actualizarUsuario(jid: string, cambios: { rol?: Usuario['rol']; activo?: boolean }): boolean {
+        const sets: string[] = [];
+        const vals: SQLInputValue[] = [];
+        if (cambios.rol) { sets.push('rol = ?'); vals.push(cambios.rol); }
+        if (cambios.activo !== undefined) { sets.push('activo = ?'); vals.push(cambios.activo ? 1 : 0); }
+        if (!sets.length) return false;
+        const r = this.db.prepare(`UPDATE usuarios SET ${sets.join(', ')} WHERE jid = ?`).run(...vals, jid);
+        return Number(r.changes) > 0;
+    }
+
+    contarUsuarios(desdeVisto = 0): number {
+        return (this.db.prepare('SELECT COUNT(*) AS n FROM usuarios WHERE visto >= ?').get(desdeVisto) as { n: number }).n;
+    }
+
+    /** Paginación por cursor (clave jid): no carga toda la tabla. */
+    listarUsuarios(o: { cursor?: string | null; limite?: number; buscar?: string }): Pagina<Usuario> {
+        const limite = Math.min(200, Math.max(1, o.limite ?? 50));
+        const desde = o.cursor ? dec(o.cursor) : '';
+        const patron = o.buscar ? `%${o.buscar.replace(/[%_\\]/g, (c) => '\\' + c)}%` : '%';
+        const filas = this.db.prepare(`SELECT * FROM usuarios WHERE jid > ? AND (jid LIKE ? ESCAPE '\\' OR nombre LIKE ? ESCAPE '\\')
+            ORDER BY jid LIMIT ?`).all(desde, patron, patron, limite + 1) as unknown as Usuario[];
+        const hayMas = filas.length > limite;
+        if (hayMas) filas.pop();
+        return { items: filas, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
+    }
+
+    // ── Sesiones ─────────────────────────────────────────────
+    crearSesion(s: { id: string; tipo: Sesion['tipo']; numero: string; dueno: string }): Sesion {
+        const t = Date.now();
+        this.db.prepare(`INSERT INTO sesiones(id, tipo, numero, dueno, creada, actualizada) VALUES(?, ?, ?, ?, ?, ?)`)
+            .run(s.id, s.tipo, s.numero, s.dueno, t, t);
+        return this.sesion(s.id)!;
+    }
+
+    sesion(id: string): Sesion | undefined {
+        return this.db.prepare('SELECT * FROM sesiones WHERE id = ?').get(id) as Sesion | undefined;
+    }
+
+    sesionPorNumero(numero: string): Sesion | undefined {
+        return this.db.prepare('SELECT * FROM sesiones WHERE numero = ?').get(numero) as Sesion | undefined;
+    }
+
+    sesionesActivas(): Sesion[] {
+        return this.db.prepare('SELECT * FROM sesiones WHERE activa = 1 ORDER BY tipo = \'principal\' DESC, creada').all() as unknown as Sesion[];
+    }
+
+    actualizarSesion(id: string, c: { estado?: string; ultimo_error?: string; activa?: boolean; sumarReconexion?: boolean; sumarMensajes?: number }): void {
+        const sets = ['actualizada = ?'];
+        const vals: SQLInputValue[] = [Date.now()];
+        if (c.estado !== undefined) { sets.push('estado = ?'); vals.push(c.estado); }
+        if (c.ultimo_error !== undefined) { sets.push('ultimo_error = ?'); vals.push(c.ultimo_error.slice(0, 300)); }
+        if (c.activa !== undefined) { sets.push('activa = ?'); vals.push(c.activa ? 1 : 0); }
+        if (c.sumarReconexion) sets.push('reconexiones = reconexiones + 1');
+        if (c.sumarMensajes) { sets.push('mensajes = mensajes + ?'); vals.push(c.sumarMensajes); }
+        this.db.prepare(`UPDATE sesiones SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+    }
+
+    borrarSesion(id: string): void {
+        this.db.prepare('DELETE FROM sesiones WHERE id = ?').run(id);
+    }
+
+    contarSesiones(): { tipo: string; estado: string; n: number }[] {
+        return this.db.prepare('SELECT tipo, estado, COUNT(*) AS n FROM sesiones GROUP BY tipo, estado').all() as unknown as { tipo: string; estado: string; n: number }[];
+    }
+
+    listarSesiones(o: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): Pagina<Sesion> {
+        const limite = Math.min(200, Math.max(1, o.limite ?? 50));
+        const desde = o.cursor ? dec(o.cursor) : '';
+        const filas = this.db.prepare(`SELECT * FROM sesiones WHERE id > ? AND (? = '' OR estado = ?) AND (? = '' OR tipo = ?)
+            ORDER BY id LIMIT ?`).all(desde, o.estado ?? '', o.estado ?? '', o.tipo ?? '', o.tipo ?? '', limite + 1) as unknown as Sesion[];
+        const hayMas = filas.length > limite;
+        if (hayMas) filas.pop();
+        return { items: filas, siguiente: hayMas ? enc(filas[filas.length - 1]!.id) : null };
+    }
+
+    // ── Arriendos: cada sesión tiene UN solo dueño activo (un nodo/servidor) ─────
+    /**
+     * Intenta quedarse con la sesión hasta `vence`. Funciona si nadie la tiene, si ya era de este nodo
+     * o si el arriendo del otro nodo venció. Atómico (una sola sentencia).
+     */
+    tomarArriendo(sesion: string, nodo: string, duracionMs: number): boolean {
+        const t = Date.now();
+        const r = this.db.prepare(`INSERT INTO arriendos(sesion, nodo, vence) VALUES(?, ?, ?)
+            ON CONFLICT(sesion) DO UPDATE SET nodo = excluded.nodo, vence = excluded.vence
+            WHERE arriendos.nodo = excluded.nodo OR arriendos.vence < ?`).run(sesion, nodo, t + duracionMs, t);
+        return Number(r.changes) > 0;
+    }
+
+    soltarArriendo(sesion: string, nodo: string): void {
+        this.db.prepare('DELETE FROM arriendos WHERE sesion = ? AND nodo = ?').run(sesion, nodo);
+    }
+
+    // ── Grupos ───────────────────────────────────────────────
+    grupo(jid: string): { jid: string; nombre: string; activo: number; ajustes: Record<string, unknown> } | undefined {
+        const f = this.db.prepare('SELECT * FROM grupos WHERE jid = ?').get(jid) as { jid: string; nombre: string; activo: number; ajustes: string } | undefined;
+        if (!f) return undefined;
+        let ajustes: Record<string, unknown> = {};
+        try { ajustes = JSON.parse(f.ajustes) as Record<string, unknown>; } catch { /* se queda vacío */ }
+        return { ...f, ajustes };
+    }
+
+    guardarGrupo(jid: string, c: { nombre?: string; activo?: boolean; ajustes?: Record<string, unknown> }): void {
+        const actual = this.grupo(jid);
+        this.db.prepare(`INSERT INTO grupos(jid, nombre, activo, ajustes, actualizado) VALUES(?, ?, ?, ?, ?)
+            ON CONFLICT(jid) DO UPDATE SET nombre = excluded.nombre, activo = excluded.activo, ajustes = excluded.ajustes, actualizado = excluded.actualizado`)
+            .run(jid, c.nombre ?? actual?.nombre ?? '', (c.activo ?? (actual ? actual.activo === 1 : true)) ? 1 : 0,
+                JSON.stringify({ ...(actual?.ajustes ?? {}), ...(c.ajustes ?? {}) }), Date.now());
+    }
+
+    // ── Auditoría ────────────────────────────────────────────
+    auditar(actor: string, accion: string, objetivo = '', detalle = ''): void {
+        this.db.prepare('INSERT INTO auditoria(instante, actor, accion, objetivo, detalle) VALUES(?, ?, ?, ?, ?)')
+            .run(Date.now(), actor.slice(0, 80), accion.slice(0, 80), objetivo.slice(0, 120), detalle.slice(0, 500));
+    }
+
+    ultimaAuditoria(limite = 50): { id: number; instante: number; actor: string; accion: string; objetivo: string; detalle: string }[] {
+        return this.db.prepare('SELECT * FROM auditoria ORDER BY id DESC LIMIT ?').all(Math.min(500, Math.max(1, limite))) as unknown as
+            { id: number; instante: number; actor: string; accion: string; objetivo: string; detalle: string }[];
+    }
+
+    /** Retención: borra auditoría más vieja que `dias`. */
+    limpiarAuditoria(dias: number): number {
+        const r = this.db.prepare('DELETE FROM auditoria WHERE instante < ?').run(Date.now() - dias * 86_400_000);
+        return Number(r.changes);
+    }
+
+    /** Copia de seguridad consistente (API de backup de SQLite) a `destino`. */
+    async copiaSeguridad(destino: string): Promise<void> {
+        const { backup } = await import('node:sqlite');
+        await backup(this.db, destino);
+    }
+}

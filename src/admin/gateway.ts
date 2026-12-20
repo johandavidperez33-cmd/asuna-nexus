@@ -1,0 +1,263 @@
+// Puerta de administración: API REST versionada (/v1) + eventos en vivo (SSE) para la app Android.
+// Sin frameworks: node:http. Respuestas JSON compactas, paginación por cursor, límite de peticiones,
+// tokens de corta duración, auditoría de cada acción que cambia algo e idempotencia en los POST.
+
+import http from 'node:http';
+import { CacheLRU } from '../core/cache.ts';
+import type { Logger } from '../core/logger.ts';
+import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
+
+export interface Nucleo {
+    listo(): boolean;
+    resumen(): Record<string, unknown>;
+    recursos(): Record<string, unknown>;
+    cambiarPerfil(perfil: string, actor: string): boolean;
+    listarSesiones(q: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): unknown;
+    accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
+    crearSubbot(numero: string, actor: string): Promise<{ codigo: string; sesionId: string }>;
+    vincular(id: string, numero: string, actor: string): Promise<{ codigo: string }>;
+    listarUsuarios(q: { cursor?: string | null; limite?: number; buscar?: string }): unknown;
+    cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean;
+    listarPlugins(): unknown;
+    activarPlugin(id: string, activo: boolean, actor: string): boolean;
+    auditoria(limite: number): unknown;
+    revocadosAntes(): number;
+    revocarTodo(actor: string): void;
+    suscribir(fn: (evento: string, datos: unknown) => void): () => void;
+}
+
+export interface OpcionesPuerta {
+    puerto: number;
+    host: string;
+    claveHash: string;
+    secretoTokens: string;
+    tokenMinutos: number;
+}
+
+class ErrorHttp extends Error {
+    readonly estado: number;
+    constructor(estado: number, mensaje: string) {
+        super(mensaje);
+        this.estado = estado;
+    }
+}
+
+const MAX_CUERPO = 16 * 1024;
+const MAX_SSE = 20;
+
+export class PuertaAdmin {
+    #srv: http.Server;
+    #o: OpcionesPuerta;
+    #n: Nucleo;
+    #log: Logger;
+    #intentos = new CacheLRU<string, number[]>({ max: 10_000, ttlMs: 60_000 });
+    #peticiones = new CacheLRU<string, number[]>({ max: 10_000, ttlMs: 10_000 });
+    #idempotencia = new CacheLRU<string, { estado: number; cuerpo: unknown }>({ max: 2_000, ttlMs: 10 * 60_000 });
+    #sse = new Set<http.ServerResponse>();
+
+    constructor(n: Nucleo, o: OpcionesPuerta, log: Logger) {
+        this.#n = n;
+        this.#o = o;
+        this.#log = log;
+        this.#srv = http.createServer((req, res) => { void this.#atender(req, res); });
+        this.#srv.headersTimeout = 10_000;
+        this.#srv.requestTimeout = 15_000;
+        this.#srv.keepAliveTimeout = 5_000;
+        this.#srv.maxHeadersCount = 50;
+    }
+
+    escuchar(): Promise<number> {
+        return new Promise((ok, no) => {
+            this.#srv.once('error', no);
+            this.#srv.listen(this.#o.puerto, this.#o.host, () => {
+                const dir = this.#srv.address();
+                ok(typeof dir === 'object' && dir ? dir.port : this.#o.puerto);
+            });
+        });
+    }
+
+    cerrar(): Promise<void> {
+        for (const r of this.#sse) r.end();
+        this.#sse.clear();
+        return new Promise((ok) => { this.#srv.close(() => ok()); this.#srv.closeAllConnections(); });
+    }
+
+    async #atender(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+        const ip = req.socket.remoteAddress ?? '?';
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'no-store');
+        try {
+            const url = new URL(req.url ?? '/', 'http://local');
+            const ruta = url.pathname.replace(/\/+$/, '') || '/';
+            const metodo = req.method ?? 'GET';
+
+            if (metodo === 'GET' && ruta === '/v1/salud') return this.#json(res, 200, { ok: true });
+            if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
+
+            if (!this.#dentroDelLimite(this.#peticiones, ip, 60)) throw new ErrorHttp(429, 'Demasiadas peticiones');
+
+            if (metodo === 'POST' && ruta === '/v1/sesion') {
+                if (!this.#dentroDelLimite(this.#intentos, ip, 5)) throw new ErrorHttp(429, 'Demasiados intentos. Espera un minuto.');
+                const cuerpo = await this.#leer(req);
+                if (typeof cuerpo.clave !== 'string' || !claveCorrecta(cuerpo.clave, this.#o.claveHash)) {
+                    this.#log.warn({ ip }, 'intento de entrada fallido al panel');
+                    throw new ErrorHttp(401, 'Clave incorrecta');
+                }
+                const t = firmarToken({ sub: 'owner', rol: 'owner' }, this.#o.secretoTokens, this.#o.tokenMinutos);
+                return this.#json(res, 200, { token: t.token, vence: t.exp });
+            }
+
+            const quien = this.#autenticar(req);
+            const actor = `panel:${quien.sub}`;
+
+            // POST con Idempotency-Key: si se repite (por ejemplo, el celular reenvió), se devuelve lo mismo sin repetir la acción.
+            const claveIdem = metodo !== 'GET' ? req.headers['idempotency-key'] : undefined;
+            if (typeof claveIdem === 'string' && claveIdem.length <= 80) {
+                const previa = this.#idempotencia.get(`${quien.jti}|${claveIdem}`);
+                if (previa) return this.#json(res, previa.estado, previa.cuerpo);
+            }
+            const responder = (estado: number, cuerpo: unknown) => {
+                if (typeof claveIdem === 'string' && claveIdem.length <= 80) this.#idempotencia.set(`${quien.jti}|${claveIdem}`, { estado, cuerpo });
+                this.#json(res, estado, cuerpo);
+            };
+
+            const q = url.searchParams;
+            const limite = Number(q.get('limite') ?? 50) || 50;
+            let m: RegExpMatchArray | null;
+
+            if (metodo === 'GET' && ruta === '/v1/resumen') return responder(200, this.#n.resumen());
+            if (metodo === 'GET' && ruta === '/v1/recursos') return responder(200, this.#n.recursos());
+            if (metodo === 'PUT' && ruta === '/v1/recursos') {
+                const c = await this.#leer(req);
+                if (typeof c.perfil !== 'string' || !this.#n.cambiarPerfil(c.perfil, actor)) throw new ErrorHttp(400, 'Perfil inválido (ahorro, equilibrado, alto, adaptativo)');
+                return responder(200, this.#n.recursos());
+            }
+            if (metodo === 'GET' && ruta === '/v1/sesiones') {
+                return responder(200, this.#n.listarSesiones({ cursor: q.get('cursor'), limite, estado: q.get('estado') ?? undefined, tipo: q.get('tipo') ?? undefined }));
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/(reiniciar|detener)$/))) {
+                if (!(await this.#n.accionSesion(m[1]!, m[2] as 'reiniciar' | 'detener', actor))) throw new ErrorHttp(404, 'Sesión no encontrada');
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/vincular$/))) {
+                const c = await this.#leer(req);
+                if (typeof c.numero !== 'string') throw new ErrorHttp(400, 'Falta el número');
+                return responder(200, await this.#n.vincular(m[1]!, c.numero, actor));
+            }
+            if (metodo === 'DELETE' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})$/))) {
+                if (req.headers['x-confirmar'] !== 'borrar') throw new ErrorHttp(428, 'Falta la confirmación (cabecera X-Confirmar: borrar)');
+                if (!(await this.#n.accionSesion(m[1]!, 'borrar', actor))) throw new ErrorHttp(404, 'Sesión no encontrada');
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'POST' && ruta === '/v1/subbots') {
+                const c = await this.#leer(req);
+                if (typeof c.numero !== 'string') throw new ErrorHttp(400, 'Falta el número');
+                return responder(201, await this.#n.crearSubbot(c.numero, actor));
+            }
+            if (metodo === 'GET' && ruta === '/v1/usuarios') {
+                const buscar = (q.get('buscar') ?? '').slice(0, 40) || undefined;
+                return responder(200, this.#n.listarUsuarios({ cursor: q.get('cursor'), limite, buscar }));
+            }
+            if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@-]{3,80})$/))) {
+                const c = await this.#leer(req);
+                const cambios: { rol?: string; activo?: boolean } = {};
+                if (c.rol !== undefined) {
+                    if (!['usuario', 'moderador', 'admin'].includes(String(c.rol))) throw new ErrorHttp(400, 'Rol inválido');
+                    cambios.rol = String(c.rol);
+                }
+                if (c.activo !== undefined) {
+                    if (typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
+                    cambios.activo = c.activo;
+                }
+                if (!this.#n.cambiarUsuario(decodeURIComponent(m[1]!), cambios, actor)) throw new ErrorHttp(404, 'Usuario no encontrado o sin cambios');
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'GET' && ruta === '/v1/plugins') return responder(200, this.#n.listarPlugins());
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/plugins\/([a-z0-9.-]{1,60})$/))) {
+                const c = await this.#leer(req);
+                if (typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
+                if (!this.#n.activarPlugin(m[1]!, c.activo, actor)) throw new ErrorHttp(404, 'Plugin no encontrado');
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'GET' && ruta === '/v1/auditoria') return responder(200, this.#n.auditoria(limite));
+            if (metodo === 'POST' && ruta === '/v1/sesion/revocar') {
+                this.#n.revocarTodo(actor);
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'GET' && ruta === '/v1/eventos') return this.#abrirSse(req, res);
+            throw new ErrorHttp(404, 'Ruta no encontrada');
+        } catch (e) {
+            if (e instanceof ErrorHttp) return this.#json(res, e.estado, { error: e.message });
+            const err = e as Error & { codigo?: string };
+            if (err.name === 'Rechazo') return this.#json(res, 409, { error: err.message, codigo: err.codigo });
+            this.#log.error({ err: err.message }, 'error en la API de administración');
+            return this.#json(res, 500, { error: 'Error interno' });
+        }
+    }
+
+    #autenticar(req: http.IncomingMessage): DatosToken {
+        const h = req.headers.authorization ?? '';
+        const token = h.startsWith('Bearer ') ? h.slice(7) : '';
+        const d = token && verificarToken(token, this.#o.secretoTokens, this.#n.revocadosAntes());
+        if (!d) throw new ErrorHttp(401, 'Token inválido o vencido');
+        return d;
+    }
+
+    #abrirSse(req: http.IncomingMessage, res: http.ServerResponse): void {
+        if (this.#sse.size >= MAX_SSE) throw new ErrorHttp(503, 'Demasiadas conexiones en vivo');
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        res.write(`event: resumen\ndata: ${JSON.stringify(this.#n.resumen())}\n\n`);
+        this.#sse.add(res);
+        const quitar = this.#n.suscribir((evento, datos) => {
+            // Backpressure: si el celular no alcanza a leer, se corta en vez de acumular en memoria.
+            if (res.writableLength > 64 * 1024) { res.end(); return; }
+            res.write(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`);
+        });
+        const latido = setInterval(() => res.write(': latido\n\n'), 25_000);
+        latido.unref();
+        const cerrar = () => { clearInterval(latido); quitar(); this.#sse.delete(res); };
+        req.on('close', cerrar);
+        res.on('close', cerrar);
+    }
+
+    #dentroDelLimite(cache: CacheLRU<string, number[]>, clave: string, max: number): boolean {
+        const ahora = Date.now();
+        const ventana = cache === this.#intentos ? 60_000 : 10_000;
+        const usos = (cache.get(clave) ?? []).filter((t) => ahora - t < ventana);
+        if (usos.length >= max) return false;
+        usos.push(ahora);
+        cache.set(clave, usos);
+        return true;
+    }
+
+    #leer(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+        return new Promise((ok, no) => {
+            if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return no(new ErrorHttp(415, 'Usa Content-Type: application/json'));
+            let total = 0;
+            let excedido = false;
+            const partes: Buffer[] = [];
+            req.on('data', (c: Buffer) => {
+                if (excedido) return; // se descarta el resto sin guardarlo en memoria
+                total += c.length;
+                if (total > MAX_CUERPO) { excedido = true; partes.length = 0; no(new ErrorHttp(413, 'Cuerpo demasiado grande')); return; }
+                partes.push(c);
+            });
+            req.on('end', () => {
+                if (excedido) return;
+                try {
+                    const v: unknown = JSON.parse(Buffer.concat(partes).toString('utf8') || '{}');
+                    if (!v || typeof v !== 'object' || Array.isArray(v)) return no(new ErrorHttp(400, 'Se esperaba un objeto JSON'));
+                    ok(v as Record<string, unknown>);
+                } catch { no(new ErrorHttp(400, 'JSON inválido')); }
+            });
+            req.on('error', no);
+        });
+    }
+
+    #json(res: http.ServerResponse, estado: number, cuerpo: unknown): void {
+        if (res.headersSent) return;
+        const datos = JSON.stringify(cuerpo);
+        res.writeHead(estado, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(datos) });
+        res.end(datos);
+    }
+}

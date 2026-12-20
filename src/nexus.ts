@@ -1,0 +1,299 @@
+// Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
+// Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
+
+import { EventEmitter } from 'node:events';
+import type { Config } from './config.ts';
+import { Gobernador, type NivelPresion } from './core/governor.ts';
+import type { Logger } from './core/logger.ts';
+import { Planificador } from './core/scheduler.ts';
+import { MotorMensajes, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
+import type { FabricaSocket } from './sessions/connection.ts';
+import { TejidoSesiones } from './sessions/fabric.ts';
+import { Almacen, type Usuario } from './storage/db.ts';
+import type { Nucleo } from './admin/gateway.ts';
+
+export type Perfil = 'ahorro' | 'equilibrado' | 'alto' | 'adaptativo';
+
+const PERFILES: Record<Exclude<Perfil, 'adaptativo'>, { concurrencia: number }> = {
+    ahorro: { concurrencia: 4 },
+    equilibrado: { concurrencia: 16 },
+    alto: { concurrencia: 64 },
+};
+
+export class Nexus implements Nucleo {
+    readonly db: Almacen;
+    readonly gob: Gobernador;
+    readonly plan: Planificador;
+    readonly plugins: MotorPlugins;
+    readonly mensajes: MotorMensajes;
+    readonly sesiones: TejidoSesiones;
+    #cfg: Config;
+    #log: Logger;
+    #bus = new EventEmitter();
+    #perfil: Perfil;
+    #inicio = Date.now();
+    #listo = false;
+    #contadorMensajes = new Map<string, number>();
+    #relojMantenimiento: NodeJS.Timeout | undefined;
+
+    constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger) {
+        this.#cfg = cfg;
+        this.#log = log;
+        this.#bus.setMaxListeners(50);
+        this.db = new Almacen(cfg.dirDatos);
+        this.gob = new Gobernador({
+            presupuestoMB: cfg.recursos.presupuestoMB,
+            reservaSistemaMB: cfg.recursos.reservaSistemaMB,
+            lagAltoMs: 200,
+            intervaloMs: 5_000,
+            historial: 720, // 1 hora de muestras cada 5 s
+        });
+        this.plan = new Planificador({ concurrencia: cfg.recursos.concurrencia, limitesCola: [1_000, 5_000, 2_000, 200, 100] });
+        this.plugins = new MotorPlugins(this.db, registros);
+        this.#perfil = this.db.ajuste<Perfil>('recursos.perfil', 'adaptativo');
+        this.#aplicarPerfil();
+
+        const servicios: Servicios = {
+            estadoSistema: () => this.estadoSistema(),
+            crearSubbot: (numero, dueno) => this.crearSubbot(numero, dueno),
+            listarPlugins: () => this.plugins.fichas(),
+        };
+        this.mensajes = new MotorMensajes(
+            { prefijos: cfg.prefijos, owners: cfg.owners, maxPorUsuario: 8, maxPorChat: 10, maxAntiguedadS: 120 },
+            this.plugins, this.plan, this.db, servicios, log.child({ modulo: 'mensajes' }));
+        this.mensajes.alContar = (id) => this.#contadorMensajes.set(id, (this.#contadorMensajes.get(id) ?? 0) + 1);
+
+        this.sesiones = new TejidoSesiones(this.db, fabrica, this.gob, log.child({ modulo: 'sesiones' }), {
+            nodoId: cfg.nodoId,
+            arranquesPorSegundo: cfg.recursos.arranquesPorSegundo,
+            arriendoMs: 60_000,
+            conexion: { baseMs: 2_000, maxMs: 5 * 60_000, maxFallos: 12, timeoutConexionMs: 60_000 },
+        });
+        this.sesiones.on('socket', (id, sock) => {
+            const s = sock as unknown as EnvioMinimo & { ev: { on(e: string, f: (...a: any[]) => void): void } };
+            s.ev.on('messages.upsert', (u: { type: string; messages: MensajeEntrante[] }) => {
+                if (u.type !== 'notify') return;
+                for (const m of u.messages) this.mensajes.recibir(id, s, m);
+            });
+            s.ev.on('group-participants.update', (c: { id: string; action: string }) => {
+                if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
+            });
+        });
+        this.sesiones.on('estado', (id, estado, motivo) => this.#bus.emit('evento', 'sesion', { id, estado, motivo }));
+        this.gob.on('nivel', (nivel, m) => this.#alCambiarPresion(nivel, m.rssMB));
+    }
+
+    iniciar(): void {
+        this.gob.iniciar();
+        this.#asegurarPrincipal();
+        this.sesiones.iniciarTodas();
+        this.#relojMantenimiento = setInterval(() => this.#mantenimiento(), 60_000);
+        this.#relojMantenimiento.unref();
+        this.#listo = true;
+        this.#log.info({ nodo: this.#cfg.nodoId, perfil: this.#perfil }, 'Asuna Nexus encendido');
+    }
+
+    async apagar(): Promise<void> {
+        this.#listo = false;
+        clearInterval(this.#relojMantenimiento);
+        this.sesiones.apagar();
+        this.#volcarContadores();
+        this.gob.detener();
+        this.db.cerrar();
+    }
+
+    #asegurarPrincipal(): void {
+        const num = this.#cfg.numeroPrincipal;
+        if (!this.db.sesion('principal')) {
+            this.db.crearSesion({ id: 'principal', tipo: 'principal', numero: num, dueno: 'owner' });
+        }
+    }
+
+    // ── Reacción a la presión de recursos ─────────────────────────
+    #alCambiarPresion(nivel: NivelPresion, rssMB: number): void {
+        this.#log.warn({ nivel, rssMB: Math.round(rssMB) }, 'cambio de presión de recursos');
+        this.#bus.emit('evento', 'alerta', { tipo: 'presion', nivel, rssMB: Math.round(rssMB) });
+        if (this.#perfil !== 'adaptativo') return;
+        this.#aplicarPerfil();
+    }
+
+    #aplicarPerfil(): void {
+        if (this.#perfil !== 'adaptativo') {
+            this.plan.concurrencia = PERFILES[this.#perfil].concurrencia;
+            this.plan.admiteHasta = 4;
+            return;
+        }
+        const nivel = this.gob.nivel;
+        const base = this.#cfg.recursos.concurrencia;
+        if (nivel === 'normal') {
+            this.plan.concurrencia = base;
+            this.plan.admiteHasta = 4;
+        } else if (nivel === 'alta') {
+            // 1) menos tareas a la vez  2) sin mantenimiento  3) cachés más chicas
+            this.plan.concurrencia = Math.max(2, Math.floor(base / 2));
+            this.plan.admiteHasta = 3;
+            this.plan.descartarDesde(4);
+            this.mensajes.recortarCaches(0.5);
+        } else {
+            // Crítica: solo mensajes y comandos básicos; se protegen las conexiones existentes.
+            this.plan.concurrencia = Math.max(1, Math.floor(base / 4));
+            this.plan.admiteHasta = 2;
+            this.plan.descartarDesde(3);
+            this.mensajes.recortarCaches(0.1);
+        }
+    }
+
+    cambiarPerfil(perfil: string, actor: string): boolean {
+        if (!['ahorro', 'equilibrado', 'alto', 'adaptativo'].includes(perfil)) return false;
+        this.#perfil = perfil as Perfil;
+        this.db.guardarAjuste('recursos.perfil', perfil);
+        this.db.auditar(actor, 'recursos.perfil', perfil);
+        this.#aplicarPerfil();
+        return true;
+    }
+
+    #mantenimiento(): void {
+        // P4: tarea de baja prioridad; con presión alta se descarta sola.
+        this.plan.encolar({
+            prioridad: 4, nombre: 'mantenimiento', timeoutMs: 30_000,
+            ejecutar: async () => {
+                this.#volcarContadores();
+                this.db.limpiarAuditoria(90);
+            },
+        }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
+    }
+
+    /** Los contadores de mensajes por sesión se escriben en lote (no una escritura por mensaje). */
+    #volcarContadores(): void {
+        if (!this.#contadorMensajes.size) return;
+        const lote = [...this.#contadorMensajes];
+        this.#contadorMensajes.clear();
+        try {
+            this.db.transaccion(() => { for (const [id, n] of lote) this.db.actualizarSesion(id, { sumarMensajes: n }); });
+        } catch (e) {
+            this.#log.error({ err: (e as Error).message }, 'no pude guardar contadores');
+        }
+    }
+
+    // ── Servicios para plugins y API ──────────────────────────────
+    estadoSistema(): Record<string, unknown> {
+        const m = this.gob.historial.at(-1) ?? this.gob.medir();
+        return {
+            memoria: m,
+            sesiones: this.sesiones.resumenEstados(),
+            pendientes: this.sesiones.pendientesDeArranque,
+            cola: this.plan.estadisticas(),
+            uptimeS: Math.floor((Date.now() - this.#inicio) / 1000),
+        };
+    }
+
+    async crearSubbot(numero: string, dueno: string): Promise<{ codigo: string; sesionId: string }> {
+        const r = await this.sesiones.crearSubbot(numero, dueno);
+        return { codigo: r.codigo, sesionId: r.sesion.id };
+    }
+
+    /** Pide el código para vincular una sesión que ya existe (por ejemplo, el número principal). */
+    async vincular(id: string, numero: string, actor: string): Promise<{ codigo: string }> {
+        const s = this.db.sesion(id);
+        const limpio = numero.replace(/\D/g, '');
+        if (!s) throw Object.assign(new Error('Sesión no encontrada'), { name: 'Rechazo', codigo: 'no_existe' });
+        if (limpio.length < 8 || limpio.length > 15) throw Object.assign(new Error('Número inválido'), { name: 'Rechazo', codigo: 'numero_invalido' });
+        this.db.auditar(actor, 'sesion.vincular', id);
+        return { codigo: await this.sesiones.pedirCodigo(id, limpio) };
+    }
+
+    listo(): boolean {
+        return this.#listo;
+    }
+
+    resumen(): Record<string, unknown> {
+        const m = this.gob.historial.at(-1) ?? this.gob.medir();
+        const porTipo: Record<string, Record<string, number>> = {};
+        for (const f of this.db.contarSesiones()) (porTipo[f.tipo] ??= {})[f.estado] = f.n;
+        return {
+            nodo: this.#cfg.nodoId,
+            version: '2.0.0-alpha.1',
+            uptimeS: Math.floor((Date.now() - this.#inicio) / 1000),
+            usuarios: { registrados: this.db.contarUsuarios(), activos24h: this.db.contarUsuarios(Date.now() - 86_400_000) },
+            sesiones: { guardadas: porTipo, enMemoria: this.sesiones.resumenEstados(), porArrancar: this.sesiones.pendientesDeArranque },
+            recursos: {
+                rssMB: Math.round(m.rssMB), heapMB: Math.round(m.heapUsadoMB), externaMB: Math.round(m.externaMB),
+                sistemaLibreMB: Math.round(m.sistemaLibreMB), sistemaTotalMB: Math.round(m.sistemaTotalMB),
+                cpu: Math.round(m.cpuPorcentaje), lagP99ms: Math.round(m.lagP99ms), presion: m.nivel,
+                tendenciaHeapMBh: Math.round(this.gob.tendenciaHeapMBporHora() * 10) / 10,
+            },
+            mensajes: this.mensajes.estadisticas,
+            cola: this.plan.estadisticas(),
+            perfil: this.#perfil,
+        };
+    }
+
+    recursos(): Record<string, unknown> {
+        return {
+            perfil: this.#perfil,
+            perfiles: ['ahorro', 'equilibrado', 'alto', 'adaptativo'],
+            concurrencia: this.plan.concurrencia,
+            presupuestoMB: this.#cfg.recursos.presupuestoMB,
+            arranquesPorSegundo: this.#cfg.recursos.arranquesPorSegundo,
+            presion: this.gob.nivel,
+            cola: this.plan.estadisticas(),
+        };
+    }
+
+    listarSesiones(q: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): unknown {
+        const p = this.db.listarSesiones(q);
+        return { ...p, items: p.items.map((s) => ({ ...s, numero: s.numero ? '•••' + s.numero.slice(-4) : '', enMemoria: this.sesiones.conexion(s.id)?.estado ?? null })) };
+    }
+
+    async accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean> {
+        if (!this.db.sesion(id)) return false;
+        if (accion === 'reiniciar') await this.sesiones.reiniciar(id, actor);
+        else if (accion === 'detener') this.sesiones.detener(id, actor);
+        else {
+            if (id === 'principal') throw Object.assign(new Error('La sesión principal no se borra desde aquí; deténla.'), { name: 'Rechazo', codigo: 'protegida' });
+            this.sesiones.borrar(id, actor);
+        }
+        return true;
+    }
+
+    listarUsuarios(q: { cursor?: string | null; limite?: number; buscar?: string }): unknown {
+        return this.db.listarUsuarios(q);
+    }
+
+    cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean {
+        const ok = this.db.actualizarUsuario(jid, { rol: c.rol as Usuario['rol'] | undefined, activo: c.activo });
+        if (ok) this.db.auditar(actor, 'usuario.cambiar', jid, JSON.stringify(c));
+        return ok;
+    }
+
+    listarPlugins(): unknown {
+        return this.plugins.metricas();
+    }
+
+    activarPlugin(id: string, activo: boolean, actor: string): boolean {
+        const ok = this.plugins.activar(id, activo);
+        if (ok) this.db.auditar(actor, activo ? 'plugin.activar' : 'plugin.apagar', id);
+        return ok;
+    }
+
+    auditoria(limite: number): unknown {
+        return this.db.ultimaAuditoria(limite);
+    }
+
+    revocadosAntes(): number {
+        return this.db.ajuste<number>('tokens.revocadosAntes', 0);
+    }
+
+    revocarTodo(actor: string): void {
+        this.db.guardarAjuste('tokens.revocadosAntes', Math.floor(Date.now() / 1000) + 1);
+        this.db.auditar(actor, 'tokens.revocar');
+    }
+
+    suscribir(fn: (evento: string, datos: unknown) => void): () => void {
+        this.#bus.on('evento', fn);
+        const reloj = setInterval(() => fn('resumen', this.resumen()), 5_000);
+        reloj.unref();
+        return () => { this.#bus.off('evento', fn); clearInterval(reloj); };
+    }
+}

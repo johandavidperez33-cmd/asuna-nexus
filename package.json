@@ -1,0 +1,33 @@
+{
+  "name": "asuna-nexus",
+  "version": "2.0.0-alpha.1",
+  "description": "Asuna Nexus 2.0: núcleo del bot de WhatsApp",
+  "main": "src/main.ts",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "check": "tsc -p .",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
+    "bench": "node --disable-warning=ExperimentalWarning --expose-gc bench/sesiones-simuladas.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/johandavidperez33-cmd/asuna-nexus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/johandavidperez33-cmd/asuna-nexus/issues"
+  },
+  "homepage": "https://github.com/johandavidperez33-cmd/asuna-nexus#readme",
+  "dependencies": {
+    "baileys": "7.2.4",
+    "pino": "10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  }
+}
