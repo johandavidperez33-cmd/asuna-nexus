@@ -7,14 +7,14 @@ let banner: Buffer | null | undefined;
 
 /** Secciones del menú principal: número → emoji, nombre, descripción y categorías que agrupa. */
 const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: boolean }[] = [
-    { e: '👑', n: 'Owner', d: 'Panel y control del bot.', cats: ['Owner'], owner: true },
-    { e: '🤖', n: 'Sub-Bots', d: 'Crea y administra sub-bots.', cats: ['Sub-bots'] },
-    { e: '💰', n: 'Economía', d: 'Perfil, banco y casino.', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
-    { e: '🎮', n: 'Juegos', d: 'Diviértete con mini juegos.', cats: ['Juegos de grupo', 'Piedra, papel o tijera'] },
-    { e: '🃏', n: 'Colecciones', d: 'Waifus, Pokémon y Dragon Ball.', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
-    { e: '💞', n: 'Social', d: 'Interacciones y comunidad.', cats: ['Interacciones con GIF', 'Social y comunidad'] },
-    { e: '📥', n: 'Descargas y Stickers', d: 'Música, videos y stickers.', cats: ['Multimedia'] },
-    { e: '⚙️', n: 'Herramientas e IA', d: 'Utilidades, IA y extras.', cats: ['Utilidades'] },
+    { e: '👑', n: 'Owner', d: 'Control', cats: ['Owner'], owner: true },
+    { e: '🤖', n: 'Sub-Bots', d: 'Tus bots', cats: ['Sub-bots'] },
+    { e: '💰', n: 'Economía', d: 'Banco y casino', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
+    { e: '🎮', n: 'Juegos', d: 'Diversión', cats: ['Juegos de grupo', 'Piedra, papel o tijera'] },
+    { e: '🃏', n: 'Colecciones', d: 'Waifus y más', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
+    { e: '💞', n: 'Social', d: 'Interactúa', cats: ['Interacciones con GIF', 'Social y comunidad'] },
+    { e: '📥', n: 'Descargas', d: 'Música y stickers', cats: ['Multimedia'] },
+    { e: '⚙️', n: 'Herramientas', d: 'Utilidades', cats: ['Utilidades'] },
 ];
 
 const fecha = () => {
@@ -37,7 +37,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const visibles = SECCIONES.filter((s) => !s.owner || ctx.esOwner);
     const usadas = new Set(SECCIONES.flatMap((s) => s.cats));
     const otras = [...porCategoria.keys()].filter((c) => !usadas.has(c));
-    if (otras.length) visibles.push({ e: '📌', n: 'Otros', d: 'Más comandos.', cats: otras });
+    if (otras.length) visibles.push({ e: '📌', n: 'Otros', d: 'Extras', cats: otras });
 
     const seccion = (s: (typeof visibles)[number]) => {
         const partes = [`╭─── 🌹 ${s.e} *${s.n.toUpperCase()}* 🌹 ───╮`];
@@ -74,7 +74,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '│ 📡 Estado: 🟢 En línea',
         '╰─────────────────────╯',
         '',
-        '🌹〰️◇〰️ 📋 *MENÚ PRINCIPAL* 📋 〰️◇〰️🌹',
+        '🌹 *MENÚ* 🌹',
         '',
         ...visibles.map((s, i) => `${i === 0 ? '┌' : i === visibles.length - 1 ? '└' : '├'} [ ${String(i + 1).padStart(2, '0')} ] ${s.e} *${s.n}* – ${s.d}`),
         '',
@@ -82,7 +82,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '   ✦ Responde con el *número* de la opción.',
         '╚══════════════════════╝',
         '',
-        '        🥀 ✦ *Asuna Nexus 2.0* ✦ 🥀',
+        '        🌹 ✦ *Asuna Nexus 2.0* ✦ 🌹',
     ].join('\n');
 
     if (banner === undefined) banner = await readFile(BANNER).catch(() => null);
