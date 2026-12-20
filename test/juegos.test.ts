@@ -182,3 +182,58 @@ test('dbz: invocar, álbum, ficha y vender repetidos', async () => {
     assert.match(await decir('#dbzvender repetidos'), /Uso|Vendiste \*0\*|Vendiste/);
     await nx.apagar();
 });
+
+test('juegos de grupo: trivia se gana respondiendo la letra; triqui contra el bot', async () => {
+    const { nx, decir } = banco();
+    const q = await decir('#trivia');
+    const m = q.match(/\n([abcd])\) /g);
+    assert.ok(m && m.length === 4);
+    const { PREGUNTAS } = await import('../src/plugins/lib/preguntas.ts');
+    const preg = PREGUNTAS.find((p) => q.includes(p.p))!;
+    const letra = q.split('\n').find((l) => l.endsWith(') ' + preg.o[0]))![0]!;
+    assert.match(await decir(letra, BETO), /acertó/);
+    assert.ok(nx.db.usuario(BETO)!.monedas >= 3_000);
+    assert.equal(await decir(letra, ANA), '', 'ya terminó');
+    assert.match(await decir('#tresenraya'), /Tres en raya/);
+    const r = await decir('5');
+    assert.match(r, /❌/);
+    await nx.apagar();
+});
+
+test('ajedrez: jugadas ilegales se rechazan y el mate del pastor termina la partida', async () => {
+    const { nx, decir } = banco();
+    await decir('#ajedrez', ANA, { menciones: [BETO] });
+    assert.match(await decir('#mover e2e5'), /ilegal/);
+    assert.match(await decir('#mover e7e5', BETO), /No es tu turno/);
+    for (const [j, quien] of [['e2e4', ANA], ['e7e5', BETO], ['f1c4', ANA], ['b8c6', BETO], ['d1h5', ANA], ['g8f6', BETO]] as const) await decir('#mover ' + j, quien);
+    assert.match(await decir('#mover h5f7'), /JAQUE MATE/);
+    await nx.apagar();
+});
+
+test('mafia: los roles llegan por privado y #unirme sirve para la sala', async () => {
+    const { nx, s, decir } = banco();
+    const J = ['573000000031', '573000000032', '573000000033', '573000000034'].map((n) => n + '@s.whatsapp.net');
+    assert.match(await decir('#mafia crear', J[0]), /Sala de Mafia/);
+    for (const j of J.slice(1)) assert.match(await decir('#unirme', j), /entró a la mafia/);
+    await decir('#iniciar', J[0]);
+    const privados = s.enviados.filter((e) => e.jid.endsWith('@s.whatsapp.net') && /Eres/.test(String(e.contenido.text)));
+    assert.equal(privados.length, 4);
+    assert.equal(privados.filter((e) => /MAFIA/.test(String(e.contenido.text))).length, 1);
+    await nx.apagar();
+});
+
+test('social: casarse necesita anillo y aceptación; secuestro borra los mensajes', async () => {
+    const { nx, s, decir } = banco();
+    assert.match(await decir('#casar', ANA, { menciones: [BETO] }), /Necesitas un anillo/);
+    nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 60_000);
+    await decir('#comprar anillo');
+    assert.match(await decir('#casar', ANA, { menciones: [BETO] }), /propone matrimonio/);
+    assert.match(await decir('#acepto', BETO), /se casaron/);
+    assert.match(await decir('#pareja', BETO), /Casado\/a con/);
+    nx.db.tocarUsuario(BETO, ''); nx.db.sumarMonedas(BETO, 10_000);
+    assert.match(await decir('#secuestrar 5000', BETO, { menciones: [ANA] }), /secuestró/);
+    const antes = s.enviados.length;
+    await decir('hola soy ana');
+    assert.ok(s.enviados.slice(antes).some((e) => 'delete' in e.contenido), 'borró el mensaje de la secuestrada');
+    await nx.apagar();
+});

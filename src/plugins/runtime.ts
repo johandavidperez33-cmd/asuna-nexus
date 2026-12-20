@@ -45,6 +45,8 @@ export interface Contexto {
      */
     escuchar(clave: string, ms: number, fn: (r: Respuesta) => Promise<boolean> | boolean): void;
     dejarDeEscuchar(clave: string): void;
+    /** Borra los mensajes de esa persona en este grupo durante `ms` (el bot debe ser admin). 0 = liberar. */
+    silenciar(jid: string, ms: number): void;
     /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
     servicios: Servicios;
 }
@@ -54,6 +56,7 @@ export interface Respuesta {
     remitente: string;
     nombre: string;
     citadoId: string | null;
+    menciones: string[];
     responder(texto: string, menciones?: string[]): Promise<void>;
     enviar(contenido: Record<string, unknown>): Promise<void>;
 }

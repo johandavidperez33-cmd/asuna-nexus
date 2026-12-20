@@ -23,6 +23,11 @@ const interacciones = () => import('./builtin/interacciones.ts');
 const waifus = () => import('./builtin/waifus.ts');
 const pokemon = () => import('./builtin/pokemon.ts');
 const dbz = () => import('./builtin/dbz.ts');
+const juegos = () => import('./builtin/juegos.ts');
+const mafia = () => import('./builtin/mafia.ts');
+const ajedrez = () => import('./builtin/ajedrez.ts');
+const comunidad = () => import('./builtin/comunidad.ts');
+const social = () => import('./builtin/social.ts');
 import { SFW, NSFW } from './lib/gifs.ts';
 
 export const REGISTROS: Registro[] = [
@@ -161,5 +166,63 @@ export const REGISTROS: Registro[] = [
         ['dbz.duelo', ['dbzduelo'], 'Duelo de guerreros.', 'dbzduelo @usuario [apuesta] [nº]'],
         ['dbz.aceptar', ['dbzaceptar'], 'Acepta un reto DBZ.', 'dbzaceptar [nº]'],
         ['dbz.rechazar', ['dbzrechazar'], 'Rechaza un reto DBZ.', 'dbzrechazar'],
+    ]),
+    ...paquete('Juegos de grupo', juegos, [
+        ['juego.trivia', ['trivia'], 'Pregunta con 4 opciones: el primero que acierta gana.', 'trivia', { espera: 10_000 }],
+        ['juego.adivina', ['adivina'], 'Adivina la película por emojis o el Pokémon por su silueta.', 'adivina [pokemon]', { espera: 10_000, ms: 30_000 }],
+        ['juego.ahorcado', ['ahorcado'], 'Adivinen la palabra letra por letra.', 'ahorcado', { espera: 10_000 }],
+        ['juego.mates', ['mates'], 'Reto de cuentas: el primero que responde gana.', 'mates', { espera: 5_000 }],
+        ['juego.mix', ['mix'], 'Palabra desordenada: el primero que la ordena gana.', 'mix', { espera: 5_000 }],
+        ['juego.wordle', ['wordle'], 'La palabra secreta del día: el primero gana ¥20.000.', 'wordle [palabra]'],
+        ['juego.encuesta', ['encuesta'], 'Votación en el grupo.', 'encuesta Pregunta | op1 | op2'],
+        ['juego.votar', ['votar'], 'Vota en la encuesta (sin número: resultados).', 'votar [nº]'],
+        ['juego.verdad', ['verdad'], 'Verdad para alguien.', 'verdad [@usuario]'],
+        ['juego.reto', ['reto'], 'Reto para alguien.', 'reto [@usuario]'],
+        ['juego.vr', ['vr'], 'Verdad o reto al azar.', 'vr [@usuario]'],
+        ['juego.verdad18', ['verdad18'], '🔞 Verdad picante (con #18on).', 'verdad18 [@usuario]', { grupo: true }],
+        ['juego.reto18', ['reto18'], '🔞 Reto picante (con #18on).', 'reto18 [@usuario]', { grupo: true }],
+        ['juego.yonunca18', ['yonunca18'], '🔞 Yo nunca (con #18on).', 'yonunca18', { grupo: true }],
+        ['juego.carrera', ['carrera'], 'Carrera de caballos: el ganador se lleva el pozo.', 'carrera [apuesta]', { grupo: true }],
+        ['juego.bingo', ['bingo'], 'Bingo del grupo: el primero en completar gana el pozo.', 'bingo [apuesta]', { grupo: true }],
+        ['juego.unirme', ['unirme'], 'Únete a la carrera, bingo o mafia abierta.', 'unirme', { grupo: true }],
+        ['juego.iniciar', ['iniciar'], 'Empieza la carrera, bingo o mafia.', 'iniciar', { grupo: true }],
+        ['juego.bomba', ['bomba'], 'Papa caliente: ¡que no te explote!', 'bomba', { grupo: true }],
+        ['juego.pasar', ['pasar'], 'Pasa la bomba a alguien.', 'pasar @usuario', { grupo: true }],
+        ['juego.secuestrar', ['secuestrar'], 'Silencia a alguien hasta 10 min (pide rescate).', 'secuestrar @usuario [rescate]', { grupo: true }],
+        ['juego.rescatar', ['rescatar'], 'Paga el rescate y libera al compañero.', 'rescatar @usuario', { grupo: true }],
+        ['juego.protegerme', ['protegerme'], 'Escudo de 10 min contra secuestros (¥2.000).', 'protegerme'],
+        ['juego.tresenraya', ['tresenraya', 'triqui'], 'Triqui contra el bot o contra alguien.', 'tresenraya [@usuario] [apuesta]'],
+    ]),
+    ...paquete('Juegos de grupo', mafia, [
+        ['juego.mafia', ['mafia'], 'Roles secretos por privado: ¡descubran a la mafia! (4-12)', 'mafia [crear|unirme|iniciar]'],
+    ]),
+    ...paquete('Juegos de grupo', ajedrez, [
+        ['juego.ajedrez', ['ajedrez'], 'Ajedrez entre dos.', 'ajedrez @usuario · ajedrez rendirse'],
+        ['juego.mover', ['mover'], 'Mueve en tu partida de ajedrez.', 'mover e2e4'],
+    ]),
+    ...paquete('Juegos de grupo', comunidad, [
+        ['juego.mazmorra', ['mazmorra'], 'Sube los 100 pisos de Aincrad.', 'mazmorra [perfil|curar|top]'],
+        ['juego.clan', ['clan'], 'Equipos con banco propio y guerra semanal.', 'clan [crear|unirme|depositar|salir]'],
+        ['juego.clanes', ['clanes'], 'Ranking de la guerra de clanes.', 'clanes'],
+    ]),
+    ...paquete('Social y comunidad', social, [
+        ['social.casar', ['casar'], 'Propón matrimonio (necesitas 💍).', 'casar @usuario'],
+        ['social.acepto', ['acepto'], 'Acepta una propuesta de matrimonio.', 'acepto'],
+        ['social.rechazo', ['rechazo'], 'Rechaza una propuesta de matrimonio.', 'rechazo'],
+        ['social.pareja', ['pareja'], 'Tu matrimonio y la cuenta compartida.', 'pareja [depositar|retirar N]'],
+        ['social.divorcio', ['divorcio'], 'Divórciate (la cuenta se reparte).', 'divorcio'],
+        ['social.bff', ['bff'], 'Propón ser mejores amigos.', 'bff @usuario'],
+        ['social.unbff', ['unbff'], 'Deja de ser BFF.', 'unbff'],
+        ['social.aceptarbff', ['aceptarbff'], 'Acepta ser BFF.', 'aceptarbff'],
+        ['social.rechazarbff', ['rechazarbff'], 'Rechaza ser BFF.', 'rechazarbff'],
+        ['social.confesion', ['confesion', 'confesión'], 'Escríbela en mi PRIVADO y la publico anónima.', 'confesion [texto]'],
+        ['social.cumple', ['cumple'], 'Guarda tu cumpleaños (ese día: regalo 🎁).', 'cumple dd/mm'],
+        ['social.cumples', ['cumples'], 'Próximos cumpleaños del grupo.', 'cumples'],
+        ['social.nivel', ['nivel'], 'Tu nivel por escribir en el grupo.', 'nivel [@usuario]', { grupo: true }],
+        ['social.niveles', ['niveles'], 'Top de niveles del grupo.', 'niveles', { grupo: true }],
+        ['social.logros', ['logros'], 'Medallas que ganas jugando.', 'logros [@usuario]'],
+        ['social.reglas', ['reglas'], 'Mira las reglas del grupo.', 'reglas', { grupo: true }],
+        ['social.afk', ['afk'], 'Avisa que estás ausente.', 'afk [motivo]', { grupo: true }],
+        ['social.ship', ['ship'], 'Porcentaje de compatibilidad. 💘', 'ship @usuario [@usuario]'],
     ]),
 ];

@@ -91,6 +91,8 @@ export class MotorMensajes {
     #miembros = new CacheLRU<string, string[]>({ max: 1_000, ttlMs: 5 * 60_000 });
     /** chat → (clave → escucha). Solo chats con un juego en curso; se vacía solo al vencer. */
     #escuchas = new Map<string, Map<string, Escucha>>();
+    /** chat|jid → hasta cuándo se borran sus mensajes (#secuestrar). Casi siempre vacío. */
+    #silenciados = new Map<string, number>();
     #cadenas = new Map<string, { cola: Promise<void>; n: number }>();
     #latencias = new Latencias(2048);
     #stats: EstadisticasMotor = { recibidos: 0, comandos: 0, duplicados: 0, limitados: 0, errores: 0, descartados: 0 };
@@ -145,6 +147,12 @@ export class MotorMensajes {
 
         const texto = extraerTexto(msg.message).trim();
         const esGrupoAct = chat.endsWith('@g.us');
+        if (esGrupoAct && msg.key.participant && this.#silenciados.size) {
+            const k = chat + '|' + msg.key.participant;
+            const hasta = this.#silenciados.get(k);
+            if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
+            if (hasta) this.#silenciados.delete(k);
+        }
         if (esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
@@ -237,6 +245,7 @@ export class MotorMensajes {
                         m.set(k, { hasta: Date.now() + ms, fn });
                         this.#escuchas.set(chat, m);
                     },
+                    silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
                 await this.#plugins.ejecutar(ficha.id, ctx);
@@ -268,6 +277,7 @@ export class MotorMensajes {
         const ci = contexto(msg.message);
         const r: Respuesta = {
             texto: texto.slice(0, 200), remitente, nombre: msg.pushName ?? '', citadoId: ci?.stanzaId ? String(ci.stanzaId) : null,
+            menciones: (ci?.mentionedJid ?? []) as string[],
             responder: async (t, menciones = []) => { await sock.sendMessage(chat, { text: t, mentions: menciones }, { quoted: msg }); },
             enviar: async (c) => { await sock.sendMessage(chat, c, { quoted: msg }); },
         };

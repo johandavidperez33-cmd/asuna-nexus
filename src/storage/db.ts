@@ -444,6 +444,12 @@ export class Almacen {
             { mensajes: number; ultimo: number; semana: number; semana_id: number } | undefined;
     }
 
+    /** Grupo donde esa persona escribió por última vez (para #confesion desde el privado). */
+    ultimoGrupo(jid: string): string | null {
+        const f = this.db.prepare('SELECT grupo FROM actividad WHERE jid = ? ORDER BY ultimo DESC LIMIT 1').get(jid) as { grupo: string } | undefined;
+        return f?.grupo ?? null;
+    }
+
     /** Ranking de dinero entre una lista de personas (los del grupo). */
     masRicos(jids: string[], limite = 10): { jid: string; nombre: string; monedas: number }[] {
         if (!jids.length) return [];
