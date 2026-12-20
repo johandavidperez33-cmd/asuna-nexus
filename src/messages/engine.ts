@@ -25,6 +25,21 @@ export interface EnvioMinimo {
     user?: { id: string } | undefined;
 }
 
+/** Descarga el contenido de un mensaje con medio. Se inyecta (Baileys en producción, falso en pruebas). */
+export type Descargador = (contenido: Record<string, any>, tipo: 'image' | 'video' | 'sticker' | 'audio', maxBytes: number) => Promise<Buffer>;
+
+const TIPOS_MEDIO = { imageMessage: ['imagen', 'image'], videoMessage: ['video', 'video'], stickerMessage: ['sticker', 'sticker'], audioMessage: ['audio', 'audio'] } as const;
+
+/** Busca un medio en el mensaje o, si no hay, en el mensaje citado. */
+export function buscarMedio(m: Record<string, any> | null | undefined): { clave: keyof typeof TIPOS_MEDIO; contenido: Record<string, any> } | null {
+    if (!m) return null;
+    const interior = m.ephemeralMessage?.message ?? m.viewOnceMessage?.message ?? m.viewOnceMessageV2?.message;
+    if (interior) return buscarMedio(interior);
+    for (const k of Object.keys(TIPOS_MEDIO) as (keyof typeof TIPOS_MEDIO)[]) if (m[k]) return { clave: k, contenido: m[k] };
+    const citado = m.extendedTextMessage?.contextInfo?.quotedMessage ?? m.imageMessage?.contextInfo?.quotedMessage;
+    return citado ? buscarMedio(citado) : null;
+}
+
 export interface OpcionesMotor {
     prefijos: string[];
     owners: string[];
@@ -70,6 +85,7 @@ export class MotorMensajes {
     #log: Logger;
     #servicios: Servicios;
     alContar?: (sesionId: string) => void;
+    descargador?: Descargador;
 
     constructor(o: OpcionesMotor, plugins: MotorPlugins, plan: Planificador, db: Almacen, servicios: Servicios, log: Logger) {
         this.#o = o;
@@ -173,6 +189,15 @@ export class MotorMensajes {
                     sesionId, chat, remitente, numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
+                    enviar: async (contenido) => { await sock.sendMessage(chat, contenido, { quoted: msg }); },
+                    medio: async () => {
+                        const hallado = buscarMedio(msg.message);
+                        if (!hallado || !this.descargador) return null;
+                        const [tipo, tipoWa] = TIPOS_MEDIO[hallado.clave];
+                        const declarado = Number(hallado.contenido.fileLength ?? 0);
+                        if (declarado > 25 * 1024 * 1024) throw new Error('El archivo es demasiado grande (máx. 25 MB)');
+                        return { datos: await this.descargador(hallado.contenido, tipoWa, 25 * 1024 * 1024), tipo };
+                    },
                     reaccionar: async (emoji) => { await sock.sendMessage(chat, { react: { text: emoji, key: msg.key } }); },
                 };
                 await this.#plugins.ejecutar(ficha.id, ctx);

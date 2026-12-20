@@ -26,6 +26,10 @@ export interface Contexto {
     db: Almacen;
     senal: AbortSignal;
     responder(texto: string, menciones?: string[]): Promise<void>;
+    /** Envía cualquier contenido de Baileys (imagen, sticker, audio…) citando el mensaje. */
+    enviar(contenido: Record<string, unknown>): Promise<void>;
+    /** Imagen/video/sticker/audio del mensaje o del mensaje citado (null si no hay). Con límite de tamaño. */
+    medio(): Promise<{ datos: Buffer; tipo: 'imagen' | 'video' | 'sticker' | 'audio' } | null>;
     reaccionar(emoji: string): Promise<void>;
     /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
     servicios: Servicios;
@@ -35,6 +39,7 @@ export interface Servicios {
     estadoSistema(): Record<string, unknown>;
     crearSubbot(numero: string, dueno: string): Promise<{ codigo: string; sesionId: string }>;
     listarPlugins(): FichaPlugin[];
+    media: import('../media/engine.ts').MotorMedia;
 }
 
 export interface FichaPlugin {

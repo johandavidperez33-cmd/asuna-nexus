@@ -16,14 +16,17 @@ Estado: **fase 1 (núcleo del bot)**. La app Android *Asuna Nexus Admin* es la f
 | Almacenamiento | SQLite (incluido en Node) en modo WAL, migraciones, paginación por cursor, copias verificadas | `src/storage/db.ts` |
 | API de administración | REST `/v1` + eventos en vivo para la futura app; tokens cortos, límite de intentos, auditoría | `src/admin/` |
 
-Comandos incluidos por ahora: `#ping`, `#menu`, `#balance`, `#daily`, `#code` (sub-bot), `#estado` (Owner).
+Comandos incluidos por ahora: `#ping`, `#menu`, `#balance`, `#daily`, `#code` (sub-bot), `#estado` (Owner),
+`#s` (sticker), `#toimg`, `#mp3`, `#play`, `#video`.
+
+El servidor necesita `ffmpeg` (lo instala `deploy/instalar.sh`) y `yt-dlp` para `#play`/`#video`.
 
 ## Probar
 
 ```
 npm ci
 npm run check      # revisa los tipos (TypeScript estricto)
-npm test           # 33 pruebas
+npm test           # 41 pruebas
 npm run bench -- 9000   # laboratorio con sesiones FALSAS (ver docs/capacidad.md)
 ```
 

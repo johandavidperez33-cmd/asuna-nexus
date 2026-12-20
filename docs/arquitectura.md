@@ -27,7 +27,7 @@ WhatsApp ── Baileys (1 socket por sesión) ── Tejido de sesiones ── 
 | Telemetry Engine | `GET /v1/resumen`, eventos SSE |
 | Administration Gateway | `src/admin/gateway.ts` |
 | Update Manager | `deploy/actualizar.sh` (copia → prueba → reinicio → verificación → vuelta atrás) |
-| Media Engine | **pendiente** (fase 3) |
+| Media Engine | `src/media/` (ffmpeg/yt-dlp con límites, cola propia, deduplicación, validación por firma) |
 
 ## Decisiones que ahorran RAM
 

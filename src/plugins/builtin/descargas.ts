@@ -1,0 +1,32 @@
+import type { Contexto } from '../runtime.ts';
+
+const duracion = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+export async function ejecutar(ctx: Contexto): Promise<void> {
+    const que = ctx.args.join(' ').trim();
+    const audio = ctx.comando !== 'video' && ctx.comando !== 'ytmp4';
+    if (!que) {
+        await ctx.responder(`🎵 Escribe qué buscar. Ej: *${ctx.prefijo}${audio ? 'play' : 'video'} Karol G Provenza*`);
+        return;
+    }
+    await ctx.reaccionar('🔎');
+    try {
+        const r = await ctx.servicios.media.descargar(que, audio ? 'audio' : 'video', ctx.senal);
+        if (audio) {
+            await ctx.responder(`🎶 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}`);
+            await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });
+        } else {
+            await ctx.enviar({ video: r.archivo, mimetype: r.mimetype, caption: `🎬 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}` });
+        }
+        await ctx.reaccionar('✅');
+    } catch (e) {
+        const err = e as Error & { codigo?: string };
+        await ctx.reaccionar('❌');
+        const texto = err.codigo === 'tamano' ? `📦 ${err.message}.`
+            : err.codigo === 'formato' ? `🔎 ${err.message}.`
+            : err.codigo === 'no_instalado' ? '🛠️ Falta yt-dlp en el servidor. Avísale al Owner.'
+            : err.name === 'ColaLlena' ? '🌙 Hay muchas descargas en cola. Intenta en un momento.'
+            : '😵 YouTube no respondió. Intenta otra vez en un rato.';
+        await ctx.responder(texto);
+    }
+}

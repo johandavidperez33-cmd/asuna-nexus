@@ -28,4 +28,24 @@ export const REGISTROS: Registro[] = [
         ficha: { id: 'sistema.estado', version: '1.0.0', nombres: ['estado', 'status'], descripcion: 'Estado del servidor: memoria, sesiones y colas.', uso: 'estado', categoria: 'Owner', permiso: 'owner', timeoutMs: 5_000, prioridad: 2 },
         cargar: () => import('./builtin/estado.ts'),
     },
+    {
+        ficha: { id: 'media.sticker', version: '1.0.0', nombres: ['s', 'sticker', 'stiker'], descripcion: 'Convierte una imagen, GIF o video corto en sticker.', uso: 's (con foto o respondiendo a una)', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 90_000, prioridad: 3, enfriamientoMs: 5_000 },
+        cargar: () => import('./builtin/media.ts'),
+    },
+    {
+        ficha: { id: 'media.toimg', version: '1.0.0', nombres: ['toimg', 'img'], descripcion: 'Convierte un sticker en imagen.', uso: 'toimg (respondiendo a un sticker)', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 40_000, prioridad: 3, enfriamientoMs: 5_000 },
+        cargar: () => import('./builtin/media.ts'),
+    },
+    {
+        ficha: { id: 'media.mp3', version: '1.0.0', nombres: ['mp3', 'toaudio'], descripcion: 'Saca el audio de un video en MP3.', uso: 'mp3 (respondiendo a un video)', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 150_000, prioridad: 3, enfriamientoMs: 10_000 },
+        cargar: () => import('./builtin/media.ts'),
+    },
+    {
+        ficha: { id: 'media.play', version: '1.0.0', nombres: ['play', 'musica', 'música'], descripcion: 'Busca una canción en YouTube y la manda en audio.', uso: 'play [canción o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 200_000, prioridad: 3, enfriamientoMs: 20_000 },
+        cargar: () => import('./builtin/descargas.ts'),
+    },
+    {
+        ficha: { id: 'media.video', version: '1.0.0', nombres: ['video', 'ytmp4'], descripcion: 'Busca un video en YouTube y lo manda (máx. 480p).', uso: 'video [nombre o link]', categoria: 'Multimedia', permiso: 'todos', timeoutMs: 200_000, prioridad: 3, enfriamientoMs: 30_000 },
+        cargar: () => import('./builtin/descargas.ts'),
+    },
 ];

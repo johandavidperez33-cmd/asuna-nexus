@@ -5,6 +5,7 @@ import { Nexus } from './nexus.ts';
 import { REGISTROS } from './plugins/index.ts';
 import { crearCaches, fabricaBaileys } from './sessions/baileys.ts';
 import { PuertaAdmin } from './admin/gateway.ts';
+import { descargadorBaileys } from './media/descargador.ts';
 import path from 'node:path';
 
 let cfg;
@@ -21,7 +22,7 @@ if (process.getuid?.() === 0 && process.env.NEXUS_PERMITIR_ROOT !== '1') {
 
 const log = crearLogger(cfg.nivelLog);
 const fabrica = fabricaBaileys(path.join(cfg.dirDatos, 'sesiones'), crearCaches(), log);
-const nexus = new Nexus(cfg, fabrica, REGISTROS, log);
+const nexus = new Nexus(cfg, fabrica, REGISTROS, log, { descargador: descargadorBaileys });
 const puerta = new PuertaAdmin(nexus, cfg.admin, log.child({ modulo: 'admin' }));
 
 nexus.iniciar();

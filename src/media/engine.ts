@@ -1,0 +1,170 @@
+// Motor multimedia: stickers, imagen de sticker, audio MP3 de un video y descargas de YouTube (yt-dlp).
+// - Cola propia con concurrencia limitada (no compite con los mensajes).
+// - Si dos personas piden la MISMA conversión a la vez, se hace una sola vez (deduplicación por hash).
+// - Límites de tamaño de entrada/salida, duración y tiempo. Se valida el tipo real del archivo.
+
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { CacheLRU } from '../core/cache.ts';
+import { Planificador } from '../core/scheduler.ts';
+import { correr, ErrorMedio, tipoPorFirma } from './ffmpeg.ts';
+import { ponerMetadatosSticker } from './webp.ts';
+
+export interface OpcionesMedia {
+    ffmpeg: string;
+    ytdlp: string;
+    concurrencia: number;
+    maxEntradaMB: number;
+    maxDescargaMB: number;
+    maxDuracionS: number;
+    dirTemporal: string;
+}
+
+export interface ResultadoDescarga {
+    titulo: string;
+    duracionS: number;
+    archivo: Buffer;
+    mimetype: string;
+}
+
+const MB = 1024 * 1024;
+
+export class MotorMedia {
+    #o: OpcionesMedia;
+    #cola: Planificador;
+    #enCurso = new Map<string, Promise<Buffer>>();
+    #hechos = new CacheLRU<string, Buffer>({ max: 30, ttlMs: 5 * 60_000 });
+
+    constructor(o: Partial<OpcionesMedia> = {}) {
+        this.#o = {
+            ffmpeg: o.ffmpeg ?? 'ffmpeg',
+            ytdlp: o.ytdlp ?? 'yt-dlp',
+            concurrencia: o.concurrencia ?? Math.max(1, Math.floor(os.availableParallelism() / 2)),
+            maxEntradaMB: o.maxEntradaMB ?? 25,
+            maxDescargaMB: o.maxDescargaMB ?? 60,
+            maxDuracionS: o.maxDuracionS ?? 20 * 60,
+            dirTemporal: o.dirTemporal ?? os.tmpdir(),
+        };
+        this.#cola = new Planificador({ concurrencia: this.#o.concurrencia, limitesCola: [0, 0, 0, 50, 10] });
+    }
+
+    get estadisticas() {
+        return { ...this.#cola.estadisticas(), concurrencia: this.#cola.concurrencia, enCache: this.#hechos.size };
+    }
+
+    /** El gobernador baja o sube la concurrencia según la presión de memoria. */
+    set concurrencia(n: number) {
+        this.#cola.concurrencia = n;
+    }
+
+    liberarCache(): void {
+        this.#hechos.clear();
+    }
+
+    #validarEntrada(b: Buffer): ReturnType<typeof tipoPorFirma> {
+        if (b.length > this.#o.maxEntradaMB * MB) throw new ErrorMedio('tamano', `El archivo pasa de ${this.#o.maxEntradaMB} MB`);
+        const t = tipoPorFirma(b);
+        if (t === 'desconocido') throw new ErrorMedio('formato', 'Formato no reconocido');
+        return t;
+    }
+
+    /** Una sola conversión por (operación, contenido): las peticiones iguales comparten el resultado. */
+    #unaVez(op: string, entrada: Buffer, hacer: (senal: AbortSignal) => Promise<Buffer>, timeoutMs: number): Promise<Buffer> {
+        const clave = op + ':' + crypto.createHash('sha256').update(entrada).digest('hex');
+        const listo = this.#hechos.get(clave);
+        if (listo) return Promise.resolve(listo);
+        const previa = this.#enCurso.get(clave);
+        if (previa) return previa;
+        const p = this.#cola.encolar({ prioridad: 3, nombre: op, timeoutMs, ejecutar: hacer })
+            .then((r) => { if (r.length < 2 * MB) this.#hechos.set(clave, r); return r; })
+            .finally(() => this.#enCurso.delete(clave));
+        this.#enCurso.set(clave, p);
+        return p;
+    }
+
+    /** Imagen, GIF o video corto → sticker WebP 512×512 (animado si es video/GIF), con pack y autor. */
+    async sticker(entrada: Buffer, pack = 'Asuna Nexus', autor = '🌹'): Promise<Buffer> {
+        const tipo = this.#validarEntrada(entrada);
+        const animado = tipo === 'gif' || tipo === 'mp4' || tipo === 'webm';
+        const webp = await this.#unaVez('sticker', entrada, async (senal) => {
+            const escala = 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000';
+            // Se prueba con calidad decreciente hasta que pese menos que el límite de WhatsApp.
+            const limite = animado ? 1000 * 1024 : 500 * 1024;
+            for (const calidad of animado ? [60, 40, 25] : [80, 60, 40]) {
+                const args = ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
+                    ...(animado ? ['-t', '6', '-vf', `fps=12,${escala}`, '-loop', '0', '-an', '-vcodec', 'libwebp_anim'] : ['-vf', escala, '-frames:v', '1', '-vcodec', 'libwebp']),
+                    '-q:v', String(calidad), '-preset', 'default', '-f', 'webp', 'pipe:1'];
+                const r = await this.#convertirConArchivo(entrada, tipo, args, senal);
+                if (r.length <= limite) return r;
+            }
+            throw new ErrorMedio('tamano', 'No pude dejar el sticker bajo el tamaño que acepta WhatsApp');
+        }, 60_000);
+        return ponerMetadatosSticker(webp, pack, autor);
+    }
+
+    /** Sticker → PNG. */
+    async aImagen(webp: Buffer): Promise<Buffer> {
+        if (this.#validarEntrada(webp) !== 'webp') throw new ErrorMedio('formato', 'Eso no es un sticker');
+        return this.#unaVez('png', webp, (senal) => correr(this.#o.ffmpeg,
+            ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-frames:v', '1', '-f', 'image2', '-vcodec', 'png', 'pipe:1'],
+            { entrada: webp, timeoutMs: 20_000, maxSalida: 10 * MB, senal }), 20_000);
+    }
+
+    /** Video o audio → MP3 (128 kbps). */
+    async aMp3(entrada: Buffer): Promise<Buffer> {
+        const tipo = this.#validarEntrada(entrada);
+        if (!['mp4', 'webm', 'ogg', 'mp3'].includes(tipo)) throw new ErrorMedio('formato', 'Necesito un video o un audio');
+        return this.#unaVez('mp3', entrada, (senal) => this.#convertirConArchivo(entrada, tipo,
+            ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', String(this.#o.maxDuracionS), '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1'], senal), 120_000);
+    }
+
+    /**
+     * MP4 necesita poder "saltar" dentro del archivo, cosa que un pipe no permite: para MP4 se usa un archivo
+     * temporal que se borra siempre al terminar. Para el resto basta con stdin.
+     */
+    async #convertirConArchivo(entrada: Buffer, tipo: string, args: string[], senal: AbortSignal): Promise<Buffer> {
+        if (tipo !== 'mp4') return correr(this.#o.ffmpeg, args, { entrada, timeoutMs: 60_000, maxSalida: 20 * MB, senal });
+        const dir = await fs.mkdtemp(path.join(this.#o.dirTemporal, 'nexus-media-'));
+        const archivo = path.join(dir, 'entrada.mp4');
+        try {
+            await fs.writeFile(archivo, entrada, { mode: 0o600 });
+            const conArchivo = args.map((a) => (a === 'pipe:0' ? archivo : a));
+            return await correr(this.#o.ffmpeg, conArchivo, { timeoutMs: 60_000, maxSalida: 20 * MB, senal });
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    }
+
+    /**
+     * Busca y descarga de YouTube con yt-dlp. `que` es un link de YouTube o una búsqueda.
+     * Se respeta un límite de duración y de tamaño. Solo para contenido que el usuario tenga derecho a usar.
+     */
+    async descargar(que: string, formato: 'audio' | 'video', senalExterna?: AbortSignal): Promise<ResultadoDescarga> {
+        const limpio = que.trim().slice(0, 200);
+        if (!limpio) throw new ErrorMedio('formato', 'Falta qué buscar');
+        const esLink = /^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(limpio);
+        if (/^https?:\/\//i.test(limpio) && !esLink) throw new ErrorMedio('formato', 'Solo acepto links de YouTube');
+        const objetivo = esLink ? limpio : `ytsearch1:${limpio}`;
+        return this.#cola.encolar({
+            prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
+            ejecutar: async (senal) => {
+                const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
+                const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
+                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: { title?: string; duration?: number; webpage_url?: string }[]; webpage_url?: string };
+                const e = info.entries?.[0] ?? info;
+                if (!e.webpage_url) throw new ErrorMedio('formato', 'No encontré resultados');
+                const duracion = Math.round(e.duration ?? 0);
+                if (duracion > this.#o.maxDuracionS) throw new ErrorMedio('tamano', `Dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
+                const f = formato === 'audio'
+                    ? ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a']
+                    : ['-f', 'best[ext=mp4][height<=480]/best[height<=480]/best'];
+                const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
+                    { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
+                if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
+                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4' };
+            },
+        });
+    }
+}

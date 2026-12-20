@@ -6,7 +6,8 @@ import type { Config } from './config.ts';
 import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
-import { MotorMensajes, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { MotorMensajes, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { MotorMedia } from './media/engine.ts';
 import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
 import type { FabricaSocket } from './sessions/connection.ts';
 import { TejidoSesiones } from './sessions/fabric.ts';
@@ -28,6 +29,8 @@ export class Nexus implements Nucleo {
     readonly plugins: MotorPlugins;
     readonly mensajes: MotorMensajes;
     readonly sesiones: TejidoSesiones;
+    readonly media: MotorMedia;
+    #mediaBase: number;
     #cfg: Config;
     #log: Logger;
     #bus = new EventEmitter();
@@ -37,7 +40,7 @@ export class Nexus implements Nucleo {
     #contadorMensajes = new Map<string, number>();
     #relojMantenimiento: NodeJS.Timeout | undefined;
 
-    constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger) {
+    constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger, extra: { media?: MotorMedia; descargador?: Descargador } = {}) {
         this.#cfg = cfg;
         this.#log = log;
         this.#bus.setMaxListeners(50);
@@ -51,6 +54,8 @@ export class Nexus implements Nucleo {
         });
         this.plan = new Planificador({ concurrencia: cfg.recursos.concurrencia, limitesCola: [1_000, 5_000, 2_000, 200, 100] });
         this.plugins = new MotorPlugins(this.db, registros);
+        this.media = extra.media ?? new MotorMedia({ dirTemporal: cfg.dirDatos });
+        this.#mediaBase = this.media.estadisticas.concurrencia;
         this.#perfil = this.db.ajuste<Perfil>('recursos.perfil', 'adaptativo');
         this.#aplicarPerfil();
 
@@ -58,10 +63,12 @@ export class Nexus implements Nucleo {
             estadoSistema: () => this.estadoSistema(),
             crearSubbot: (numero, dueno) => this.crearSubbot(numero, dueno),
             listarPlugins: () => this.plugins.fichas(),
+            media: this.media,
         };
         this.mensajes = new MotorMensajes(
             { prefijos: cfg.prefijos, owners: cfg.owners, maxPorUsuario: 8, maxPorChat: 10, maxAntiguedadS: 120 },
             this.plugins, this.plan, this.db, servicios, log.child({ modulo: 'mensajes' }));
+        this.mensajes.descargador = extra.descargador;
         this.mensajes.alContar = (id) => this.#contadorMensajes.set(id, (this.#contadorMensajes.get(id) ?? 0) + 1);
 
         this.sesiones = new TejidoSesiones(this.db, fabrica, this.gob, log.child({ modulo: 'sesiones' }), {
@@ -122,6 +129,7 @@ export class Nexus implements Nucleo {
         if (this.#perfil !== 'adaptativo') {
             this.plan.concurrencia = PERFILES[this.#perfil].concurrencia;
             this.plan.admiteHasta = 4;
+            this.media.concurrencia = this.#perfil === 'ahorro' ? 1 : this.#mediaBase;
             return;
         }
         const nivel = this.gob.nivel;
@@ -129,18 +137,22 @@ export class Nexus implements Nucleo {
         if (nivel === 'normal') {
             this.plan.concurrencia = base;
             this.plan.admiteHasta = 4;
+            this.media.concurrencia = this.#mediaBase;
         } else if (nivel === 'alta') {
             // 1) menos tareas a la vez  2) sin mantenimiento  3) cachés más chicas
             this.plan.concurrencia = Math.max(2, Math.floor(base / 2));
             this.plan.admiteHasta = 3;
             this.plan.descartarDesde(4);
             this.mensajes.recortarCaches(0.5);
+            this.media.concurrencia = Math.max(1, Math.floor(this.#mediaBase / 2));
         } else {
             // Crítica: solo mensajes y comandos básicos; se protegen las conexiones existentes.
             this.plan.concurrencia = Math.max(1, Math.floor(base / 4));
             this.plan.admiteHasta = 2;
             this.plan.descartarDesde(3);
             this.mensajes.recortarCaches(0.1);
+            this.media.concurrencia = 1;
+            this.media.liberarCache();
         }
     }
 
@@ -225,6 +237,7 @@ export class Nexus implements Nucleo {
             },
             mensajes: this.mensajes.estadisticas,
             cola: this.plan.estadisticas(),
+            media: this.media.estadisticas,
             perfil: this.#perfil,
         };
     }
