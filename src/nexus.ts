@@ -211,6 +211,18 @@ export class Nexus implements Nucleo {
 
     verAjustes() { return this.ajustes.paraApp(); }
 
+    /** Botón "Probar IA" de la app: pregunta corta y devuelve la respuesta o el error real del proveedor. */
+    async probarIA(): Promise<{ ok: boolean; respuesta?: string; error?: string; proveedor: string; modelo: string }> {
+        const { preguntarIA, modeloActual } = await import('./plugins/lib/claude.ts');
+        const proveedor = String(this.ajustes.leer('ia.proveedor'));
+        try {
+            const respuesta = await preguntarIA('Responde solo: "¡Funciono! 🌹"', 'Prueba', AbortSignal.timeout(45_000), 50);
+            return { ok: true, respuesta, proveedor, modelo: modeloActual() };
+        } catch (e) {
+            return { ok: false, error: (e as Error).message, proveedor, modelo: modeloActual() };
+        }
+    }
+
     verConfigSesion(id: string) {
         const s = this.db.sesion(id) ?? (id === 'principal' ? { tipo: 'principal' } : null);
         if (!s) return null;

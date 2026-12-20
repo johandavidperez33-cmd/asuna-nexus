@@ -11,6 +11,8 @@ async function conIA(ctx: Contexto, sistema: string, mensaje: string, max = 1024
     try {
         await ctx.responder(await preguntarIA(sistema, mensaje, ctx.senal, max));
     } catch (e) {
+        const err = e as Error & { codigo?: string };
+        if (err.codigo !== 'apagada') { try { ctx.db.incidente('aviso', 'ia', String(err.message).slice(0, 350)); } catch { /* sin registro */ } }
         await ctx.responder(explicarErrorIA(e));
     }
 }

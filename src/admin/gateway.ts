@@ -53,6 +53,7 @@ export interface Nucleo {
     cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean;
     salirDeGrupo(jid: string, actor: string, sesionId?: string): Promise<boolean>;
     gruposDeBot(sesionId: string): unknown[] | null;
+    probarIA(): Promise<unknown>;
     sincronizarGrupos(actor: string, sesionId?: string): Promise<{ grupos: number }>;
     copias(): unknown;
     crearCopia(actor: string): Promise<unknown>;
@@ -228,6 +229,7 @@ export class PuertaAdmin {
                 try { await this.#n.salirDeGrupo(decodeURIComponent(m[2]!), actor, m[1]!); } catch (e) { throw new ErrorHttp(409, (e as Error).message); }
                 return responder(200, { ok: true });
             }
+            if (metodo === 'POST' && ruta === '/v1/ia/probar') return responder(200, await this.#n.probarIA());
             if (metodo === 'GET' && ruta === '/v1/subbots/comandos') return responder(200, { comandosOff: this.#n.comandosSubbots() });
             if (metodo === 'PUT' && ruta === '/v1/subbots/comandos') {
                 const r = this.#n.cambiarComandosSubbots((await this.#leer(req)).comandosOff, actor);

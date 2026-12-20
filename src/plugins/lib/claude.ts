@@ -10,7 +10,7 @@ const clave = () => String(ajuste('ia.clave') || process.env.ANTHROPIC_API_KEY |
 /** Proveedores compatibles con OpenAI: dirección base y modelo de fábrica (se puede cambiar en la app). */
 export const PROVEEDORES: Record<string, { url: string; modelo: string }> = {
     openai: { url: 'https://api.openai.com/v1', modelo: 'gpt-4o-mini' },
-    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', modelo: 'gemini-2.0-flash' },
+    gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', modelo: 'gemini-flash-latest' },
     deepseek: { url: 'https://api.deepseek.com/v1', modelo: 'deepseek-chat' },
     groq: { url: 'https://api.groq.com/openai/v1', modelo: 'llama-3.3-70b-versatile' },
     openrouter: { url: 'https://openrouter.ai/api/v1', modelo: 'openrouter/auto' },
@@ -18,6 +18,7 @@ export const PROVEEDORES: Record<string, { url: string; modelo: string }> = {
     xai: { url: 'https://api.x.ai/v1', modelo: 'grok-3-mini' },
     personalizado: { url: '', modelo: '' },
 };
+export const modeloActual = () => modelo();
 const proveedor = () => String(ajuste('ia.proveedor') || 'claude');
 const modelo = () => {
     const p = proveedor();
@@ -27,7 +28,7 @@ const modelo = () => {
 };
 
 export class ErrorIA extends Error {
-    codigo: 'sin_clave' | 'apagada' | 'rechazo' | 'limite' | 'fallo';
+    codigo: 'sin_clave' | 'apagada' | 'rechazo' | 'limite' | 'fallo' | 'clave';
     constructor(codigo: ErrorIA['codigo'], m: string) { super(m); this.codigo = codigo; this.name = 'ErrorIA'; }
 }
 
@@ -62,7 +63,7 @@ export async function preguntarIA(sistema: string, mensaje: string, senal: Abort
         }),
     });
     if (r.status === 429) throw new ErrorIA('limite', 'Demasiadas preguntas');
-    if (!r.ok) throw new ErrorIA('fallo', `HTTP ${r.status}`);
+    if (!r.ok) throw new ErrorIA(r.status === 401 || r.status === 403 ? 'clave' : 'fallo', await detalle(r, k));
     const j = await r.json() as { stop_reason?: string; content?: { type: string; text?: string }[] };
     if (j.stop_reason === 'refusal') throw new ErrorIA('rechazo', 'No puedo responder eso');
     const texto = (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('').trim();
@@ -88,7 +89,7 @@ async function preguntarCompatible(k: string, sistema: string, mensaje: string, 
         }),
     });
     if (r.status === 429) throw new ErrorIA('limite', 'Demasiadas preguntas');
-    if (!r.ok) throw new ErrorIA('fallo', `HTTP ${r.status}`);
+    if (!r.ok) throw new ErrorIA(r.status === 401 || r.status === 403 ? 'clave' : 'fallo', await detalle(r, k));
     const j = await r.json() as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
     const c = j.choices?.[0];
     if (c?.finish_reason === 'content_filter') throw new ErrorIA('rechazo', 'No puedo responder eso');
@@ -97,11 +98,23 @@ async function preguntarCompatible(k: string, sistema: string, mensaje: string, 
     return texto.slice(0, 3500);
 }
 
+/** Error del proveedor en pocas palabras (sin la clave), para Incidentes y el botón "Probar IA". */
+async function detalle(r: Response, k: string): Promise<string> {
+    let t = '';
+    try {
+        const txt = await r.text();
+        try { const j = JSON.parse(txt) as { error?: { message?: string } | string; message?: string }; t = typeof j.error === 'string' ? j.error : j.error?.message ?? j.message ?? txt; } catch { t = txt; }
+    } catch { /* sin cuerpo */ }
+    if (k) t = t.split(k).join('***');
+    return `HTTP ${r.status}${t ? ': ' + t.replace(/\s+/g, ' ').slice(0, 300) : ''}`;
+}
+
 export function explicarErrorIA(e: unknown): string {
     const err = e as ErrorIA;
     if (err.codigo === 'sin_clave') return '🧠 La IA no está configurada todavía. Avísale al Owner.';
     if (err.codigo === 'apagada') return '🧠 La IA está apagada por ahora.';
     if (err.codigo === 'rechazo') return '🙅 No puedo responder eso.';
+    if (err.codigo === 'clave') return '🔑 La clave de la IA no sirve o no tiene permiso. Avísale al Owner.';
     if (err.codigo === 'limite') return '🌙 Muchas preguntas a la vez. Intenta en un minuto.';
     return '😵 La IA no respondió. Intenta otra vez en un rato.';
 }

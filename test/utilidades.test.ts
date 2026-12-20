@@ -130,6 +130,23 @@ test('IA: otro proveedor (compatible con OpenAI) desde la app', async (t) => {
     await nx.apagar();
 });
 
+test('Probar IA: muestra el error real del proveedor sin la clave', async (t) => {
+    const { nx } = banco();
+    try {
+        assert.ok(nx.ajustes.cambiar({ 'ia.proveedor': 'gemini', 'ia.clave': 'AIza-secreta', 'ia.modelo': '' }).ok);
+        const real = globalThis.fetch;
+        globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: 'API key AIza-secreta not valid' } }), { status: 400 })) as typeof fetch;
+        t.after(() => { globalThis.fetch = real; });
+        const r = await nx.probarIA();
+        assert.equal(r.ok, false);
+        assert.match(r.error!, /HTTP 400: API key \*\*\* not valid/);
+        assert.equal(r.proveedor, 'gemini');
+        globalThis.fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { content: '¡Funciono! 🌹' } }] }), { status: 200 })) as typeof fetch;
+        const b = await nx.probarIA();
+        assert.ok(b.ok && /Funciono/.test(b.respuesta!));
+    } finally { await nx.apagar(); }
+});
+
 test('#resumen usa los mensajes recientes del grupo', async (t) => {
     const { nx, decir } = banco();
     process.env.ANTHROPIC_API_KEY = 'x';

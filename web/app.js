@@ -302,8 +302,17 @@ async function vAjustes() {
         const borrar = a.tipo === 'secreto' && a.puesto ? h('button', { clase: 'btn peligro', estilo: 'margin:6px 0 0 6px', onclick: async () => { if (confirmar('¿Borrar ' + a.titulo + '?') && await guardar(a.id, '')) pintar(); } }, 'Borrar') : null;
         return h('div', { clase: 'campo' }, h('span', { estilo: 'display:block;font-weight:600;margin-bottom:4px' }, a.titulo), input, boton, borrar, h('div', { clase: 'suave' }, a.ayuda));
     };
+    const probar = () => {
+        const salida = h('div', { clase: 'suave', estilo: 'margin-top:8px' }, '⏳ Probando…');
+        boton.after(salida);
+        api('POST', '/v1/ia/probar', {}).then((x) => {
+            salida.textContent = x.ok ? `✅ Funciona (${x.proveedor} · ${x.modelo}): ${x.respuesta}` : `❌ ${x.proveedor} · ${x.modelo || 'sin modelo'}: ${x.error}`;
+            salida.style.color = x.ok ? 'var(--verde)' : 'var(--rojo)';
+        }).catch((e) => { salida.textContent = '❌ ' + e.message; });
+    };
+    const boton = h('button', { clase: 'btn', estilo: 'margin-top:10px', onclick: probar }, '🧪 Probar IA');
     $main.replaceChildren(cabecera('Ajustes', 'Todo el bot, por secciones. Se aplica al instante.'),
-        h('div', { clase: 'rejilla' }, r.secciones.map((sec) => tarjeta(sec, r.ajustes.filter((a) => a.seccion === sec).map(campo)))));
+        h('div', { clase: 'rejilla' }, r.secciones.map((sec) => tarjeta(sec, r.ajustes.filter((a) => a.seccion === sec).map(campo), sec.includes('Inteligencia') ? boton : null))));
 }
 
 async function vComandos() {

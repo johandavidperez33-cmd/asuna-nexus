@@ -38,6 +38,8 @@ data class EstadoUi(
     val configBot: JSONObject? = null,
     /** Grupos donde está el bot que se está configurando. */
     val gruposBot: List<JSONObject> = emptyList(),
+    /** Resultado del botón "Probar IA". */
+    val pruebaIA: String? = null,
     val comandosGlobal: List<String>? = null,
     val alertas: List<String> = emptyList(),
     val mensaje: String? = null,
@@ -256,6 +258,13 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(configBot = pedir("GET", "/v1/sesiones/$id/config")) }
     }
     fun cerrarConfigBot() = _ui.update { it.copy(configBot = null, comandosGlobal = null, gruposBot = emptyList()) }
+    fun probarIA() = tarea {
+        _ui.update { it.copy(pruebaIA = "⏳ Probando…") }
+        val r = pedir("POST", "/v1/ia/probar", JSONObject())
+        val txt = if (r.optBoolean("ok")) "✅ Funciona (${r.optString("proveedor")} · ${r.optString("modelo")}): ${r.optString("respuesta")}"
+            else "❌ ${r.optString("proveedor")} · ${r.optString("modelo").ifBlank { "sin modelo" }}: ${r.optString("error")}"
+        _ui.update { it.copy(pruebaIA = txt) }
+    }
     fun cargarGruposBot(id: String) = tarea {
         _ui.update { it.copy(gruposBot = pedir("GET", "/v1/sesiones/$id/grupos").lista("items")) }
     }
