@@ -26,6 +26,7 @@ export interface EnvioMinimo {
     groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[]; subject?: string }>;
     profilePictureUrl?(jid: string, tipo?: 'preview' | 'image'): Promise<string | undefined>;
     user?: { id: string } | undefined;
+    readMessages?(keys: unknown[]): Promise<void>;
 }
 
 /** Descarga el contenido de un mensaje con medio. Se inyecta (Baileys en producción, falso en pruebas). */
@@ -43,6 +44,13 @@ export function buscarMedio(m: Record<string, any> | null | undefined): { clave:
     return citado ? buscarMedio(citado) : null;
 }
 
+/** ¿La hora actual de Colombia (UTC-5) está dentro del horario? Inicio = fin significa todo el día. */
+export function enHorario(inicio: number, fin: number, ahora = new Date()): boolean {
+    if (inicio === fin) return true;
+    const h = (ahora.getUTCHours() + 19) % 24;
+    return inicio < fin ? h >= inicio && h < fin : h >= inicio || h < fin;
+}
+
 export type ModoBot = 'publico' | 'privado' | 'grupos' | 'chats' | 'pausa';
 export interface ConfigSesion {
     modo: ModoBot;
@@ -51,6 +59,17 @@ export interface ConfigSesion {
     nombre: string;
     /** Comandos (id de plugin) que este bot no atiende. */
     comandosOff: string[];
+    /** Solo responde en estos grupos (vacío = en todos). */
+    gruposPermitidos: string[];
+    /** En grupos, solo los admins pueden usarlo. */
+    soloAdmins: boolean;
+    /** Horario en hora de Colombia: de `horaInicio` a `horaFin` (iguales = todo el día). */
+    horaInicio: number;
+    horaFin: number;
+    /** Marca como leídos los mensajes que atiende. */
+    autoLeer: boolean;
+    /** Rechaza las llamadas de WhatsApp. */
+    antiLlamadas: boolean;
     dueno: string;
     esSubbot: boolean;
 }
@@ -204,6 +223,8 @@ export class MotorMensajes {
                 if (cfg.modo === 'grupos' && !esGrupoAct) return;
                 if (cfg.modo === 'chats' && esGrupoAct) return;
                 if (cfg.comandosOff.includes(ficha.id)) return;
+                if (esGrupoAct && cfg.gruposPermitidos.length && !cfg.gruposPermitidos.includes(chat)) return;
+                if (!enHorario(cfg.horaInicio, cfg.horaFin)) return;
             }
         }
 
@@ -265,7 +286,9 @@ export class MotorMensajes {
             timeoutMs: ficha.timeoutMs,
             ejecutar: async (senal) => {
                 const ci = contexto(msg.message);
-                const esAdmin = esOwner || (esGrupo && ficha.permiso === 'admin' ? await this.#esAdmin(sock, chat, remitente) : false);
+                if (cfg.autoLeer) void sock.readMessages?.([msg.key]).catch(() => {});
+                const esAdmin = esOwner || (esGrupo && (ficha.permiso === 'admin' || cfg.soloAdmins) ? await this.#esAdmin(sock, chat, remitente) : false);
+                if (cfg.soloAdmins && esGrupo && !esAdmin && !(cfg.dueno && numero === numeroDe(cfg.dueno))) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
                     sesionId, chat, remitente, numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
@@ -385,6 +408,12 @@ export class MotorMensajes {
             prefijo: propia.prefijo ?? '',
             nombre: propia.nombre ?? '',
             comandosOff: [...new Set([...(propia.comandosOff ?? []), ...global])],
+            gruposPermitidos: propia.gruposPermitidos ?? [],
+            soloAdmins: propia.soloAdmins ?? false,
+            horaInicio: propia.horaInicio ?? 0,
+            horaFin: propia.horaFin ?? 0,
+            autoLeer: propia.autoLeer ?? false,
+            antiLlamadas: propia.antiLlamadas ?? false,
             dueno: sesion?.dueno ?? '',
             esSubbot: sesion?.tipo === 'subbot',
         };

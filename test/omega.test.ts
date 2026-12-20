@@ -123,5 +123,7 @@ test('grupos: sincronizar trae nombres y miembros; +18 y #code por grupo', async
         assert.equal(g.miembros, 42);
         assert.ok(g.mas18 && g.code);
     }
+    assert.deepEqual(nx.gruposDeBot('principal'), [{ jid: '120363000000000999@g.us', nombre: 'Los Pros', miembros: 42 }], 'los grupos quedan guardados por bot');
+    assert.equal(nx.gruposDeBot('no-existe'), null);
     await nx.apagar();
 });

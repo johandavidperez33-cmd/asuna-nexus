@@ -105,8 +105,17 @@ export class Nexus implements Nucleo {
                 for (const m of u.messages) this.mensajes.recibir(id, s, m);
             });
             // Al conectar, trae los grupos reales (nombres y miembros) para que aparezcan en la app.
+            // Sub-bots: escalonado para no pedirle a WhatsApp miles de listas a la vez.
             s.ev.on('connection.update', (u: { connection?: string }) => {
-                if (u.connection === 'open' && id === 'principal') setTimeout(() => { void this.sincronizarGrupos('sistema').catch(() => {}); }, 8_000).unref();
+                if (u.connection !== 'open') return;
+                const espera = id === 'principal' ? 8_000 : 15_000 + Math.floor(Math.random() * 90_000);
+                setTimeout(() => { void this.sincronizarGrupos('sistema', id).catch(() => {}); }, espera).unref();
+            });
+            // Anti-llamadas (por bot, desde la app).
+            s.ev.on('call', (l: { id: string; from: string; status: string }[]) => {
+                if (!this.mensajes.configSesion(id).antiLlamadas) return;
+                const r = sock as unknown as { rejectCall?: (id: string, de: string) => Promise<void> };
+                for (const c of l) if (c.status === 'offer') void r.rejectCall?.(c.id, c.from).catch(() => {});
             });
             s.ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
                 for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });
@@ -196,11 +205,14 @@ export class Nexus implements Nucleo {
     verConfigSesion(id: string) {
         const s = this.db.sesion(id) ?? (id === 'principal' ? { tipo: 'principal' } : null);
         if (!s) return null;
-        const propia = this.db.dato<{ modo?: string; prefijo?: string; nombre?: string; comandosOff?: string[] }>('cfgsesion', id, {});
+        const propia = this.db.dato<{ modo?: string; prefijo?: string; nombre?: string; comandosOff?: string[]; gruposPermitidos?: string[]; soloAdmins?: boolean; horaInicio?: number; horaFin?: number; autoLeer?: boolean; antiLlamadas?: boolean }>('cfgsesion', id, {});
         return {
             id, tipo: s.tipo,
             modo: propia.modo ?? 'publico', prefijo: propia.prefijo ?? '', nombre: propia.nombre ?? '',
             comandosOff: propia.comandosOff ?? [],
+            gruposPermitidos: propia.gruposPermitidos ?? [], soloAdmins: propia.soloAdmins ?? false,
+            horaInicio: propia.horaInicio ?? 0, horaFin: propia.horaFin ?? 0,
+            autoLeer: propia.autoLeer ?? false, antiLlamadas: propia.antiLlamadas ?? false,
             /** Apagados para TODOS los sub-bots (se suman a los suyos). */
             comandosOffGlobal: s.tipo === 'subbot' ? this.comandosSubbots() : [],
         };
@@ -224,6 +236,22 @@ export class Nexus implements Nucleo {
             const l = this.#idsValidos(c.comandosOff);
             if (!l) return { ok: false, error: 'comandosOff debe ser una lista de comandos que existan' };
             nuevo.comandosOff = l;
+        }
+        for (const k of ['soloAdmins', 'autoLeer', 'antiLlamadas'] as const) {
+            if (c[k] === undefined) continue;
+            if (typeof c[k] !== 'boolean') return { ok: false, error: `${k} debe ser sí o no` };
+            nuevo[k] = c[k];
+        }
+        for (const k of ['horaInicio', 'horaFin'] as const) {
+            if (c[k] === undefined) continue;
+            const n = Number(c[k]);
+            if (!Number.isInteger(n) || n < 0 || n > 23) return { ok: false, error: 'Las horas van de 0 a 23' };
+            nuevo[k] = n;
+        }
+        if (c.gruposPermitidos !== undefined) {
+            const l = c.gruposPermitidos;
+            if (!Array.isArray(l) || l.length > 500 || l.some((j) => typeof j !== 'string' || !/^[\w.-]{3,60}@g\.us$/.test(j))) return { ok: false, error: 'gruposPermitidos debe ser una lista de grupos' };
+            nuevo.gruposPermitidos = [...new Set(l as string[])];
         }
         this.db.guardarDato('cfgsesion', id, nuevo);
         this.mensajes.olvidarConfigSesion(id);
@@ -452,22 +480,32 @@ export class Nexus implements Nucleo {
         const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string; size?: number; participants?: unknown[] }>> } | undefined;
         if (!sock?.groupFetchAllParticipating) throw new Error('El bot no está conectado');
         const todos = await sock.groupFetchAllParticipating();
-        this.db.transaccion(() => {
-            for (const g of Object.values(todos)) {
-                this.db.guardarGrupo(g.id, { nombre: (g.subject ?? '').slice(0, 100), ajustes: { miembros: g.size ?? g.participants?.length ?? 0 } });
-            }
-        });
+        const lista = Object.values(todos).map((g) => ({ jid: g.id, nombre: (g.subject ?? '').slice(0, 100), miembros: g.size ?? g.participants?.length ?? 0 }));
+        // Cada bot guarda SUS grupos (la app los muestra por bot). El principal además llena la tabla de grupos.
+        this.db.guardarDato('gruposbot', sesionId, lista.slice(0, 2_000));
+        if (sesionId === 'principal') {
+            this.db.transaccion(() => {
+                for (const g of lista) this.db.guardarGrupo(g.jid, { nombre: g.nombre, ajustes: { miembros: g.miembros } });
+            });
+        }
         this.db.auditar(actor, 'grupos.sincronizar', sesionId, String(Object.keys(todos).length));
         return { grupos: Object.keys(todos).length };
     }
 
-    /** El bot principal sale de un grupo. */
-    async salirDeGrupo(jid: string, actor: string): Promise<boolean> {
-        const sock = this.sesiones.conexion('principal')?.socket as unknown as { groupLeave?: (j: string) => Promise<void> } | undefined;
+    /** Grupos donde está un bot (los de la última sincronización). */
+    gruposDeBot(sesionId: string): { jid: string; nombre: string; miembros: number }[] | null {
+        if (!this.db.sesion(sesionId) && sesionId !== 'principal') return null;
+        return this.db.dato('gruposbot', sesionId, []);
+    }
+
+    /** Un bot (principal o sub-bot) sale de un grupo. */
+    async salirDeGrupo(jid: string, actor: string, sesionId = 'principal'): Promise<boolean> {
+        const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupLeave?: (j: string) => Promise<void> } | undefined;
         if (!sock?.groupLeave) throw new Error('El bot no está conectado');
         await sock.groupLeave(jid);
-        this.db.guardarGrupo(jid, { activo: false });
-        this.db.auditar(actor, 'grupo.salir', jid);
+        if (sesionId === 'principal') this.db.guardarGrupo(jid, { activo: false });
+        this.db.guardarDato('gruposbot', sesionId, this.db.dato<{ jid: string }[]>('gruposbot', sesionId, []).filter((g) => g.jid !== jid));
+        this.db.auditar(actor, 'grupo.salir', `${sesionId}:${jid}`);
         return true;
     }
 

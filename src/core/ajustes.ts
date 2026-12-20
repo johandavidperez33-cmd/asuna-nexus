@@ -33,8 +33,10 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'menu.pie', seccion: '📋 Menú', titulo: 'Pie del menú', ayuda: 'Texto final del menú.', tipo: 'texto', defecto: 'Asuna Nexus 2.0', largo: 40 },
     // IA
     { id: 'ia.activa', seccion: '🧠 Inteligencia artificial', titulo: 'IA encendida', ayuda: 'Apaga #ia, #resumen, #roast, #historia.', tipo: 'bool', defecto: true },
-    { id: 'ia.clave', seccion: '🧠 Inteligencia artificial', titulo: 'Clave de Claude (API key)', ayuda: 'De console.anthropic.com. No se vuelve a mostrar.', tipo: 'secreto', defecto: '', largo: 300 },
-    { id: 'ia.modelo', seccion: '🧠 Inteligencia artificial', titulo: 'Modelo', ayuda: 'Opus es el más listo; Haiku el más barato.', tipo: 'opcion', defecto: 'claude-opus-5-5', opciones: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
+    { id: 'ia.proveedor', seccion: '🧠 Inteligencia artificial', titulo: 'Proveedor', ayuda: 'Qué IA usar. "personalizado" = cualquier API compatible con OpenAI (pon la dirección abajo).', tipo: 'opcion', defecto: 'claude', opciones: ['claude', 'openai', 'gemini', 'deepseek', 'groq', 'openrouter', 'mistral', 'xai', 'personalizado'] },
+    { id: 'ia.clave', seccion: '🧠 Inteligencia artificial', titulo: 'Clave de la IA (API key)', ayuda: 'La del proveedor elegido. No se vuelve a mostrar.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.modelo', seccion: '🧠 Inteligencia artificial', titulo: 'Modelo', ayuda: 'Vacío = el de fábrica del proveedor. Ej: claude-haiku-5-5, gpt-4o-mini, gemini-2.0-flash.', tipo: 'texto', defecto: '', largo: 100 },
+    { id: 'ia.url', seccion: '🧠 Inteligencia artificial', titulo: 'Dirección de la API (solo personalizado)', ayuda: 'Ej: https://mi-servidor.com/v1 (Ollama, LM Studio, otro).', tipo: 'texto', defecto: '', largo: 200 },
     { id: 'ia.personalidad', seccion: '🧠 Inteligencia artificial', titulo: 'Personalidad', ayuda: 'Cómo habla Asuna.', tipo: 'textoLargo', defecto: '', largo: 2000 },
     { id: 'ia.largo', seccion: '🧠 Inteligencia artificial', titulo: 'Largo máximo de respuesta (tokens)', ayuda: 'Más = respuestas más largas y más caras.', tipo: 'numero', defecto: 1024, min: 128, max: 4096 },
     // Descargas
@@ -118,6 +120,7 @@ function validar(d: DefAjuste, v: unknown): boolean | string | number | { error:
             if (typeof v !== 'string') return { error: 'debe ser texto' };
             const t = v.replace(/\r/g, '').trim();
             if (t.length > (d.largo ?? 200)) return { error: `máximo ${d.largo} caracteres` };
+            if (d.id === 'ia.url' && t && !/^https?:\/\/[^\s]+$/.test(t)) return { error: 'debe empezar con https://' };
             if (d.id === 'general.prefijos') {
                 const l = t.split(',').map((x) => x.trim()).filter(Boolean);
                 if (!l.length || l.length > 5 || l.some((x) => x.length > 3)) return { error: 'de 1 a 5 prefijos de máximo 3 letras' };

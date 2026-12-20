@@ -45,8 +45,9 @@ export interface Nucleo {
     incidentes(limite: number): unknown;
     listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
     cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean;
-    sincronizarGrupos(actor: string): Promise<{ grupos: number }>;
-    salirDeGrupo(jid: string, actor: string): Promise<boolean>;
+    salirDeGrupo(jid: string, actor: string, sesionId?: string): Promise<boolean>;
+    gruposDeBot(sesionId: string): unknown[] | null;
+    sincronizarGrupos(actor: string, sesionId?: string): Promise<{ grupos: number }>;
     copias(): unknown;
     crearCopia(actor: string): Promise<unknown>;
     revocadosAntes(): number;
@@ -193,6 +194,19 @@ export class PuertaAdmin {
                 const r = this.#n.cambiarConfigSesion(m[1]!, await this.#leer(req), actor);
                 if (!r.ok) throw new ErrorHttp(r.codigo ?? 400, r.error);
                 return responder(200, this.#n.verConfigSesion(m[1]!));
+            }
+            if (metodo === 'GET' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/grupos$/))) {
+                const g = this.#n.gruposDeBot(m[1]!);
+                if (!g) throw new ErrorHttp(404, 'Sesión no encontrada');
+                return responder(200, { items: g });
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/grupos\/sincronizar$/))) {
+                try { return responder(200, await this.#n.sincronizarGrupos(actor, m[1]!)); } catch (e) { throw new ErrorHttp(409, (e as Error).message); }
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/grupos\/([\w.:@%-]{3,120})\/salir$/))) {
+                if (req.headers['x-confirmar'] !== 'salir') throw new ErrorHttp(428, 'Falta la confirmación (cabecera X-Confirmar: salir)');
+                try { await this.#n.salirDeGrupo(decodeURIComponent(m[2]!), actor, m[1]!); } catch (e) { throw new ErrorHttp(409, (e as Error).message); }
+                return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/subbots/comandos') return responder(200, { comandosOff: this.#n.comandosSubbots() });
             if (metodo === 'PUT' && ruta === '/v1/subbots/comandos') {

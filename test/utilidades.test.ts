@@ -91,6 +91,26 @@ test('IA: sin clave avisa; con clave manda la petición correcta a Claude', asyn
     await nx.apagar();
 });
 
+test('IA: otro proveedor (compatible con OpenAI) desde la app', async (t) => {
+    const { nx, s, decir } = banco();
+    assert.ok(nx.ajustes.cambiar({ 'ia.proveedor': 'groq', 'ia.clave': 'gsk-prueba', 'ia.modelo': '' }).ok);
+    assert.equal(nx.ajustes.cambiar({ 'ia.url': 'ftp://raro' }).ok, false, 'dirección rara rechazada');
+    const pedidas = internetFalso(t, [[/api\.groq\.com\/openai\/v1\/chat\/completions/, { choices: [{ message: { content: 'Hola desde Groq 🌹' }, finish_reason: 'stop' }] }]]);
+    await decir('#ia hola', U(33));
+    await esperar(50);
+    assert.ok(s.enviados.some((e) => /Hola desde Groq/.test(String(e.contenido.text))));
+    assert.match(pedidas[0]!, /"model":"llama-3\.3-70b-versatile"/);
+    assert.match(pedidas[0]!, /"role":"system"/);
+    assert.doesNotMatch(pedidas[0]!, /gsk-prueba/);
+    assert.ok(nx.ajustes.cambiar({ 'ia.proveedor': 'personalizado', 'ia.url': 'https://mi-ia.ejemplo/v1/', 'ia.modelo': 'llama3' }).ok);
+    const p2 = internetFalso(t, [[/mi-ia\.ejemplo\/v1\/chat\/completions/, { choices: [{ message: { content: 'Hola propio' } }] }]]);
+    await decir('#ia hola', U(34));
+    await esperar(50);
+    assert.ok(s.enviados.some((e) => /Hola propio/.test(String(e.contenido.text))));
+    assert.match(p2[0]!, /"model":"llama3"/);
+    await nx.apagar();
+});
+
 test('#resumen usa los mensajes recientes del grupo', async (t) => {
     const { nx, decir } = banco();
     process.env.ANTHROPIC_API_KEY = 'x';
@@ -221,5 +241,31 @@ test('modo del bot: pausa, solo grupos, prefijo propio y comandos apagados (el O
         assert.equal(c.prefijo, '$');
         assert.deepEqual(c.comandosOff, ['ping']);
         void OWN;
+    } finally { await nx.apagar(); }
+});
+
+test('sub-bot avanzado: solo admins, grupos permitidos, horario y validación', async () => {
+    const { nx, decir } = banco();
+    try {
+        const { enHorario } = await import('../src/messages/engine.ts');
+        // 15:00 UTC = 10:00 en Colombia
+        const diez = new Date(Date.UTC(2026, 0, 1, 15));
+        assert.ok(enHorario(0, 0, diez), 'iguales = todo el día');
+        assert.ok(enHorario(8, 22, diez));
+        assert.ok(!enHorario(12, 18, diez));
+        assert.ok(enHorario(22, 11, diez), 'cruza la medianoche');
+        assert.equal(nx.cambiarConfigSesion('principal', { horaInicio: 30 }, 't').ok, false);
+        assert.equal(nx.cambiarConfigSesion('principal', { soloAdmins: 'si' }, 't').ok, false);
+        assert.equal(nx.cambiarConfigSesion('principal', { gruposPermitidos: ['no-es-grupo'] }, 't').ok, false);
+
+        assert.ok(nx.cambiarConfigSesion('principal', { soloAdmins: true, autoLeer: true, antiLlamadas: true }, 't').ok);
+        assert.match(await decir('#dado', 'normal@s.whatsapp.net'), /solo atiende a los \*admins\*/);
+        assert.match(await decir('#dado', 'admin@s.whatsapp.net'), /🎲/);
+        assert.ok(nx.cambiarConfigSesion('principal', { soloAdmins: false, gruposPermitidos: ['120363000000000777@g.us'] }, 't').ok);
+        assert.equal(await decir('#dado', '573000000170@s.whatsapp.net'), '', 'grupo no permitido: no responde');
+        assert.match(await decir('#dado', '573000000171@s.whatsapp.net', { chat: '120363000000000777@g.us' }), /🎲/);
+        const c = nx.verConfigSesion('principal')!;
+        assert.ok(c.autoLeer && c.antiLlamadas);
+        assert.deepEqual(c.gruposPermitidos, ['120363000000000777@g.us']);
     } finally { await nx.apagar(); }
 });
