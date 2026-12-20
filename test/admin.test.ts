@@ -175,3 +175,17 @@ test('API: ajustes por secciones; la clave nunca vuelve; valores malos se rechaz
     assert.ok(!JSON.stringify(r.json).includes('sk-ant-secreta'), 'la clave no sale por la API');
     assert.equal((r.json as typeof j).ajustes.find((x) => x.id === 'general.prefijos')!.valor, '#,!');
 });
+
+test('API: configuración de cada bot y comandos prohibidos para todos los sub-bots', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const c = await pedir('/v1/sesiones/principal/config', { metodo: 'PATCH', token, cuerpo: { modo: 'grupos', nombre: 'Asuna' } });
+    assert.equal(c.estado, 200);
+    assert.equal(c.json.modo, 'grupos');
+    assert.equal((await pedir('/v1/sesiones/principal/config', { metodo: 'PATCH', token, cuerpo: { prefijo: 'muy largo' } })).estado, 400);
+    assert.equal((await pedir('/v1/sesiones/nada/config', { token })).estado, 404);
+    const g = await pedir('/v1/subbots/comandos', { metodo: 'PUT', token, cuerpo: { comandosOff: ['ping'] } });
+    assert.deepEqual(g.json.comandosOff, ['ping']);
+    const pl = (await pedir('/v1/plugins', { token })).json as { lista?: { id: string; categoria: string }[] };
+    assert.ok((pl.lista ?? (pl as unknown as { id: string; categoria: string }[])).some?.((p) => p.id === 'ping' && p.categoria === 'Herramientas'));
+});

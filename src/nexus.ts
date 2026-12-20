@@ -186,6 +186,62 @@ export class Nexus implements Nucleo {
 
     verAjustes() { return this.ajustes.paraApp(); }
 
+    verConfigSesion(id: string) {
+        const s = this.db.sesion(id) ?? (id === 'principal' ? { tipo: 'principal' } : null);
+        if (!s) return null;
+        const propia = this.db.dato<{ modo?: string; prefijo?: string; nombre?: string; comandosOff?: string[] }>('cfgsesion', id, {});
+        return {
+            id, tipo: s.tipo,
+            modo: propia.modo ?? 'publico', prefijo: propia.prefijo ?? '', nombre: propia.nombre ?? '',
+            comandosOff: propia.comandosOff ?? [],
+            /** Apagados para TODOS los sub-bots (se suman a los suyos). */
+            comandosOffGlobal: s.tipo === 'subbot' ? this.comandosSubbots() : [],
+        };
+    }
+
+    cambiarConfigSesion(id: string, c: Record<string, unknown>, actor: string): { ok: true } | { ok: false; error: string; codigo?: number } {
+        if (!this.db.sesion(id) && id !== 'principal') return { ok: false, error: 'Sesión no encontrada', codigo: 404 };
+        const actual = this.db.dato<Record<string, unknown>>('cfgsesion', id, {});
+        const nuevo = { ...actual };
+        if (c.modo !== undefined) {
+            if (!['publico', 'privado', 'grupos', 'chats', 'pausa'].includes(String(c.modo))) return { ok: false, error: 'Modo inválido (publico, privado, grupos, chats, pausa)' };
+            nuevo.modo = c.modo;
+        }
+        if (c.prefijo !== undefined) {
+            const p = String(c.prefijo).trim();
+            if (p.length > 3 || /\s/.test(p)) return { ok: false, error: 'El prefijo es de máximo 3 caracteres, sin espacios' };
+            nuevo.prefijo = p;
+        }
+        if (c.nombre !== undefined) nuevo.nombre = String(c.nombre).trim().slice(0, 40);
+        if (c.comandosOff !== undefined) {
+            const l = this.#idsValidos(c.comandosOff);
+            if (!l) return { ok: false, error: 'comandosOff debe ser una lista de comandos que existan' };
+            nuevo.comandosOff = l;
+        }
+        this.db.guardarDato('cfgsesion', id, nuevo);
+        this.mensajes.olvidarConfigSesion(id);
+        this.db.auditar(actor, 'sesion.config', id, Object.keys(c).join(','));
+        return { ok: true };
+    }
+
+    comandosSubbots(): string[] { return this.db.dato<string[]>('cfgsesion', '*subbots', []); }
+
+    cambiarComandosSubbots(ids: unknown, actor: string): { ok: true } | { ok: false; error: string } {
+        const l = this.#idsValidos(ids);
+        if (!l) return { ok: false, error: 'comandosOff debe ser una lista de comandos que existan' };
+        this.db.guardarDato('cfgsesion', '*subbots', l);
+        this.mensajes.olvidarConfigSesion();
+        this.db.auditar(actor, 'subbots.comandos', String(l.length));
+        return { ok: true };
+    }
+
+    #idsValidos(v: unknown): string[] | null {
+        if (!Array.isArray(v) || v.length > 2_000) return null;
+        const existen = new Set(this.plugins.fichas().map((f) => f.id));
+        const l = [...new Set(v.map(String))];
+        return l.every((x) => existen.has(x)) ? l : null;
+    }
+
     cambiarAjustes(c: Record<string, unknown>, actor: string) {
         const r = this.ajustes.cambiar(c);
         // En la auditoría va qué se cambió, nunca el valor de una clave.

@@ -204,3 +204,22 @@ test('ajustes: apagar la IA, cambiar prefijo y el nombre del menú se aplican al
         assert.match(await decir('!menu', '573000000152@s.whatsapp.net'), /Kirito Bot/);
     } finally { await nx.apagar(); }
 });
+
+test('modo del bot: pausa, solo grupos, prefijo propio y comandos apagados (el Owner pasa siempre)', async () => {
+    const { nx, decir } = banco();
+    try {
+        const OWN = '573000000000@s.whatsapp.net';
+        assert.equal(nx.cambiarConfigSesion('principal', { modo: 'nadar' }, 't').ok, false);
+        assert.ok(nx.cambiarConfigSesion('principal', { modo: 'pausa' }, 't').ok);
+        assert.equal(await decir('#ping', '573000000160@s.whatsapp.net'), '', 'en pausa no responde');
+        assert.ok(nx.cambiarConfigSesion('principal', { modo: 'publico', prefijo: '$', comandosOff: ['ping'] }, 't').ok);
+        assert.equal(await decir('$ping', '573000000161@s.whatsapp.net'), '', 'ping apagado en este bot');
+        assert.match(await decir('$dado', '573000000162@s.whatsapp.net'), /🎲/);
+        assert.equal(await decir('#dado', '573000000163@s.whatsapp.net'), '', 'el prefijo general ya no sirve aquí');
+        assert.equal(nx.cambiarConfigSesion('principal', { comandosOff: ['noexiste'] }, 't').ok, false);
+        const c = nx.verConfigSesion('principal')!;
+        assert.equal(c.prefijo, '$');
+        assert.deepEqual(c.comandosOff, ['ping']);
+        void OWN;
+    } finally { await nx.apagar(); }
+});

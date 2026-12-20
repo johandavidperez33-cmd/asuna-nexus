@@ -42,6 +42,17 @@ export function buscarMedio(m: Record<string, any> | null | undefined): { clave:
     return citado ? buscarMedio(citado) : null;
 }
 
+export type ModoBot = 'publico' | 'privado' | 'grupos' | 'chats' | 'pausa';
+export interface ConfigSesion {
+    modo: ModoBot;
+    /** Prefijo propio de este bot ('' = los generales). */
+    prefijo: string;
+    nombre: string;
+    /** Comandos (id de plugin) que este bot no atiende. */
+    comandosOff: string[];
+    dueno: string;
+}
+
 export interface OpcionesMotor {
     prefijos: string[];
     owners: string[];
@@ -162,7 +173,8 @@ export class MotorMensajes {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
         }
-        const prefijo = this.#o.prefijos.find((p) => texto.startsWith(p));
+        const cfg = this.configSesion(sesionId);
+        const prefijo = (cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos).find((p) => texto.startsWith(p));
         if (esGrupoAct && texto && msg.key.participant) {
             const l = this.#recientes.get(chat) ?? [];
             l.push({ n: (msg.pushName ?? numeroDe(msg.key.participant)).slice(0, 40), t: texto.slice(0, 300) });
@@ -178,6 +190,20 @@ export class MotorMensajes {
         if (!ficha) return;
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
+        // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
+        // no puede, otro bot del grupo lo atiende.
+        {
+            const quien = (esGrupoAct ? msg.key.participant : chat) ?? '';
+            const owner = this.#o.owners.includes(numeroDe(quien));
+            const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
+            if (!owner) {
+                if (cfg.modo === 'pausa') return;
+                if (cfg.modo === 'privado' && !dueno) return;
+                if (cfg.modo === 'grupos' && !esGrupoAct) return;
+                if (cfg.modo === 'chats' && esGrupoAct) return;
+                if (cfg.comandosOff.includes(ficha.id)) return;
+            }
+        }
 
         // El mismo mensaje llega a cada bot del grupo: solo lo atiende el primero.
         const clave = `${chat}|${msg.key.id ?? ''}`;
@@ -340,6 +366,32 @@ export class MotorMensajes {
     }
 
     #privado = true;
+    #cfgSesiones = new Map<string, ConfigSesion>();
+
+    /**
+     * Configuración de un bot (principal o sub-bot): modo, prefijo propio y comandos apagados.
+     * Los comandos apagados "para todos los sub-bots" se suman a los propios. En RAM; la app la invalida al cambiarla.
+     */
+    configSesion(id: string): ConfigSesion {
+        const c = this.#cfgSesiones.get(id);
+        if (c) return c;
+        const propia = this.#db.dato<Partial<ConfigSesion>>('cfgsesion', id, {});
+        const sesion = this.#db.sesion(id);
+        const global = sesion?.tipo === 'subbot' ? this.#db.dato<string[]>('cfgsesion', '*subbots', []) : [];
+        const r: ConfigSesion = {
+            modo: propia.modo ?? 'publico',
+            prefijo: propia.prefijo ?? '',
+            nombre: propia.nombre ?? '',
+            comandosOff: [...new Set([...(propia.comandosOff ?? []), ...global])],
+            dueno: sesion?.dueno ?? '',
+        };
+        if (this.#cfgSesiones.size > 20_000) this.#cfgSesiones.clear();
+        this.#cfgSesiones.set(id, r);
+        return r;
+    }
+
+    olvidarConfigSesion(id?: string): void { if (id) this.#cfgSesiones.delete(id); else this.#cfgSesiones.clear(); }
+
 
     /** Ajustes que el Owner cambia desde la app (se aplican al instante). */
     fijarAjustes(a: { prefijos: string[]; maxPorUsuario: number; privado: boolean }): void {

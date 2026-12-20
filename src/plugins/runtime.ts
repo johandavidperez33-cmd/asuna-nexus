@@ -110,6 +110,10 @@ interface Estado {
 }
 
 export interface MetricasPlugin {
+    nombre: string;
+    categoria: string;
+    descripcion: string;
+    permiso: Permiso;
     id: string;
     version: string;
     activo: boolean;
@@ -193,6 +197,10 @@ export class MotorPlugins {
         return [...this.#porId.values()].map((e) => ({
             id: e.registro.ficha.id,
             version: e.registro.ficha.version,
+            nombre: e.registro.ficha.nombres[0] ?? e.registro.ficha.id,
+            categoria: e.registro.ficha.categoria,
+            descripcion: e.registro.ficha.descripcion,
+            permiso: e.registro.ficha.permiso,
             activo: e.activo,
             cargado: !!e.modulo,
             usos: e.usos,

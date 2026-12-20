@@ -28,6 +28,10 @@ export interface Nucleo {
     recursos(): Record<string, unknown>;
     cambiarPerfil(perfil: string, actor: string): boolean;
     verAjustes(): unknown;
+    verConfigSesion(id: string): unknown;
+    cambiarConfigSesion(id: string, c: Record<string, unknown>, actor: string): { ok: true } | { ok: false; error: string; codigo?: number };
+    comandosSubbots(): string[];
+    cambiarComandosSubbots(ids: unknown, actor: string): { ok: true } | { ok: false; error: string };
     cambiarAjustes(c: Record<string, unknown>, actor: string): { ok: true; ids: string[] } | { ok: false; error: string };
     listarSesiones(q: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): unknown;
     accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
@@ -177,6 +181,22 @@ export class PuertaAdmin {
                 const r = this.#n.cambiarAjustes(await this.#leer(req), actor);
                 if (!r.ok) throw new ErrorHttp(400, r.error);
                 return responder(200, this.#n.verAjustes());
+            }
+            if (metodo === 'GET' && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/config$/))) {
+                const c = this.#n.verConfigSesion(m[1]!);
+                if (!c) throw new ErrorHttp(404, 'Sesión no encontrada');
+                return responder(200, c);
+            }
+            if ((metodo === 'PATCH' || metodo === 'PUT') && (m = ruta.match(/^\/v1\/sesiones\/([\w-]{1,40})\/config$/))) {
+                const r = this.#n.cambiarConfigSesion(m[1]!, await this.#leer(req), actor);
+                if (!r.ok) throw new ErrorHttp(r.codigo ?? 400, r.error);
+                return responder(200, this.#n.verConfigSesion(m[1]!));
+            }
+            if (metodo === 'GET' && ruta === '/v1/subbots/comandos') return responder(200, { comandosOff: this.#n.comandosSubbots() });
+            if (metodo === 'PUT' && ruta === '/v1/subbots/comandos') {
+                const r = this.#n.cambiarComandosSubbots((await this.#leer(req)).comandosOff, actor);
+                if (!r.ok) throw new ErrorHttp(400, r.error);
+                return responder(200, { comandosOff: this.#n.comandosSubbots() });
             }
             if (metodo === 'GET' && ruta === '/v1/sesiones') {
                 return responder(200, this.#n.listarSesiones({ cursor: q.get('cursor'), limite, estado: q.get('estado') ?? undefined, tipo: q.get('tipo') ?? undefined }));
