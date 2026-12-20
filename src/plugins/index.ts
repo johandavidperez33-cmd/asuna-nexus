@@ -41,7 +41,7 @@ const TODOS: Registro[] = [
         cargar: () => import('./builtin/ping.ts'),
     },
     {
-        ficha: { id: 'menu', version: '1.0.0', nombres: ['menu', 'menú', 'help', 'ayuda'], descripcion: 'Muestra los comandos.', uso: 'menu', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 5_000 },
+        ficha: { id: 'menu', version: '1.0.0', nombres: ['menu', 'menú', 'help', 'ayuda', ...Array.from({ length: 12 }, (_, i) => String(i + 1)), ...Array.from({ length: 9 }, (_, i) => '0' + (i + 1))], descripcion: 'Muestra los comandos.', uso: 'menu', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 5_000 },
         cargar: () => import('./builtin/menu.ts'),
     },
     {

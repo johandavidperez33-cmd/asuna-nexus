@@ -54,11 +54,15 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         return partes.join('\n');
     };
 
-    const pedido = quitarTildes(ctx.args.join(' '));
+    const buscar = (t: string) => {
+        const q = quitarTildes(t.trim()).replace(/^[#.!/]/, '');
+        if (!q) return undefined;
+        if (/^\d+$/.test(q)) return visibles[Number(q) - 1];
+        return visibles.find((x) => quitarTildes(x.n) === q) ?? visibles.find((x) => quitarTildes(x.n).includes(q)) ?? visibles.find((x) => x.cats.some((c) => quitarTildes(c).includes(q)));
+    };
+    const pedido = /^\d+$/.test(ctx.comando) ? ctx.comando : quitarTildes(ctx.args.join(' '));
     if (pedido) {
-        const n = Number(pedido);
-        const s = Number.isInteger(n) ? visibles[n - 1]
-            : visibles.find((x) => quitarTildes(x.n).includes(pedido) || x.cats.some((c) => quitarTildes(c).includes(pedido)));
+        const s = buscar(pedido);
         if (!s) return ctx.responder(`🔎 No existe esa sección. Escribe *${ctx.prefijo}menu* para verlas.`);
         return ctx.responder(seccion(s));
     }
@@ -91,10 +95,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     if (banner) await ctx.enviar({ image: banner, caption: texto, mentions: [ctx.remitente] });
     else await ctx.responder(texto, [ctx.remitente]);
 
-    ctx.escuchar(`menu:${ctx.remitente}`, 120_000, async (r) => {
-        if (r.remitente !== ctx.remitente) return false;
-        const n = Number(r.texto.trim());
-        const s = Number.isInteger(n) ? visibles[n - 1] : undefined;
+    ctx.escuchar('menu', 300_000, async (r) => {
+        if (r.texto.length > 25) return false;
+        const s = buscar(r.texto);
         if (!s) return false;
         await r.responder(seccion(s));
         return true;
