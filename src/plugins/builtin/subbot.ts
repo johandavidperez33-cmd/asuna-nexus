@@ -8,7 +8,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         if (!permitido) return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Pídelo en el grupo oficial del bot.');
     }
     // Se vincula el número de quien escribe; el Owner puede indicar otro.
-    const numero = ctx.esOwner && ctx.args[0] ? ctx.args[0].replace(/\D/g, '') : ctx.numero;
+    const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
+    if (!numero) return ctx.responder('No pude identificar tu teléfono. Intenta #code por privado o pide ayuda al administrador.');
+    if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     await ctx.reaccionar('⏳');
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
