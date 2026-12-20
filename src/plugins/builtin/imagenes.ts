@@ -10,7 +10,7 @@ const FUENTE_NORMAL = process.env.NEXUS_FUENTE_NORMAL || '/usr/share/fonts/truet
 const packDe = (ctx: Contexto) => ctx.db.dato<string>('packNombre', ctx.remitente, '') || 'Asuna Nexus';
 
 /** Texto seguro para drawtext: sin comillas ni barras (rompen el filtro), sin saltos raros. */
-const seguro = (s: string) => s.replace(/['\\]/g, '’').replace(/[\r\t]/g, ' ').replace(/[^\S\n]+/g, ' ');
+const seguro = (s: string) => s.replace(/['\\]/g, '’').replace(/:/g, '∶').replace(/[\r\t]/g, ' ').replace(/[^\S\n]+/g, ' ');
 
 /** Parte el texto en líneas de máx. `ancho` caracteres. */
 export function partir(texto: string, ancho: number, maxLineas = 8): string[] {
