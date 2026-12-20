@@ -156,3 +156,22 @@ test('API: incidentes, grupos y copias', async (t) => {
     assert.equal(c.estado, 201);
     assert.equal((await pedir('/v1/copias', { token })).json.items.length, 1);
 });
+
+test('API: ajustes por secciones; la clave nunca vuelve; valores malos se rechazan', async (t) => {
+    const { pedir } = await levantar(t);
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const a = await pedir('/v1/ajustes', { token });
+    assert.equal(a.estado, 200);
+    const j = a.json as { secciones: string[]; ajustes: { id: string; valor: unknown; puesto?: boolean }[] };
+    assert.ok(j.secciones.length >= 5);
+    assert.equal(j.ajustes.find((x) => x.id === 'ia.activa')!.valor, true);
+    assert.equal((await pedir('/v1/ajustes', { metodo: 'PATCH', token, cuerpo: { 'general.limite': 999 } })).estado, 400);
+    assert.equal((await pedir('/v1/ajustes', { metodo: 'PATCH', token, cuerpo: { 'no.existe': 1 } })).estado, 400);
+    const r = await pedir('/v1/ajustes', { metodo: 'PATCH', token, cuerpo: { 'ia.clave': 'sk-ant-secreta', 'ia.activa': false, 'general.prefijos': '#, !' } });
+    assert.equal(r.estado, 200);
+    const k = (r.json as typeof j).ajustes.find((x) => x.id === 'ia.clave')!;
+    assert.equal(k.valor, '');
+    assert.equal(k.puesto, true);
+    assert.ok(!JSON.stringify(r.json).includes('sk-ant-secreta'), 'la clave no sale por la API');
+    assert.equal((r.json as typeof j).ajustes.find((x) => x.id === 'general.prefijos')!.valor, '#,!');
+});

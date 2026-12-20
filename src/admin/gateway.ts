@@ -12,6 +12,8 @@ export interface Nucleo {
     resumen(): Record<string, unknown>;
     recursos(): Record<string, unknown>;
     cambiarPerfil(perfil: string, actor: string): boolean;
+    verAjustes(): unknown;
+    cambiarAjustes(c: Record<string, unknown>, actor: string): { ok: true; ids: string[] } | { ok: false; error: string };
     listarSesiones(q: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): unknown;
     accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
     crearSubbot(numero: string, actor: string): Promise<{ codigo: string; sesionId: string }>;
@@ -154,6 +156,12 @@ export class PuertaAdmin {
                 const c = await this.#leer(req);
                 if (typeof c.perfil !== 'string' || !this.#n.cambiarPerfil(c.perfil, actor)) throw new ErrorHttp(400, 'Perfil inválido (ahorro, equilibrado, alto, adaptativo)');
                 return responder(200, this.#n.recursos());
+            }
+            if (metodo === 'GET' && ruta === '/v1/ajustes') return responder(200, this.#n.verAjustes());
+            if ((metodo === 'PATCH' || metodo === 'PUT') && ruta === '/v1/ajustes') {
+                const r = this.#n.cambiarAjustes(await this.#leer(req), actor);
+                if (!r.ok) throw new ErrorHttp(400, r.error);
+                return responder(200, this.#n.verAjustes());
             }
             if (metodo === 'GET' && ruta === '/v1/sesiones') {
                 return responder(200, this.#n.listarSesiones({ cursor: q.get('cursor'), limite, estado: q.get('estado') ?? undefined, tipo: q.get('tipo') ?? undefined }));

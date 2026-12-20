@@ -192,6 +192,7 @@ export class MotorMensajes {
         const numero = numeroDe(remitente);
         const esOwner = this.#o.owners.includes(numero);
 
+        if (!esGrupo && !esOwner && !this.#privado) return;
         if (!esOwner && !this.#dentroDelLimite(remitente)) { this.#stats.limitados++; return; }
 
         const usuario = this.#db.usuario(remitente);
@@ -336,6 +337,15 @@ export class MotorMensajes {
             this.#miembros.set(chat, ids);
             return ids;
         } catch { return []; }
+    }
+
+    #privado = true;
+
+    /** Ajustes que el Owner cambia desde la app (se aplican al instante). */
+    fijarAjustes(a: { prefijos: string[]; maxPorUsuario: number; privado: boolean }): void {
+        this.#o.prefijos = a.prefijos;
+        this.#o.maxPorUsuario = a.maxPorUsuario;
+        this.#privado = a.privado;
     }
 
     #dentroDelLimite(remitente: string): boolean {

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Contexto } from '../runtime.ts';
+import { ajuste } from '../../core/ajustes.ts';
 
 const quitarTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const BANNER = new URL('../../../assets/banner.jpg', import.meta.url);
@@ -31,6 +32,8 @@ const fecha = () => {
 
 /** #menu → menú principal con banner. #menu 3 / #menu juegos (o responder el número) → esa sección. */
 export async function ejecutar(ctx: Contexto): Promise<void> {
+    const nombre = String(ajuste('general.nombre'));
+    const pie = String(ajuste('menu.pie'));
     const porCategoria = new Map<string, string[]>();
     for (const f of ctx.servicios.listarPlugins()) {
         if (f.permiso === 'owner' && !ctx.esOwner) continue;
@@ -50,7 +53,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
             if (!l?.length) continue;
             partes.push('│', `│ 🥀 _${c}_`, ...l);
         }
-        partes.push('╰──────── ❀ ────────╯', `> 🌹 *Asuna Nexus 2.0*`);
+        partes.push('╰──────── ❀ ────────╯', `> 🌹 *${pie}*`);
         return partes.join('\n');
     };
 
@@ -69,12 +72,12 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
 
     const { hora, dia } = fecha();
     const texto = [
-        '╭──── [ 🤖 *Asuna Nexus 2.0* 🤖 ] ────╮',
+        `╭──── [ 🤖 *${nombre}* 🤖 ] ────╮`,
         `│ 👋 *¡Hola, ${ctx.nombre || 'amor'}!*`,
-        '│ Bienvenid@ a *Asuna Nexus* ✨',
+        `│ Bienvenid@ a *${nombre}* ✨`,
         '│',
         `│ 👤 Usuario: @${ctx.numero}`,
-        '│ 🌎 País: 🇨🇴 Colombia',
+        `│ 🌎 País: ${ajuste('menu.pais')}`,
         `│ 🕒 Hora: ${hora}`,
         `│ 📅 Fecha: ${dia}`,
         '│ 📡 Estado: 🟢 En línea',
@@ -88,11 +91,11 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '   ✦ Responde con el *número* de la opción.',
         '╚══════════════════════╝',
         '',
-        '        🌹 ✦ *Asuna Nexus 2.0* ✦ 🌹',
+        `        🌹 ✦ *${pie}* ✦ 🌹`,
     ].join('\n');
 
-    if (banner === undefined) banner = await readFile(BANNER).catch(() => null);
-    if (banner) await ctx.enviar({ image: banner, caption: texto, mentions: [ctx.remitente] });
+    if (ajuste<boolean>('menu.banner') && banner === undefined) banner = await readFile(BANNER).catch(() => null);
+    if (banner && ajuste<boolean>('menu.banner')) await ctx.enviar({ image: banner, caption: texto, mentions: [ctx.remitente] });
     else await ctx.responder(texto, [ctx.remitente]);
 
     ctx.escuchar('menu', 300_000, async (r) => {

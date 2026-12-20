@@ -1,0 +1,126 @@
+// Ajustes del bot que el Owner cambia desde la app (sin tocar el servidor).
+// Cada ajuste se declara UNA vez aquí con su sección, tipo, valor por defecto y límites.
+// La app pide este catálogo y dibuja sola las secciones: agregar un ajuste aquí lo hace aparecer en la app.
+// Los valores se guardan en la tabla `ajustes` de la base (clave "cfg.<id>").
+
+import type { Almacen } from '../storage/db.ts';
+
+export type TipoAjuste = 'bool' | 'texto' | 'textoLargo' | 'numero' | 'secreto' | 'opcion';
+
+export interface DefAjuste {
+    id: string;
+    seccion: string;
+    titulo: string;
+    ayuda: string;
+    tipo: TipoAjuste;
+    defecto: boolean | string | number;
+    min?: number;
+    max?: number;
+    opciones?: string[];
+    /** Máximo de caracteres para textos. */
+    largo?: number;
+}
+
+export const CATALOGO: DefAjuste[] = [
+    // General
+    { id: 'general.nombre', seccion: '⚙️ General', titulo: 'Nombre del bot', ayuda: 'Sale en el menú y en los mensajes.', tipo: 'texto', defecto: 'Asuna Nexus', largo: 40 },
+    { id: 'general.prefijos', seccion: '⚙️ General', titulo: 'Prefijos', ayuda: 'Separados por coma. Ej: #,.,!', tipo: 'texto', defecto: '#,.,!', largo: 20 },
+    { id: 'general.privado', seccion: '⚙️ General', titulo: 'Responder en privado', ayuda: 'Si se apaga, solo responde en grupos (al Owner siempre).', tipo: 'bool', defecto: true },
+    { id: 'general.limite', seccion: '⚙️ General', titulo: 'Comandos por persona (cada 10 s)', ayuda: 'Frena el spam.', tipo: 'numero', defecto: 8, min: 1, max: 60 },
+    // Menú
+    { id: 'menu.banner', seccion: '📋 Menú', titulo: 'Mostrar banner', ayuda: 'La imagen de arriba del menú.', tipo: 'bool', defecto: true },
+    { id: 'menu.pais', seccion: '📋 Menú', titulo: 'País', ayuda: 'Texto de la línea País.', tipo: 'texto', defecto: '🇨🇴 Colombia', largo: 40 },
+    { id: 'menu.pie', seccion: '📋 Menú', titulo: 'Pie del menú', ayuda: 'Texto final del menú.', tipo: 'texto', defecto: 'Asuna Nexus 2.0', largo: 40 },
+    // IA
+    { id: 'ia.activa', seccion: '🧠 Inteligencia artificial', titulo: 'IA encendida', ayuda: 'Apaga #ia, #resumen, #roast, #historia.', tipo: 'bool', defecto: true },
+    { id: 'ia.clave', seccion: '🧠 Inteligencia artificial', titulo: 'Clave de Claude (API key)', ayuda: 'De console.anthropic.com. No se vuelve a mostrar.', tipo: 'secreto', defecto: '', largo: 300 },
+    { id: 'ia.modelo', seccion: '🧠 Inteligencia artificial', titulo: 'Modelo', ayuda: 'Opus es el más listo; Haiku el más barato.', tipo: 'opcion', defecto: 'claude-opus-5-5', opciones: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
+    { id: 'ia.personalidad', seccion: '🧠 Inteligencia artificial', titulo: 'Personalidad', ayuda: 'Cómo habla Asuna.', tipo: 'textoLargo', defecto: '', largo: 2000 },
+    { id: 'ia.largo', seccion: '🧠 Inteligencia artificial', titulo: 'Largo máximo de respuesta (tokens)', ayuda: 'Más = respuestas más largas y más caras.', tipo: 'numero', defecto: 1024, min: 128, max: 4096 },
+    // Descargas
+    { id: 'descargas.activas', seccion: '📥 Descargas', titulo: 'Descargas encendidas', ayuda: 'Apaga #play, #video, #dl…', tipo: 'bool', defecto: true },
+    { id: 'descargas.caratula', seccion: '📥 Descargas', titulo: 'Carátula en la música', ayuda: 'Manda la portada antes del audio.', tipo: 'bool', defecto: true },
+    { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Canciones o videos más largos se rechazan.', tipo: 'numero', defecto: 20, min: 1, max: 60 },
+    // GIF
+    { id: 'gif.activos', seccion: '🎞️ GIF y juegos', titulo: 'GIF animados', ayuda: 'En reacciones y juegos. Apagado = solo texto (más rápido).', tipo: 'bool', defecto: true },
+];
+
+const POR_ID = new Map(CATALOGO.map((d) => [d.id, d]));
+let actual: Ajustes | null = null;
+
+/** Lee un ajuste (o su valor por defecto si el bot aún no arrancó, p. ej. en pruebas sueltas). */
+export function ajuste<T extends boolean | string | number>(id: string): T {
+    if (actual) return actual.leer(id) as T;
+    return POR_ID.get(id)!.defecto as T;
+}
+
+export class Ajustes {
+    #db: Almacen;
+    #cache = new Map<string, boolean | string | number>();
+    #oyentes: ((ids: string[]) => void)[] = [];
+
+    constructor(db: Almacen) {
+        this.#db = db;
+        for (const d of CATALOGO) this.#cache.set(d.id, db.ajuste('cfg.' + d.id, d.defecto));
+        actual = this;
+    }
+
+    leer(id: string): boolean | string | number {
+        const d = POR_ID.get(id);
+        if (!d) throw new Error(`Ajuste desconocido: ${id}`);
+        return this.#cache.get(id) ?? d.defecto;
+    }
+
+    alCambiar(fn: (ids: string[]) => void): void { this.#oyentes.push(fn); }
+
+    /** Catálogo + valores para la app. Los secretos nunca salen: solo si están puestos. */
+    paraApp(): { secciones: string[]; ajustes: (DefAjuste & { valor: unknown; puesto?: boolean })[] } {
+        const ajustes = CATALOGO.map((d) => {
+            const v = this.leer(d.id);
+            return d.tipo === 'secreto' ? { ...d, defecto: '', valor: '', puesto: !!v } : { ...d, valor: v };
+        });
+        return { secciones: [...new Set(CATALOGO.map((d) => d.seccion))], ajustes };
+    }
+
+    /** Valida y guarda. Devuelve el error del primer valor inválido (y no guarda nada). */
+    cambiar(cambios: Record<string, unknown>): { ok: true; ids: string[] } | { ok: false; error: string } {
+        const limpios: [string, boolean | string | number][] = [];
+        for (const [id, v] of Object.entries(cambios)) {
+            const d = POR_ID.get(id);
+            if (!d) return { ok: false, error: `Ajuste desconocido: ${id}` };
+            const r = validar(d, v);
+            if (typeof r === 'object') return { ok: false, error: `${d.titulo}: ${r.error}` };
+            limpios.push([id, r]);
+        }
+        for (const [id, v] of limpios) { this.#cache.set(id, v); this.#db.guardarAjuste('cfg.' + id, v); }
+        const ids = limpios.map(([id]) => id);
+        for (const f of this.#oyentes) f(ids);
+        return { ok: true, ids };
+    }
+}
+
+function validar(d: DefAjuste, v: unknown): boolean | string | number | { error: string } {
+    switch (d.tipo) {
+        case 'bool':
+            return typeof v === 'boolean' ? v : { error: 'debe ser sí o no' };
+        case 'numero': {
+            const n = typeof v === 'number' ? v : Number(v);
+            if (!Number.isFinite(n)) return { error: 'debe ser un número' };
+            if ((d.min !== undefined && n < d.min) || (d.max !== undefined && n > d.max)) return { error: `debe estar entre ${d.min} y ${d.max}` };
+            return Math.round(n);
+        }
+        case 'opcion':
+            return typeof v === 'string' && d.opciones!.includes(v) ? v : { error: 'opción no válida' };
+        default: {
+            if (typeof v !== 'string') return { error: 'debe ser texto' };
+            const t = v.replace(/\r/g, '').trim();
+            if (t.length > (d.largo ?? 200)) return { error: `máximo ${d.largo} caracteres` };
+            if (d.id === 'general.prefijos') {
+                const l = t.split(',').map((x) => x.trim()).filter(Boolean);
+                if (!l.length || l.length > 5 || l.some((x) => x.length > 3)) return { error: 'de 1 a 5 prefijos de máximo 3 letras' };
+                return l.join(',');
+            }
+            return t;
+        }
+    }
+}

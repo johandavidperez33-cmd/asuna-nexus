@@ -3,6 +3,7 @@
 // (tabla `datos`, ámbito "u"), así cada comando hace una lectura y una escritura.
 
 import type { Contexto } from '../runtime.ts';
+import { ajuste } from '../../core/ajustes.ts';
 import type { Almacen } from '../../storage/db.ts';
 
 export const dinero = (n: number) => `¥${Math.floor(n).toLocaleString('es-CO')}`;
@@ -205,6 +206,7 @@ export function cerrarTemporada(db: Almacen, grupo: string, semana: number): voi
  * Si no hay internet o el GIF falla, manda solo el texto: el juego nunca se queda sin responder.
  */
 export async function responderConGif(ctx: Contexto, accion: string, texto: string, menciones: string[] = []): Promise<void> {
+    if (!ajuste<boolean>('gif.activos')) return ctx.responder(texto, menciones);
     const fuentes = [
         async () => (await traerJson<{ results?: { url?: string }[] }>(`https://nekos.best/api/v2/${accion}`, ctx.senal)).results?.[0]?.url,
         async () => (await traerJson<{ link?: string }>(`https://api.purrbot.site/v2/img/sfw/${accion}/gif`, ctx.senal)).link,

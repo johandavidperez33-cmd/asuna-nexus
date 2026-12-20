@@ -208,6 +208,9 @@ export class MotorMedia {
         }
     }
 
+    /** Cambia la duración máxima (desde los ajustes de la app). */
+    fijarMaxDuracion(segundos: number): void { this.#o.maxDuracionS = Math.max(60, Math.min(3600, Math.round(segundos))); }
+
     /**
      * Busca y descarga de YouTube con yt-dlp. `que` es un link de YouTube o una búsqueda.
      * Se respeta un límite de duración y de tamaño. Solo para contenido que el usuario tenga derecho a usar.

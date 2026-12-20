@@ -1,6 +1,7 @@
 // Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
 // Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
 
+import { Ajustes } from './core/ajustes.ts';
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import type { Config } from './config.ts';
@@ -33,6 +34,7 @@ export class Nexus implements Nucleo {
     readonly mensajes: MotorMensajes;
     readonly sesiones: TejidoSesiones;
     readonly media: MotorMedia;
+    readonly ajustes: Ajustes;
     #mediaBase: number;
     #cfg: Config;
     #log: Logger;
@@ -60,6 +62,7 @@ export class Nexus implements Nucleo {
         });
         this.plan = new Planificador({ concurrencia: cfg.recursos.concurrencia, limitesCola: [1_000, 5_000, 2_000, 200, 100] });
         this.plugins = new MotorPlugins(this.db, registros);
+        this.ajustes = new Ajustes(this.db);
         this.media = extra.media ?? new MotorMedia({ dirTemporal: cfg.dirDatos });
         this.#mediaBase = this.media.estadisticas.concurrencia;
         this.#perfil = this.db.ajuste<Perfil>('recursos.perfil', 'adaptativo');
@@ -75,6 +78,13 @@ export class Nexus implements Nucleo {
             { prefijos: cfg.prefijos, owners: cfg.owners, maxPorUsuario: 8, maxPorChat: 10, maxAntiguedadS: 120 },
             this.plugins, this.plan, this.db, servicios, log.child({ modulo: 'mensajes' }));
         this.mensajes.descargador = extra.descargador;
+        const aplicarAjustes = () => {
+            const p = String(this.ajustes.leer('general.prefijos')).split(',').filter(Boolean);
+            this.mensajes.fijarAjustes({ prefijos: p.length ? p : cfg.prefijos, maxPorUsuario: Number(this.ajustes.leer('general.limite')), privado: Boolean(this.ajustes.leer('general.privado')) });
+            this.media.fijarMaxDuracion(Number(this.ajustes.leer('descargas.maxMinutos')) * 60);
+        };
+        aplicarAjustes();
+        this.ajustes.alCambiar(aplicarAjustes);
         this.mensajes.alActividad = (g, j) => {
             const k = g + '|' + j;
             const a = this.#actividad.get(k);
@@ -172,6 +182,15 @@ export class Nexus implements Nucleo {
             this.media.concurrencia = 1;
             this.media.liberarCache();
         }
+    }
+
+    verAjustes() { return this.ajustes.paraApp(); }
+
+    cambiarAjustes(c: Record<string, unknown>, actor: string) {
+        const r = this.ajustes.cambiar(c);
+        // En la auditoría va qué se cambió, nunca el valor de una clave.
+        if (r.ok && r.ids.length) this.db.auditar(actor, 'ajustes', r.ids.join(','));
+        return r;
     }
 
     cambiarPerfil(perfil: string, actor: string): boolean {

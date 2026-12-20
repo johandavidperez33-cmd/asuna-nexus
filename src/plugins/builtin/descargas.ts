@@ -1,10 +1,12 @@
 import type { Contexto } from '../runtime.ts';
 import { traer } from '../lib/comun.ts';
+import { ajuste } from '../../core/ajustes.ts';
 
 const duracion = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const que = ctx.args.join(' ').trim();
+    if (!ajuste<boolean>('descargas.activas')) return ctx.responder('📥 Las descargas están apagadas por ahora.');
     const audio = ctx.comando !== 'video' && ctx.comando !== 'ytmp4';
     if (!que) {
         await ctx.responder(`🎵 Escribe qué buscar. Ej: *${ctx.prefijo}${audio ? 'play' : 'video'} Karol G Provenza*`);
@@ -16,7 +18,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         if (audio) {
             const ficha = `╭─── 🌹 *ASUNA MUSIC* 🌹 ───╮\n│ 🎶 *${r.titulo}*\n${r.canal ? `│ 🎤 ${r.canal}\n` : ''}│ ⏱️ ${duracion(r.duracionS)}\n╰────────── ❀ ──────────╯`;
             let caratula: Buffer | null = null;
-            if (r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
+            if (ajuste<boolean>('descargas.caratula') && r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
             if (caratula) await ctx.enviar({ image: caratula, caption: ficha });
             else await ctx.responder(ficha);
             await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });

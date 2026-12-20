@@ -3,6 +3,7 @@
 // Los +18 solo funcionan si el grupo tiene el ajuste "18" encendido (#18on, del menú de admins).
 
 import type { Contexto } from '../runtime.ts';
+import { ajuste } from '../../core/ajustes.ts';
 import { arroba, anotar, traer, traerJson } from '../lib/comun.ts';
 import { SFW, NSFW, type Fila } from '../lib/gifs.ts';
 
@@ -48,6 +49,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     try {
         // Un GIF guardado por los admins para esta acción (#18gif) tiene prioridad.
         const propio = ctx.esGrupo ? (ctx.db.grupo(ctx.chat)?.ajustes['gif:' + ctx.comando] as string | undefined) : undefined;
+        if (!ajuste<boolean>('gif.activos') && !propio) throw new Error('gif apagado');
         let mp4: Buffer | null = null;
         const fuentes = propio ? [async () => propio] : fuentesGif(ctx.comando, cat, e.nsfw, ctx.senal);
         for (const f of fuentes) {

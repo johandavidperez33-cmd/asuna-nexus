@@ -1,3 +1,4 @@
+import { ajuste } from '../../core/ajustes.ts';
 // Descargas y búsquedas de medios: #dl, #mediafire, #tiktok [tema], #imagen, #youtube, #buscarsticker, #pack.
 // Solo para contenido que el usuario tenga derecho a usar. Todo con límites de tamaño y tiempo.
 import type { Contexto } from '../runtime.ts';
@@ -78,6 +79,9 @@ async function youtube(ctx: Contexto, q: string): Promise<void> {
 
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const c = ctx.comando;
+    if (!['imagen', 'img2', 'foto', 'buscarsticker', 'pack'].includes(c)) {
+        if (!ajuste<boolean>('descargas.activas')) return ctx.responder('📥 Las descargas están apagadas por ahora.');
+    }
     const arg = ctx.args.join(' ').trim();
     try {
         switch (c) {

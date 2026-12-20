@@ -1,6 +1,6 @@
 // IA: #ia, #resumen, #roast, #historia (Claude) · #traducir (Google Translate, sin clave) · #imaginar (imagen por IA).
 import type { Contexto } from '../runtime.ts';
-import { preguntarIA, explicarErrorIA, PERSONA } from '../lib/claude.ts';
+import { preguntarIA, explicarErrorIA, persona } from '../lib/claude.ts';
 import { arroba, traer, traerJson } from '../lib/comun.ts';
 import { recuerdosDe } from './herramientas.ts';
 
@@ -38,7 +38,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         const pregunta = arg || ctx.citado?.texto;
         if (!pregunta) return ctx.responder(`🧠 Pregúntame lo que quieras. Ej: *${P(ctx)}ia ¿por qué el cielo es azul?*`);
         const mem = recuerdosDe(ctx).map((r) => `- ${r.t}`).join('\n');
-        const sistema = PERSONA + (mem ? `\n\nCosas que el grupo te pidió recordar:\n${mem}` : '') + `\nQuien pregunta se llama ${ctx.nombre || 'alguien'}.`;
+        const sistema = persona() + (mem ? `\n\nCosas que el grupo te pidió recordar:\n${mem}` : '') + `\nQuien pregunta se llama ${ctx.nombre || 'alguien'}.`;
         return conIA(ctx, sistema, pregunta + (arg && ctx.citado?.texto ? `\n\n(Mensaje respondido: "${ctx.citado.texto.slice(0, 800)}")` : ''));
     }
 
@@ -46,7 +46,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         const msgs = ctx.recientes();
         if (msgs.length < 5) return ctx.responder('📭 Aún no hay suficientes mensajes recientes para resumir.');
         const chat = msgs.map((m) => `${m.n}: ${m.t}`).join('\n');
-        return conIA(ctx, PERSONA + ' Resume conversaciones de grupo en 3 a 6 viñetas: de qué se habló y quién dijo qué de importante.', `Resume esta conversación:\n\n${chat}`);
+        return conIA(ctx, persona() + ' Resume conversaciones de grupo en 3 a 6 viñetas: de qué se habló y quién dijo qué de importante.', `Resume esta conversación:\n\n${chat}`);
     }
 
     if (c === 'roast') {
@@ -54,7 +54,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         const dato = ctx.args.filter((w) => !w.startsWith('@')).join(' ').slice(0, 200);
         await ctx.reaccionar('🔥');
         try {
-            const t = await preguntarIA(PERSONA + ' Haces "roasts": burlas cortas y graciosas, en buena onda, SIN groserías, sin insultar el físico, raza, religión ni orientación. Máximo 4 líneas.',
+            const t = await preguntarIA(persona() + ' Haces "roasts": burlas cortas y graciosas, en buena onda, SIN groserías, sin insultar el físico, raza, religión ni orientación. Máximo 4 líneas.',
                 `Haz un roast a una persona${dato ? ` (dato: ${dato})` : ''}. Escribe "{X}" donde va su nombre.`, ctx.senal, 400);
             return ctx.responder(`🔥 ${t.replaceAll('{X}', arroba(quien))}`, [quien]);
         } catch (e) { return ctx.responder(explicarErrorIA(e)); }
@@ -65,7 +65,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         if (arg.toLowerCase() === 'fin') {
             if (!h) return ctx.responder('📖 No hay historia en curso.');
             historias.delete(ctx.chat);
-            return conIA(ctx, PERSONA + ' Escribes el final de cuentos colaborativos.', `Escribe un final corto (5 líneas) para esta historia:\n\n${h.partes.join('\n')}`);
+            return conIA(ctx, persona() + ' Escribes el final de cuentos colaborativos.', `Escribe un final corto (5 líneas) para esta historia:\n\n${h.partes.join('\n')}`);
         }
         if (!arg) return ctx.responder(`📖 *Historia entre todos*\nEscribe *${P(ctx)}historia [lo que pasa]* y yo continúo. Termina con *${P(ctx)}historia fin*.${h ? `\n\n*Hasta ahora:*\n${h.partes.slice(-4).join('\n')}` : ''}`);
         const actual = h && h.hasta > Date.now() ? h : { partes: [], hasta: 0 };
@@ -73,7 +73,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         actual.hasta = Date.now() + 2 * 60 * 60_000;
         await ctx.reaccionar('📖');
         try {
-            const sigue = await preguntarIA(PERSONA + ' Continúas cuentos colaborativos con 2 o 3 frases y dejas un gancho para que otro siga. Sin títulos.',
+            const sigue = await preguntarIA(persona() + ' Continúas cuentos colaborativos con 2 o 3 frases y dejas un gancho para que otro siga. Sin títulos.',
                 `Historia hasta ahora:\n${actual.partes.join('\n')}\n\nContinúa.`, ctx.senal, 400);
             actual.partes.push(`Asuna: ${sigue}`);
             if (actual.partes.length > 40) actual.partes.splice(0, actual.partes.length - 40);

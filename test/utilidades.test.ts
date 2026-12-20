@@ -191,3 +191,16 @@ test('menú: abre la sección por número, por #número o por nombre', async () 
         assert.match(String(await decir('#menu internet', '573000000144@s.whatsapp.net')), /INTERNET/);
     } finally { await nx.apagar(); }
 });
+
+test('ajustes: apagar la IA, cambiar prefijo y el nombre del menú se aplican al instante', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
+    const { nx, decir } = banco();
+    try {
+        assert.ok(nx.ajustes.cambiar({ 'ia.activa': false, 'ia.clave': 'x', 'general.prefijos': '!', 'general.nombre': 'Kirito Bot', 'menu.banner': false }).ok);
+        assert.match(await decir('!ia hola', '573000000150@s.whatsapp.net'), /apagada/);
+        assert.equal(await decir('#ping', '573000000151@s.whatsapp.net'), '', 'el # ya no es prefijo');
+        assert.match(await decir('!menu', '573000000152@s.whatsapp.net'), /Kirito Bot/);
+    } finally { await nx.apagar(); }
+});
