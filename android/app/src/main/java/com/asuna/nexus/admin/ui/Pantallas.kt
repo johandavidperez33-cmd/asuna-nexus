@@ -1,0 +1,451 @@
+package com.asuna.nexus.admin.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.asuna.nexus.admin.data.EstadoApp
+import com.asuna.nexus.admin.data.EstadoUi
+import com.asuna.nexus.admin.data.Fase
+import com.asuna.nexus.admin.data.Lista
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val PESTANAS = listOf("🏠" to "Inicio", "👥" to "Usuarios", "🤖" to "Subbots", "🖥️" to "Servidores", "⚙️" to "Admin")
+
+@Composable
+fun AppNexus(estado: EstadoApp, alPedirHuella: () -> Unit) {
+    val ui by estado.ui.collectAsStateWithLifecycle()
+    TemaNexus {
+        when (ui.fase) {
+            Fase.ENTRAR -> PantallaEntrar(ui, estado.servidorGuardado ?: "https://", estado::entrar)
+            Fase.BLOQUEADA -> PantallaBloqueada(alPedirHuella) { estado.salir() }
+            Fase.LISTA -> Principal(ui, estado)
+        }
+    }
+}
+
+@Composable
+private fun PantallaEntrar(ui: EstadoUi, servidorInicial: String, alEntrar: (String, String) -> Unit) {
+    var servidor by rememberSaveable { mutableStateOf(servidorInicial) }
+    var clave by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("🌹", fontSize = 48.sp)
+        Text("Asuna Nexus", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Panel de administración", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(28.dp))
+        OutlinedTextField(servidor, { servidor = it }, label = { Text("Dirección del servidor") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(clave, { clave = it }, label = { Text("Clave del panel") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(20.dp))
+        Button({ alEntrar(servidor, clave); clave = "" }, enabled = !ui.ocupado && clave.length >= 4, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            if (ui.ocupado) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Text("Entrar")
+        }
+        ui.mensaje?.let { Spacer(Modifier.height(12.dp)); Text(it, color = Rojo) }
+        Spacer(Modifier.height(16.dp))
+        Text("La clave no se guarda en el teléfono. Después entras con tu huella.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PantallaBloqueada(alPedirHuella: () -> Unit, alSalir: () -> Unit) {
+    LaunchedEffect(Unit) { alPedirHuella() }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("🔒", fontSize = 56.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("Asuna Nexus está bloqueada", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(20.dp))
+        Button(alPedirHuella, Modifier.fillMaxWidth().height(52.dp)) { Text("Desbloquear con huella") }
+        TextButton(alSalir) { Text("Entrar con otra cuenta") }
+    }
+}
+
+@Composable
+private fun Principal(ui: EstadoUi, estado: EstadoApp) {
+    var pestana by rememberSaveable { mutableIntStateOf(0) }
+    val avisos = remember { SnackbarHostState() }
+    LaunchedEffect(ui.mensaje) { ui.mensaje?.let { avisos.showSnackbar(it); estado.limpiarMensaje() } }
+    Scaffold(
+        snackbarHost = { SnackbarHost(avisos) },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                PESTANAS.forEachIndexed { i, (icono, nombre) ->
+                    NavigationBarItem(selected = pestana == i, onClick = { pestana = i }, icon = { Text(icono, fontSize = 20.sp) }, label = { Text(nombre) })
+                }
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { margen ->
+        Box(Modifier.padding(margen)) {
+            when (pestana) {
+                0 -> Inicio(ui, estado)
+                1 -> Usuarios(ui, estado)
+                2 -> Subbots(ui, estado)
+                3 -> Servidores(ui, estado)
+                else -> Administracion(ui, estado)
+            }
+        }
+    }
+}
+
+private fun JSONObject.o(k: String): JSONObject = optJSONObject(k) ?: JSONObject()
+private fun JSONObject.suma(): Int = keys().asSequence().sumOf { optInt(it) }
+
+@Composable
+private fun Encabezado(titulo: String, ui: EstadoUi) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(titulo, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+        Box(Modifier.size(10.dp).background(if (ui.enVivo) Verde else Ambar, CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(if (ui.enVivo) "En vivo" else "Reconectando", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Inicio(ui: EstadoUi, estado: EstadoApp) {
+    val r = ui.resumen ?: JSONObject()
+    val rec = r.o("recursos")
+    val ses = r.o("sesiones").o("enMemoria")
+    val msj = r.o("mensajes")
+    val usu = r.o("usuarios")
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Inicio", ui) }
+        item {
+            val presion = rec.optString("presion", "…")
+            Tarjeta("Estado general") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(14.dp).background(when (presion) { "normal" -> Verde; "alta" -> Ambar; "critica" -> Rojo; else -> MaterialTheme.colorScheme.surfaceVariant }, CircleShape))
+                    Spacer(Modifier.width(10.dp))
+                    Text(when (presion) { "normal" -> "Todo funciona bien"; "alta" -> "Servidor ocupado"; "critica" -> "Servidor al límite"; else -> "Cargando…" }, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(6.dp))
+                val up = r.optLong("uptimeS")
+                Text("Nodo ${r.optString("nodo", "—")} · encendido hace ${up / 3600} h ${(up % 3600) / 60} min · perfil ${r.optString("perfil", "—")}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
+            Tarjeta("Usuarios y bots") {
+                Row {
+                    Dato("${usu.optInt("registrados")}", "registrados", modifier = Modifier.weight(1f))
+                    Dato("${usu.optInt("activos24h")}", "activos 24 h", modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+                Row {
+                    Dato("${ses.optInt("abierta")}", "conectados", Verde, Modifier.weight(1f))
+                    Dato("${ses.optInt("reconectando") + ses.optInt("conectando")}", "reconectando", Ambar, Modifier.weight(1f))
+                    Dato("${ses.optInt("cuarentena") + ses.optInt("bloqueada") + ses.optInt("cerrada_sesion")}", "con problemas", Rojo, Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            Tarjeta("Recursos") {
+                BarraUso("RAM del bot", rec.optDouble("rssMB", 0.0).toFloat(), (ui.recursos?.optDouble("presupuestoMB") ?: 1536.0).toFloat())
+                BarraUso("RAM del servidor", (rec.optDouble("sistemaTotalMB", 0.0) - rec.optDouble("sistemaLibreMB", 0.0)).toFloat(), rec.optDouble("sistemaTotalMB", 0.0).toFloat())
+                Row(Modifier.padding(top = 6.dp)) {
+                    Dato("${rec.optInt("cpu")} %", "CPU", modifier = Modifier.weight(1f))
+                    Dato("${rec.optInt("lagP99ms")} ms", "retraso P99", modifier = Modifier.weight(1f))
+                    Dato("${rec.optDouble("tendenciaHeapMBh", 0.0)}", "MB/h heap", modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            val cola = r.o("cola")
+            val esperando = cola.optJSONArray("esperando")?.let { a -> (0 until a.length()).sumOf { a.optInt(it) } } ?: 0
+            Tarjeta("Mensajes y tareas") {
+                Row {
+                    Dato("${msj.optInt("comandos")}", "comandos", modifier = Modifier.weight(1f))
+                    Dato("${msj.optInt("errores")}", "errores", if (msj.optInt("errores") > 0) Rojo else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                    Dato("$esperando", "en cola", modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        if (ui.alertas.isNotEmpty()) item {
+            Tarjeta("Avisos recientes") { ui.alertas.take(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
+        }
+    }
+}
+
+/** Lista que pide la página siguiente al acercarse al final (virtualizada: solo dibuja lo visible). */
+@Composable
+private fun ListaPaginada(lista: Lista, alFinal: () -> Unit, cabecera: @Composable () -> Unit, fila: @Composable (JSONObject) -> Unit) {
+    val estadoLista = rememberLazyListState()
+    val cercaDelFinal by remember { derivedStateOf { (estadoLista.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= estadoLista.layoutInfo.totalItemsCount - 5 } }
+    LaunchedEffect(cercaDelFinal, lista.items.size) { if (cercaDelFinal && !lista.fin && !lista.cargando) alFinal() }
+    LazyColumn(state = estadoLista, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { cabecera() }
+        items(lista.items, key = { it.optString("id", it.optString("jid")) }) { fila(it) }
+        if (lista.cargando) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+        if (lista.fin && lista.items.isEmpty()) item { Text("No hay nada todavía.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
+    var texto by rememberSaveable { mutableStateOf(ui.buscar) }
+    LaunchedEffect(Unit) { if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
+    LaunchedEffect(texto) { if (texto != ui.buscar) { kotlinx.coroutines.delay(400); estado.buscarUsuarios(texto) } }
+    ListaPaginada(ui.usuarios, estado::cargarUsuarios, cabecera = {
+        Column {
+            Encabezado("Usuarios", ui)
+            OutlinedTextField(texto, { texto = it.take(40) }, label = { Text("Buscar por número o nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+    }) { u ->
+        val activo = u.optInt("activo") == 1
+        Tarjeta {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(u.optString("nombre").ifBlank { "Sin nombre" }, fontWeight = FontWeight.SemiBold)
+                    Text("${u.optString("jid").substringBefore("@")} · ${u.optString("rol")} · ${u.optInt("mensajes")} comandos",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("¥${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
+    var confirmar by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var nuevo by remember { mutableStateOf(false) }
+    var codigo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { estado.cargarSesiones(desdeCero = true) }
+    ListaPaginada(ui.sesiones, { estado.cargarSesiones() }, cabecera = {
+        Column {
+            Encabezado("Subbots", ui)
+            Row {
+                Button({ nuevo = true }, Modifier.weight(1f)) { Text("➕ Nuevo sub-bot") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton({ estado.cargarSesiones(desdeCero = true) }) { Text("↻") }
+            }
+        }
+    }) { s ->
+        val id = s.optString("id")
+        val est = s.optString("enMemoria").takeIf { it.isNotEmpty() && it != "null" } ?: s.optString("estado")
+        Tarjeta {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(colorEstado(est), CircleShape))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (s.optString("tipo") == "principal") "⭐ Principal" else id, fontWeight = FontWeight.SemiBold)
+                    Text("${s.optString("numero").ifBlank { "sin número" }} · $est · ${s.optInt("mensajes")} msj · ${s.optInt("reconexiones")} reconexiones",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    s.optString("ultimo_error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Rojo, maxLines = 2) }
+                }
+            }
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ confirmar = id to "reiniciar" }) { Text("Reiniciar") }
+                OutlinedButton({ confirmar = id to "detener" }) { Text("Detener") }
+                if (s.optString("tipo") != "principal") TextButton({ confirmar = id to "borrar" }) { Text("Borrar", color = Rojo) }
+            }
+        }
+    }
+    confirmar?.let { (id, accion) ->
+        AlertDialog(
+            onDismissRequest = { confirmar = null },
+            title = { Text(if (accion == "borrar") "¿Borrar $id?" else "¿${accion.replaceFirstChar { it.uppercase() }} $id?") },
+            text = { Text(if (accion == "borrar") "Se borran sus credenciales. El dueño tendrá que vincularlo otra vez. No se puede deshacer." else "La sesión se $accion.") },
+            confirmButton = { TextButton({ estado.accionSesion(id, accion); confirmar = null }) { Text("Sí, ${accion}", color = if (accion == "borrar") Rojo else MaterialTheme.colorScheme.primary) } },
+            dismissButton = { TextButton({ confirmar = null }) { Text("Cancelar") } },
+        )
+    }
+    if (nuevo) DialogoNumero("Nuevo sub-bot", { nuevo = false }) { numero -> nuevo = false; estado.nuevoSubbot(numero) { codigo = it } }
+    codigo?.let { DialogoCodigo(it) { codigo = null } }
+}
+
+@Composable
+private fun DialogoNumero(titulo: String, alCerrar: () -> Unit, alAceptar: (String) -> Unit) {
+    var numero by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = alCerrar,
+        title = { Text(titulo) },
+        text = {
+            OutlinedTextField(numero, { numero = it.filter(Char::isDigit).take(15) }, label = { Text("Número con código de país") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+        },
+        confirmButton = { TextButton({ alAceptar(numero) }, enabled = numero.length >= 8) { Text("Pedir código") } },
+        dismissButton = { TextButton(alCerrar) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun DialogoCodigo(codigo: String, alCerrar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = alCerrar,
+        title = { Text("Código de vinculación") },
+        text = {
+            Column {
+                Text(if (codigo.length == 8) "${codigo.take(4)}-${codigo.drop(4)}" else codigo, fontSize = 30.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("WhatsApp → Dispositivos vinculados → Vincular con el número de teléfono.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(alCerrar) { Text("Listo") } },
+    )
+}
+
+@Composable
+private fun Servidores(ui: EstadoUi, estado: EstadoApp) {
+    val r = ui.resumen ?: JSONObject()
+    val rec = r.o("recursos")
+    var vincular by remember { mutableStateOf(false) }
+    var codigo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { if (ui.recursos == null) estado.cargarAdmin() }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Servidores", ui) }
+        item {
+            Tarjeta("🖥️ ${r.optString("nodo", "nodo-1")}  ·  v${r.optString("version", "?")}") {
+                BarraUso("RAM del servidor", (rec.optDouble("sistemaTotalMB", 0.0) - rec.optDouble("sistemaLibreMB", 0.0)).toFloat(), rec.optDouble("sistemaTotalMB", 0.0).toFloat())
+                BarraUso("RAM del bot (heap ${rec.optInt("heapMB")} MB)", rec.optDouble("rssMB", 0.0).toFloat(), (ui.recursos?.optDouble("presupuestoMB") ?: 1536.0).toFloat())
+                Text("Sesiones en este servidor: ${r.o("sesiones").o("enMemoria").suma()} · por arrancar: ${r.o("sesiones").optInt("porArrancar")}",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        item {
+            Tarjeta("Perfil de rendimiento") {
+                val actual = ui.recursos?.optString("perfil") ?: r.optString("perfil")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("ahorro" to "Ahorro", "equilibrado" to "Equilibrado", "alto" to "Alto", "adaptativo" to "Auto").forEach { (id, nombre) ->
+                        FilterChip(selected = actual == id, onClick = { estado.cambiarPerfil(id) }, label = { Text(nombre) })
+                    }
+                }
+                Text("Auto ajusta la concurrencia según la memoria real.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        item {
+            val m = r.o("media")
+            Tarjeta("Multimedia") {
+                Row {
+                    Dato("${m.optInt("concurrencia")}", "a la vez", modifier = Modifier.weight(1f))
+                    Dato("${m.optInt("enCurso")}", "en curso", modifier = Modifier.weight(1f))
+                    Dato("${m.optInt("completadas")}", "hechas", modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        item { Button({ vincular = true }, Modifier.fillMaxWidth()) { Text("🔗 Vincular número principal") } }
+        item {
+            Text("Para agregar otro VPS: instala Asuna Nexus allí con otro NEXUS_NODO_ID (ver docs/arquitectura.md). Por ahora el reparto entre varios servidores necesita una base compartida.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (vincular) DialogoNumero("Número principal", { vincular = false }) { n -> vincular = false; estado.vincularPrincipal(n) { codigo = it } }
+    codigo?.let { DialogoCodigo(it) { codigo = null } }
+}
+
+@Composable
+private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
+    var revocar by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { estado.cargarAdmin() }
+    val fecha = remember { SimpleDateFormat("dd/MM HH:mm", Locale("es", "CO")) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Administración", ui) }
+        item {
+            Tarjeta("Comandos") {
+                ui.plugins.forEach { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.optString("id"), fontWeight = FontWeight.Medium)
+                            Text("${p.optInt("usos")} usos · ${p.optInt("errores")} errores · ${p.optInt("msPromedio")} ms",
+                                style = MaterialTheme.typography.bodySmall, color = if (p.optLong("cuarentenaHasta") > System.currentTimeMillis()) Rojo else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(p.optBoolean("activo"), { estado.activarPlugin(p.optString("id"), it) })
+                    }
+                }
+            }
+        }
+        item {
+            Tarjeta("Dispositivos con acceso") {
+                ui.dispositivos.forEach { d ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.optString("nombre"), fontWeight = FontWeight.Medium)
+                            Text(if (d.optInt("revocado") == 1) "revocado" else "usado ${fecha.format(Date(d.optLong("usado")))}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (d.optInt("revocado") == 0) TextButton({ estado.revocarDispositivo(d.optString("id")) }) { Text("Quitar", color = Rojo) }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                TextButton({ revocar = true }) { Text("🔒 Cerrar TODAS las sesiones", color = Rojo) }
+            }
+        }
+        item {
+            Tarjeta("Últimas acciones") {
+                ui.auditoria.take(25).forEach { a ->
+                    Text("${fecha.format(Date(a.optLong("instante")))} · ${a.optString("accion")} ${a.optString("objetivo")}",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp).clickable { })
+                }
+            }
+        }
+        item { OutlinedButton({ estado.salir() }, Modifier.fillMaxWidth()) { Text("Salir de esta cuenta") } }
+    }
+    if (revocar) AlertDialog(
+        onDismissRequest = { revocar = false },
+        title = { Text("¿Cerrar todas las sesiones?") },
+        text = { Text("Todos los teléfonos (incluido este) tendrán que entrar otra vez con la clave.") },
+        confirmButton = { TextButton({ revocar = false; estado.revocarTodo() }) { Text("Sí, cerrar todo", color = Rojo) } },
+        dismissButton = { TextButton({ revocar = false }) { Text("Cancelar") } },
+    )
+}

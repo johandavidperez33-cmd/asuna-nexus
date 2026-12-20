@@ -1,7 +1,7 @@
 # Asuna Nexus 2.0
 
 Bot de WhatsApp hecho de cero, pensado para muchos sub-bots con poca RAM.
-Estado: **fase 1 (núcleo del bot)**. La app Android *Asuna Nexus Admin* es la fase 2.
+Estado: fase 1 (núcleo), fase 2 (app Android *Asuna Nexus Admin*, carpeta `android/`) y fase 3 (multimedia) listas.
 
 ## Qué hay en esta fase
 
@@ -26,7 +26,7 @@ El servidor necesita `ffmpeg` (lo instala `deploy/instalar.sh`) y `yt-dlp` para 
 ```
 npm ci
 npm run check      # revisa los tipos (TypeScript estricto)
-npm test           # 41 pruebas
+npm test           # 44 pruebas
 npm run bench -- 9000   # laboratorio con sesiones FALSAS (ver docs/capacidad.md)
 ```
 
@@ -41,6 +41,20 @@ pide el número del Owner y la clave del panel, y deja el bot como servicio (`sy
 Para actualizar: `sudo bash /opt/asuna-nexus/deploy/actualizar.sh` (hace copia, prueba y vuelve atrás si algo falla).
 
 Para vincular el número principal: `POST /v1/sesiones/principal/vincular` con `{"numero": "57300…"}` (ver `docs/api.md`).
+
+## App Android (Asuna Nexus Admin)
+
+Kotlin + Jetpack Compose, APK final de ~1,9 MB (R8 + recursos recortados), Android 8 o más nuevo.
+Pestañas: Inicio (estado en vivo), Usuarios, Subbots, Servidores, Admin.
+Seguridad: solo HTTPS, huella para entrar, token de acceso de 15 min en memoria, token de renovación cifrado con
+el Keystore y rotado en cada uso, revocación remota de dispositivos, bloqueo a los 5 min sin uso, sin capturas de pantalla.
+
+```
+cd android && ./gradlew assembleRelease      # APK en app/build/outputs/apk/release/
+```
+
+La app necesita que el panel esté en HTTPS: usa `deploy/Caddyfile` (Caddy saca el certificado solo).
+Para firmar la versión final con tu propia llave: variables `NEXUS_FIRMA_ARCHIVO`, `NEXUS_FIRMA_CLAVE`, `NEXUS_FIRMA_ALIAS`.
 
 ## Documentos
 

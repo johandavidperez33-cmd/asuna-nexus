@@ -23,6 +23,10 @@ export interface Nucleo {
     auditoria(limite: number): unknown;
     revocadosAntes(): number;
     revocarTodo(actor: string): void;
+    nuevoDispositivo(nombre: string): { id: string; renovacion: string };
+    renovarDispositivo(renovacion: string): { id: string; nombre: string; renovacion: string } | null;
+    dispositivos(): unknown;
+    revocarDispositivo(id: string, actor: string): boolean;
     suscribir(fn: (evento: string, datos: unknown) => void): () => void;
 }
 
@@ -89,7 +93,8 @@ export class PuertaAdmin {
         try {
             const url = new URL(req.url ?? '/', 'http://local');
             const ruta = url.pathname.replace(/\/+$/, '') || '/';
-            const metodo = req.method ?? 'GET';
+            // Android (HttpURLConnection) no sabe mandar PATCH: lo manda como POST con esta cabecera.
+            const metodo = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH' ? 'PATCH' : (req.method ?? 'GET');
 
             if (metodo === 'GET' && ruta === '/v1/salud') return this.#json(res, 200, { ok: true });
             if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
@@ -104,7 +109,20 @@ export class PuertaAdmin {
                     throw new ErrorHttp(401, 'Clave incorrecta');
                 }
                 const t = firmarToken({ sub: 'owner', rol: 'owner' }, this.#o.secretoTokens, this.#o.tokenMinutos);
+                // Si viene el nombre del dispositivo (la app), también se entrega un token de renovación de larga duración.
+                if (typeof cuerpo.dispositivo === 'string' && cuerpo.dispositivo.trim()) {
+                    const d = this.#n.nuevoDispositivo(cuerpo.dispositivo.trim());
+                    return this.#json(res, 200, { token: t.token, vence: t.exp, dispositivo: d.id, renovacion: d.renovacion });
+                }
                 return this.#json(res, 200, { token: t.token, vence: t.exp });
+            }
+            if (metodo === 'POST' && ruta === '/v1/sesion/renovar') {
+                if (!this.#dentroDelLimite(this.#intentos, ip, 5)) throw new ErrorHttp(429, 'Demasiados intentos. Espera un minuto.');
+                const cuerpo = await this.#leer(req);
+                const d = typeof cuerpo.renovacion === 'string' ? this.#n.renovarDispositivo(cuerpo.renovacion) : null;
+                if (!d) throw new ErrorHttp(401, 'Dispositivo revocado o vencido: entra otra vez con la clave');
+                const t = firmarToken({ sub: 'app:' + d.id, rol: 'owner' }, this.#o.secretoTokens, this.#o.tokenMinutos);
+                return this.#json(res, 200, { token: t.token, vence: t.exp, dispositivo: d.id, renovacion: d.renovacion });
             }
 
             const quien = this.#autenticar(req);
@@ -158,7 +176,7 @@ export class PuertaAdmin {
                 const buscar = (q.get('buscar') ?? '').slice(0, 40) || undefined;
                 return responder(200, this.#n.listarUsuarios({ cursor: q.get('cursor'), limite, buscar }));
             }
-            if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@-]{3,80})$/))) {
+            if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@%-]{3,120})$/))) {
                 const c = await this.#leer(req);
                 const cambios: { rol?: string; activo?: boolean } = {};
                 if (c.rol !== undefined) {
@@ -182,6 +200,11 @@ export class PuertaAdmin {
             if (metodo === 'GET' && ruta === '/v1/auditoria') return responder(200, this.#n.auditoria(limite));
             if (metodo === 'POST' && ruta === '/v1/sesion/revocar') {
                 this.#n.revocarTodo(actor);
+                return responder(200, { ok: true });
+            }
+            if (metodo === 'GET' && ruta === '/v1/dispositivos') return responder(200, this.#n.dispositivos());
+            if (metodo === 'DELETE' && (m = ruta.match(/^\/v1\/dispositivos\/([\w-]{1,40})$/))) {
+                if (!this.#n.revocarDispositivo(m[1]!, actor)) throw new ErrorHttp(404, 'Dispositivo no encontrado');
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/eventos') return this.#abrirSse(req, res);

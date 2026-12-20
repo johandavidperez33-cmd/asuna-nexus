@@ -58,7 +58,26 @@ const MIGRACIONES: string[] = [
         detalle TEXT NOT NULL DEFAULT ''
     ) STRICT;
     CREATE INDEX auditoria_instante ON auditoria(instante);`,
+    // v2: dispositivos (la app Android). Se guarda solo el SHA-256 del token de renovación.
+    `CREATE TABLE dispositivos (
+        id TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL,
+        hash TEXT NOT NULL UNIQUE,
+        creado INTEGER NOT NULL,
+        usado INTEGER NOT NULL,
+        vence INTEGER NOT NULL,
+        revocado INTEGER NOT NULL DEFAULT 0
+    ) STRICT;`,
 ];
+
+export interface Dispositivo {
+    id: string;
+    nombre: string;
+    creado: number;
+    usado: number;
+    vence: number;
+    revocado: number;
+}
 
 export interface Usuario {
     jid: string;
@@ -283,6 +302,31 @@ export class Almacen {
             ON CONFLICT(jid) DO UPDATE SET nombre = excluded.nombre, activo = excluded.activo, ajustes = excluded.ajustes, actualizado = excluded.actualizado`)
             .run(jid, c.nombre ?? actual?.nombre ?? '', (c.activo ?? (actual ? actual.activo === 1 : true)) ? 1 : 0,
                 JSON.stringify({ ...(actual?.ajustes ?? {}), ...(c.ajustes ?? {}) }), Date.now());
+    }
+
+    // ── Dispositivos ─────────────────────────────────────────
+    crearDispositivo(id: string, nombre: string, hash: string, venceMs: number): void {
+        const t = Date.now();
+        this.db.prepare('INSERT INTO dispositivos(id, nombre, hash, creado, usado, vence) VALUES(?, ?, ?, ?, ?, ?)').run(id, nombre.slice(0, 60), hash, t, t, t + venceMs);
+    }
+
+    /** Cambia el token de renovación (rotación): el viejo deja de servir en la misma sentencia. */
+    rotarDispositivo(hashViejo: string, hashNuevo: string, venceMs: number): Dispositivo | undefined {
+        const t = Date.now();
+        return this.db.prepare(`UPDATE dispositivos SET hash = ?, usado = ?, vence = ? WHERE hash = ? AND revocado = 0 AND vence > ?
+            RETURNING id, nombre, creado, usado, vence, revocado`).get(hashNuevo, t, t + venceMs, hashViejo, t) as Dispositivo | undefined;
+    }
+
+    listarDispositivos(): Dispositivo[] {
+        return this.db.prepare('SELECT id, nombre, creado, usado, vence, revocado FROM dispositivos ORDER BY usado DESC LIMIT 100').all() as unknown as Dispositivo[];
+    }
+
+    revocarDispositivo(id: string): boolean {
+        return Number(this.db.prepare('UPDATE dispositivos SET revocado = 1 WHERE id = ?').run(id).changes) > 0;
+    }
+
+    revocarDispositivos(): void {
+        this.db.prepare('UPDATE dispositivos SET revocado = 1').run();
     }
 
     // ── Auditoría ────────────────────────────────────────────

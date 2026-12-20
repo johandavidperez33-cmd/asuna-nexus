@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Rosa estilizada / rayo: logo simple de Asuna Nexus -->
+    <path android:fillColor="#FFFFFF" android:pathData="M58,28 L40,58 L52,58 L46,80 L68,48 L56,48 Z"/>
+</vector>

@@ -114,3 +114,27 @@ test('API: vincular el número principal entrega el código', async (t) => {
     assert.equal(r.json.codigo, 'ABCD1234');
     assert.equal((await pedir('/v1/sesiones/noexiste/vincular', { metodo: 'POST', token, cuerpo: { numero: '573000000030' } })).estado, 409);
 });
+
+test('API: dispositivo de la app — renovación rotada y revocación remota', async (t) => {
+    const { pedir } = await levantar(t);
+    const r = await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123', dispositivo: 'Celular de prueba' } });
+    assert.ok(r.json.renovacion && r.json.dispositivo);
+    const r2 = await pedir('/v1/sesion/renovar', { metodo: 'POST', cuerpo: { renovacion: r.json.renovacion } });
+    assert.equal(r2.estado, 200);
+    assert.notEqual(r2.json.renovacion, r.json.renovacion);
+    assert.equal((await pedir('/v1/sesion/renovar', { metodo: 'POST', cuerpo: { renovacion: r.json.renovacion } })).estado, 401, 'el viejo ya no sirve');
+    const token = r2.json.token as string;
+    const lista = await pedir('/v1/dispositivos', { token });
+    assert.equal(lista.json.length, 1);
+    assert.equal((await pedir(`/v1/dispositivos/${r.json.dispositivo}`, { metodo: 'DELETE', token })).estado, 200);
+    assert.equal((await pedir('/v1/sesion/renovar', { metodo: 'POST', cuerpo: { renovacion: r2.json.renovacion } })).estado, 401, 'revocado');
+});
+
+test('API: PATCH por cabecera (Android) y jid con @ codificado', async (t) => {
+    const { nx, pedir } = await levantar(t);
+    nx.db.tocarUsuario('573000000088@s.whatsapp.net', 'X');
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const r = await pedir('/v1/usuarios/573000000088%40s.whatsapp.net', { metodo: 'POST', token, cuerpo: { activo: false }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } });
+    assert.equal(r.estado, 200);
+    assert.equal(nx.db.usuario('573000000088@s.whatsapp.net')!.activo, 0);
+});

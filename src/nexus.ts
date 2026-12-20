@@ -2,6 +2,7 @@
 // Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
 
 import { EventEmitter } from 'node:events';
+import crypto from 'node:crypto';
 import type { Config } from './config.ts';
 import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
@@ -300,7 +301,35 @@ export class Nexus implements Nucleo {
 
     revocarTodo(actor: string): void {
         this.db.guardarAjuste('tokens.revocadosAntes', Math.floor(Date.now() / 1000) + 1);
+        this.db.revocarDispositivos();
         this.db.auditar(actor, 'tokens.revocar');
+    }
+
+    // Dispositivos (app Android): token de renovación de 30 días, rotado en cada uso.
+    nuevoDispositivo(nombre: string): { id: string; renovacion: string } {
+        const id = 'dv-' + crypto.randomBytes(6).toString('hex');
+        const renovacion = crypto.randomBytes(32).toString('base64url');
+        this.db.crearDispositivo(id, nombre, crypto.createHash('sha256').update(renovacion).digest('hex'), 30 * 86_400_000);
+        this.db.auditar('panel:owner', 'dispositivo.nuevo', id, nombre.slice(0, 60));
+        return { id, renovacion };
+    }
+
+    renovarDispositivo(renovacion: string): { id: string; nombre: string; renovacion: string } | null {
+        if (renovacion.length < 20 || renovacion.length > 100) return null;
+        const nueva = crypto.randomBytes(32).toString('base64url');
+        const h = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
+        const d = this.db.rotarDispositivo(h(renovacion), h(nueva), 30 * 86_400_000);
+        return d ? { id: d.id, nombre: d.nombre, renovacion: nueva } : null;
+    }
+
+    dispositivos(): unknown {
+        return this.db.listarDispositivos();
+    }
+
+    revocarDispositivo(id: string, actor: string): boolean {
+        const ok = this.db.revocarDispositivo(id);
+        if (ok) this.db.auditar(actor, 'dispositivo.revocar', id);
+        return ok;
     }
 
     suscribir(fn: (evento: string, datos: unknown) => void): () => void {
