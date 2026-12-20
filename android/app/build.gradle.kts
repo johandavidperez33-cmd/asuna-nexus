@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -13,20 +15,19 @@ android {
         applicationId = "com.asuna.nexus.admin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "2.0.4"
+        versionCode = 5
+        versionName = "2.0.5"
     }
 
     signingConfigs {
-        // La firma de producción se pasa por variables de entorno (nunca se sube la llave al repositorio).
-        create("produccion") {
-            val ruta = System.getenv("NEXUS_FIRMA_ARCHIVO")
-            if (ruta != null) {
-                storeFile = file(ruta)
-                storePassword = System.getenv("NEXUS_FIRMA_CLAVE")
-                keyAlias = System.getenv("NEXUS_FIRMA_ALIAS")
-                keyPassword = System.getenv("NEXUS_FIRMA_CLAVE")
-            }
+        // Firma fija de la app (android/firma, fuera del repositorio). Debe ser SIEMPRE la misma: Android solo acepta
+        // actualizaciones firmadas con la misma llave. Sin ella se compila con la llave de depuración (no actualiza).
+        val props = Properties().apply { rootProject.file("firma/firma.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+        create("nexus") {
+            storeFile = rootProject.file("firma/nexus.jks")
+            storePassword = props.getProperty("clave")
+            keyAlias = props.getProperty("alias")
+            keyPassword = props.getProperty("clave")
         }
     }
 
@@ -35,8 +36,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (System.getenv("NEXUS_FIRMA_ARCHIVO") != null) signingConfigs.getByName("produccion") else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (rootProject.file("firma/nexus.jks").exists()) "nexus" else "debug")
         }
+        debug { if (rootProject.file("firma/nexus.jks").exists()) signingConfig = signingConfigs.getByName("nexus") }
     }
 
     compileOptions {

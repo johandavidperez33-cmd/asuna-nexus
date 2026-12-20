@@ -1,6 +1,12 @@
 package com.asuna.nexus.admin.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,15 +31,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 val Rosa = Color(0xFFE0457B)
-val Violeta = Color(0xFF8B5CF6)
+val Violeta = Color(0xFF9D4EDD)
+val Lila = Color(0xFFC77DFF)
+val Uva = Color(0xFF5A189A)
+val Noche = Color(0xFF07040C)
+val Carbon = Color(0xFF120A1E)
 val Verde = Color(0xFF22C55E)
 val Ambar = Color(0xFFF59E0B)
 val Rojo = Color(0xFFEF4444)
 
 private val Oscuro = darkColorScheme(
-    primary = Rosa, secondary = Violeta, background = Color(0xFF0E0B14), surface = Color(0xFF17121F),
-    surfaceVariant = Color(0xFF221A2E), onBackground = Color(0xFFF2EEF7), onSurface = Color(0xFFF2EEF7),
-    onSurfaceVariant = Color(0xFFB9AEC9),
+    primary = Violeta, onPrimary = Color.White, secondary = Lila, tertiary = Ambar,
+    primaryContainer = Uva, onPrimaryContainer = Color.White, secondaryContainer = Color(0xFF2A1445), onSecondaryContainer = Lila,
+    background = Noche, surface = Carbon, surfaceVariant = Color(0xFF1E1230), outline = Color(0xFF3C2560),
+    onBackground = Color(0xFFF3ECFF), onSurface = Color(0xFFF3ECFF), onSurfaceVariant = Color(0xFFB8A6D6),
 )
 private val Claro = lightColorScheme(
     primary = Rosa, secondary = Violeta, background = Color(0xFFFBF8FD), surface = Color.White,
@@ -42,21 +53,23 @@ private val Claro = lightColorScheme(
 
 @Composable
 fun TemaNexus(contenido: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Oscuro else Claro, content = contenido)
+    // Siempre morado y negro: la identidad de Asuna Nexus.
+    MaterialTheme(colorScheme = Oscuro, content = contenido)
 }
 
 /** Tarjeta compacta con título. */
 @Composable
 fun Tarjeta(titulo: String? = null, modifier: Modifier = Modifier, contenido: @Composable ColumnScope.() -> Unit) {
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.fillMaxWidth()
+            .border(1.dp, Brush.linearGradient(listOf(Violeta.copy(alpha = 0.55f), Color.Transparent, Lila.copy(alpha = 0.25f))), RoundedCornerShape(22.dp)),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(18.dp)) {
             if (titulo != null) {
-                Text(titulo, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(8.dp))
+                Text(titulo.uppercase(), style = MaterialTheme.typography.labelMedium, color = Lila, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Spacer(Modifier.height(10.dp))
             }
             contenido()
         }
@@ -91,4 +104,34 @@ fun colorEstado(estado: String): Color = when (estado) {
     "conectando", "reconectando", "esperando_vinculo" -> Ambar
     "detenida" -> Color(0xFF8A8296)
     else -> Rojo
+}
+
+/** Encabezado con degradado morado: título grande, subtítulo y el punto "en vivo". */
+@Composable
+fun Cabecera(titulo: String, subtitulo: String, enVivo: Boolean) {
+    Box(
+        Modifier.fillMaxWidth()
+            .background(Brush.linearGradient(listOf(Uva, Violeta.copy(alpha = 0.85f), Carbon)), RoundedCornerShape(26.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("🌹 ASUNA NEXUS", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f), letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                Box(Modifier.size(8.dp).background(if (enVivo) Verde else Ambar, CircleShape))
+                Spacer(Modifier.width(6.dp))
+                Text(if (enVivo) "EN VIVO" else "RECONECTANDO", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(titulo, fontSize = 28.sp, fontWeight = FontWeight.Black, color = Color.White)
+            if (subtitulo.isNotBlank()) Text(subtitulo, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f))
+        }
+    }
+}
+
+/** Pastilla de estado pequeña (ej. "🟢 Conectado"). */
+@Composable
+fun Pastilla(texto: String, color: Color = Lila) {
+    Box(Modifier.background(color.copy(alpha = 0.15f), RoundedCornerShape(50)).border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp)) {
+        Text(texto, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold)
+    }
 }

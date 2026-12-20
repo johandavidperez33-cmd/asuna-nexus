@@ -4,3 +4,6 @@ node_modules/
 *.db
 *.db-wal
 *.db-shm
+
+# Llave de firma de la app: NUNCA al repositorio (va guardada aparte por el Owner).
+android/firma/

@@ -225,6 +225,21 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("code", code) else it }) }
         avisar(if (code) "🤖 #code permitido en ese grupo" else "🤖 #code quitado de ese grupo")
     }
+    fun cargarGrupos() = tarea { _ui.update { it.copy(grupos = pedir("GET", "/v1/grupos?limite=200").lista("items")) } }
+    fun sincronizarGrupos() = tarea {
+        val n = pedir("POST", "/v1/grupos/sincronizar", JSONObject()).optInt("grupos")
+        _ui.update { it.copy(grupos = pedir("GET", "/v1/grupos?limite=200").lista("items")) }
+        avisar("👥 $n grupos traídos de WhatsApp")
+    }
+    fun mas18EnGrupo(jid: String, si: Boolean) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("mas18", si))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("mas18", si) else it }) }
+    }
+    fun salirDeGrupo(jid: String) = tarea {
+        pedir("POST", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8") + "/salir", JSONObject(), mapOf("X-Confirmar" to "salir"))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", 0) else it }) }
+        avisar("👋 El bot salió del grupo")
+    }
     fun hacerCopia() = tarea {
         avisar("💾 Haciendo copia…")
         val r = pedir("POST", "/v1/copias", JSONObject())

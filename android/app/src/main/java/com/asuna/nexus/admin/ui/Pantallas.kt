@@ -50,7 +50,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.asuna.nexus.admin.data.EstadoApp
@@ -62,7 +64,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val PESTANAS = listOf("🏠" to "Inicio", "👥" to "Usuarios", "🤖" to "Subbots", "🖥️" to "Servidores", "⚙️" to "Admin", "🎛️" to "Ajustes")
+private val PESTANAS = listOf("🏠" to "Inicio", "🤖" to "Bots", "👥" to "Grupos", "🎛️" to "Ajustes", "☰" to "Más")
 
 @Composable
 fun AppNexus(estado: EstadoApp, alPedirHuella: () -> Unit) {
@@ -73,7 +75,45 @@ fun AppNexus(estado: EstadoApp, alPedirHuella: () -> Unit) {
             Fase.BLOQUEADA -> PantallaBloqueada(alPedirHuella) { estado.salir() }
             Fase.LISTA -> Principal(ui, estado)
         }
+        AvisoActualizacion()
     }
+}
+
+/** Al abrir la app mira si hay versión nueva en GitHub; si hay, ofrece bajarla e instalarla. */
+@Composable
+private fun AvisoActualizacion() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val alcance = androidx.compose.runtime.rememberCoroutineScope()
+    var nueva by remember { mutableStateOf<com.asuna.nexus.admin.data.Actualizador.Version?>(null) }
+    var progreso by remember { mutableStateOf<Float?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var apk by remember { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(Unit) { nueva = com.asuna.nexus.admin.data.Actualizador.buscar(com.asuna.nexus.admin.BuildConfig.VERSION_CODE) }
+    val v = nueva ?: return
+    AlertDialog(
+        onDismissRequest = { if (progreso == null) nueva = null },
+        title = { Text("✨ Nueva versión ${v.nombre}") },
+        text = {
+            Column {
+                Text(v.notas.ifBlank { "Hay mejoras nuevas para la app." }, style = MaterialTheme.typography.bodySmall)
+                progreso?.let { androidx.compose.material3.LinearProgressIndicator(progress = { it }, color = Violeta, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) }
+                error?.let { Text(it, color = Rojo, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                if (apk != null) Text("Si Android te pidió permiso, actívalo y vuelve a tocar Instalar.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton({
+                apk?.let { com.asuna.nexus.admin.data.Actualizador.instalar(ctx, it); return@TextButton }
+                error = null; progreso = 0f
+                alcance.launch {
+                    runCatching { com.asuna.nexus.admin.data.Actualizador.descargar(ctx, v.url) { p -> progreso = p } }
+                        .onSuccess { apk = it; progreso = null; com.asuna.nexus.admin.data.Actualizador.instalar(ctx, it) }
+                        .onFailure { error = "No se pudo bajar: ${it.message}"; progreso = null }
+                }
+            }, enabled = progreso == null) { Text(if (apk != null) "Instalar" else "Actualizar ahora") }
+        },
+        dismissButton = { if (progreso == null) TextButton({ nueva = null }) { Text("Después") } },
+    )
 }
 
 @Composable
@@ -129,9 +169,14 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
     Scaffold(
         snackbarHost = { SnackbarHost(avisos) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = Carbon, tonalElevation = 0.dp) {
                 PESTANAS.forEachIndexed { i, (icono, nombre) ->
-                    NavigationBarItem(selected = pestana == i, onClick = { pestana = i }, icon = { Text(icono, fontSize = 20.sp) }, label = { Text(nombre) })
+                    NavigationBarItem(
+                        selected = pestana == i, onClick = { pestana = i },
+                        icon = { Text(icono, fontSize = 20.sp) },
+                        label = { Text(nombre, fontWeight = if (pestana == i) FontWeight.Bold else FontWeight.Normal) },
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = Uva, selectedTextColor = Lila, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                    )
                 }
             }
         },
@@ -140,11 +185,10 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
         Box(Modifier.padding(margen)) {
             when (pestana) {
                 0 -> Inicio(ui, estado)
-                1 -> Usuarios(ui, estado)
-                2 -> Subbots(ui, estado)
-                3 -> Servidores(ui, estado)
-                4 -> Administracion(ui, estado)
-                else -> Ajustes(ui, estado)
+                1 -> Subbots(ui, estado)
+                2 -> Grupos(ui, estado)
+                3 -> Ajustes(ui, estado)
+                else -> Mas(ui, estado)
             }
         }
     }
@@ -154,14 +198,7 @@ private fun JSONObject.o(k: String): JSONObject = optJSONObject(k) ?: JSONObject
 private fun JSONObject.suma(): Int = keys().asSequence().sumOf { optInt(it) }
 
 @Composable
-private fun Encabezado(titulo: String, ui: EstadoUi) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(titulo, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-        Box(Modifier.size(10.dp).background(if (ui.enVivo) Verde else Ambar, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(if (ui.enVivo) "En vivo" else "Reconectando", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
+private fun Encabezado(titulo: String, ui: EstadoUi, subtitulo: String = "") = Cabecera(titulo, subtitulo, ui.enVivo)
 
 @Composable
 private fun Inicio(ui: EstadoUi, estado: EstadoApp) {
@@ -171,7 +208,7 @@ private fun Inicio(ui: EstadoUi, estado: EstadoApp) {
     val msj = r.o("mensajes")
     val usu = r.o("usuarios")
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Encabezado("Inicio", ui) }
+        item { Encabezado("Panel", ui, "Todo tu bot de un vistazo") }
         item {
             val presion = rec.optString("presion", "…")
             Tarjeta("Estado general") {
@@ -276,7 +313,7 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
     LaunchedEffect(Unit) { estado.cargarSesiones(desdeCero = true) }
     ListaPaginada(ui.sesiones, { estado.cargarSesiones() }, cabecera = {
         Column {
-            Encabezado("Subbots", ui)
+            Encabezado("Bots", ui, "Principal y sub-bots: modo, comandos y estado")
             Row {
                 Button({ nuevo = true }, Modifier.weight(1f)) { Text("➕ Nuevo sub-bot") }
                 Spacer(Modifier.width(8.dp))
@@ -513,7 +550,7 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
     LaunchedEffect(Unit) { estado.cargarAdmin() }
     val fecha = remember { SimpleDateFormat("dd/MM HH:mm", Locale("es", "CO")) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Encabezado("Administración", ui) }
+        item { Encabezado("Administración", ui, "Comandos, incidentes, copias y accesos") }
         item {
             Tarjeta("Comandos") {
                 ui.plugins.forEach { p ->
@@ -535,26 +572,6 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
                     val color = when (i.optString("nivel")) { "grave" -> Rojo; "aviso" -> MaterialTheme.colorScheme.tertiary; else -> MaterialTheme.colorScheme.onSurfaceVariant }
                     Text("${fecha.format(Date(i.optLong("instante")))} · ${i.optString("tipo")} · ${i.optString("detalle")}",
                         style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(vertical = 2.dp))
-                }
-            }
-        }
-        item {
-            Tarjeta("Grupos") {
-                if (ui.grupos.isEmpty()) Text("Todavía no hay grupos", style = MaterialTheme.typography.bodySmall)
-                else Text("Bot = el bot responde ahí · 🤖 = se puede pedir #code ahí", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ui.grupos.forEach { g ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(g.optString("nombre").ifBlank { "•••" + g.optString("jid").substringBefore("@").takeLast(6) }, Modifier.weight(1f))
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Bot", style = MaterialTheme.typography.labelSmall)
-                            Switch(g.optInt("activo") == 1, { estado.cambiarGrupo(g.optString("jid"), it) })
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("🤖", style = MaterialTheme.typography.labelSmall)
-                            Switch(g.optBoolean("code"), { estado.codeEnGrupo(g.optString("jid"), it) })
-                        }
-                    }
                 }
             }
         }
@@ -609,7 +626,7 @@ private fun Ajustes(ui: EstadoUi, estado: EstadoApp) {
     val secciones = remember(datos) { datos?.optJSONArray("secciones")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList() }
     var abierta by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Encabezado("Ajustes del bot", ui) }
+        item { Encabezado("Ajustes", ui, "Configura el bot por secciones") }
         if (datos == null) item { Text("Cargando…", style = MaterialTheme.typography.bodySmall) }
         secciones.forEach { sec ->
             item(key = sec) {
@@ -662,5 +679,88 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
                 TextButton({ guardar(if (tipo == "numero") (texto.toIntOrNull() ?: 0) else texto); if (tipo == "secreto") texto = "" }, enabled = !ocupado && texto != inicial) { Text("Guardar") }
             }
         }
+    }
+}
+
+/** "Más": usuarios, servidores y administración en una sola pestaña. */
+@Composable
+private fun Mas(ui: EstadoUi, estado: EstadoApp) {
+    var sub by rememberSaveable { mutableIntStateOf(0) }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("🛠️ Admin", "👤 Usuarios", "🖥️ Servidores").forEachIndexed { i, t ->
+                FilterChip(sub == i, { sub = i }, label = { Text(t) })
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            when (sub) { 0 -> Administracion(ui, estado); 1 -> Usuarios(ui, estado); else -> Servidores(ui, estado) }
+        }
+    }
+}
+
+/** Grupos reales del WhatsApp del bot: buscar, sincronizar y controlar cada uno. */
+@Composable
+private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
+    var buscar by rememberSaveable { mutableStateOf("") }
+    var salir by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(Unit) { estado.cargarGrupos() }
+    val lista = remember(ui.grupos, buscar) {
+        ui.grupos.filter { buscar.isBlank() || it.optString("nombre").contains(buscar.trim(), true) }
+            .sortedWith(compareByDescending<JSONObject> { it.optBoolean("code") }.thenBy { it.optString("nombre").lowercase() })
+    }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Grupos", ui, "${ui.grupos.size} grupos · ${ui.grupos.count { it.optBoolean("code") }} dan #code") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(buscar, { buscar = it }, Modifier.weight(1f), placeholder = { Text("🔎 Buscar grupo") }, singleLine = true)
+                Spacer(Modifier.width(8.dp))
+                Button({ estado.sincronizarGrupos() }, enabled = !ui.ocupado) { Text("↻ WhatsApp") }
+            }
+        }
+        item {
+            Text("Bot = responde ahí · 🤖 = se puede pedir #code · 🔞 = comandos +18.\nPara que #code funcione SOLO en los grupos con 🤖, enciende \"#code solo en grupos elegidos\" en Ajustes → Sub-bots.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (lista.isEmpty()) item { Tarjeta { Text(if (ui.grupos.isEmpty()) "Toca ↻ WhatsApp para traer los grupos donde está el bot." else "Ningún grupo con ese nombre.") } }
+        lista.forEach { g ->
+            item(key = g.optString("jid")) {
+                Tarjeta {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(g.optString("nombre").ifBlank { "Grupo •••" + g.optString("jid").substringBefore("@").takeLast(5) }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                if (g.optInt("miembros") > 0) Pastilla("👥 ${g.optInt("miembros")}")
+                                Pastilla(if (g.optInt("activo") == 1) "🟢 Activo" else "⚫ Apagado", if (g.optInt("activo") == 1) Verde else MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (g.optBoolean("code")) Pastilla("🤖 #code", Lila)
+                            }
+                        }
+                        TextButton({ salir = g }) { Text("Salir", color = Rojo) }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        Interruptor("Bot", g.optInt("activo") == 1) { estado.cambiarGrupo(g.optString("jid"), it) }
+                        Interruptor("🤖 #code", g.optBoolean("code")) { estado.codeEnGrupo(g.optString("jid"), it) }
+                        Interruptor("🔞 +18", g.optBoolean("mas18")) { estado.mas18EnGrupo(g.optString("jid"), it) }
+                    }
+                }
+            }
+        }
+    }
+    salir?.let { g ->
+        AlertDialog(
+            onDismissRequest = { salir = null },
+            title = { Text("¿El bot sale del grupo?") },
+            text = { Text("\"${g.optString("nombre")}\": el bot principal se va del grupo. Para volver, alguien tiene que agregarlo otra vez.") },
+            confirmButton = { TextButton({ estado.salirDeGrupo(g.optString("jid")); salir = null }) { Text("Sí, salir", color = Rojo) } },
+            dismissButton = { TextButton({ salir = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun Interruptor(texto: String, valor: Boolean, cambiar: (Boolean) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(texto, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Switch(valor, cambiar, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Violeta, checkedThumbColor = Color.White))
     }
 }
