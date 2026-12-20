@@ -8,6 +8,31 @@ import { SFW, NSFW, type Fila } from '../lib/gifs.ts';
 
 const TABLA = new Map<string, { f: Fila; nsfw: boolean }>([...SFW.map((f) => [f[0], { f, nsfw: false }] as const), ...NSFW.map((f) => [f[0], { f, nsfw: true }] as const)]);
 
+/** Categoría más fiel en nekos.best (tiene más acciones que purrbot). */
+const NEKOS: Record<string, string> = {
+    abrazar: 'hug', besar: 'kiss', golpear: 'slap', acariciar: 'pat', morder: 'bite', acurrucar: 'cuddle', patear: 'kick', golpe: 'punch',
+    chocar5: 'highfive', tomarmano: 'handhold', cosquillas: 'tickle', alimentar: 'feed', sonrojarse: 'blush', llorar: 'cry', reir: 'laugh',
+    bailar: 'dance', saludar: 'wave', enojarse: 'angry', dormir: 'sleep', aplaudir: 'thumbsup', asustar: 'stare', feliz: 'happy', pucheros: 'pout',
+    pensar: 'think', sonreir: 'smile', guiñar: 'wink', correr: 'run', facepalm: 'facepalm', aburrido: 'bored', matar: 'shoot', comer: 'nom',
+    cocinar: 'feed', cafe: 'sip', borracho: 'sip', bleh: 'bleh', llamar: 'wave', mimar: 'pat', consolar: 'hug', enamorado: 'blowkiss', zape: 'baka',
+    trolear: 'teehee', miedo: 'shocked', nervioso: 'confused', sorpresa: 'shocked', brindis: 'sip', celebrar: 'dance', flex: 'smug', perdon: 'nod',
+    vampiro: 'bite', drama: 'cry', frio: 'shrug', chisme: 'lurk', selfie: 'salute', estudiar: 'think', dibujar: 'think', pastelazo: 'slap',
+    kamehameha: 'punch', bañarse: 'yawn',
+};
+const WAIFU = new Set(['hug', 'kiss', 'slap', 'pat', 'bite', 'cuddle', 'kick', 'highfive', 'handhold', 'poke', 'wave', 'dance', 'cry', 'smile', 'blush', 'happy', 'wink', 'bonk', 'lick', 'nom', 'kill', 'smug', 'cringe']);
+
+function fuentesGif(comando: string, cat: string, nsfw: boolean, senal: AbortSignal): (() => Promise<string | undefined>)[] {
+    const purr = async () => (await traerJson<{ link?: string }>(`https://api.purrbot.site/v2/img/${nsfw ? 'nsfw' : 'sfw'}/${cat}/gif`, senal)).link;
+    if (nsfw) return [purr];
+    const n = NEKOS[comando];
+    const lista: (() => Promise<string | undefined>)[] = [];
+    if (n) lista.push(async () => (await traerJson<{ results?: { url?: string }[] }>(`https://nekos.best/api/v2/${n}`, senal)).results?.[0]?.url);
+    lista.push(purr);
+    const w = n && WAIFU.has(n) ? n : WAIFU.has(cat) ? cat : null;
+    if (w) lista.push(async () => (await traerJson<{ url?: string }>(`https://api.waifu.pics/sfw/${w}`, senal)).url);
+    return lista;
+}
+
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const e = TABLA.get(ctx.comando);
     if (!e) return;
@@ -23,9 +48,19 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     try {
         // Un GIF guardado por los admins para esta acción (#18gif) tiene prioridad.
         const propio = ctx.esGrupo ? (ctx.db.grupo(ctx.chat)?.ajustes['gif:' + ctx.comando] as string | undefined) : undefined;
-        const url = propio ?? (await traerJson<{ link?: string; error?: boolean }>(`https://api.purrbot.site/v2/img/${e.nsfw ? 'nsfw' : 'sfw'}/${cat}/gif`, ctx.senal)).link;
-        if (!url) throw new Error('sin gif');
-        const mp4 = await ctx.servicios.media.gifAMp4(await traer(url, ctx.senal, 6 * 1024 * 1024));
+        let mp4: Buffer | null = null;
+        const fuentes = propio ? [async () => propio] : fuentesGif(ctx.comando, cat, e.nsfw, ctx.senal);
+        for (const f of fuentes) {
+            try {
+                const url = await f();
+                if (!url) continue;
+                mp4 = await ctx.servicios.media.gifAMp4(await traer(url, ctx.senal, 6 * 1024 * 1024));
+                break;
+            } catch (err) {
+                console.warn(JSON.stringify({ level: 40, modulo: 'gif', comando: ctx.comando, err: String((err as Error).message).slice(0, 200) }));
+            }
+        }
+        if (!mp4) throw new Error('sin gif');
         await ctx.enviar({ video: mp4, gifPlayback: true, caption: texto, mentions: menciones });
     } catch {
         await ctx.responder(texto, menciones);

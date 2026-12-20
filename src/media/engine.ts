@@ -27,6 +27,9 @@ export interface ResultadoDescarga {
     duracionS: number;
     archivo: Buffer;
     mimetype: string;
+    /** Link de la carátula (miniatura de YouTube), si hay. */
+    miniatura?: string;
+    canal?: string;
 }
 
 const MB = 1024 * 1024;
@@ -220,7 +223,7 @@ export class MotorMedia {
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
                 const info = JSON.parse((await correr(this.#o.ytdlp, ['--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
-                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: { title?: string; duration?: number; webpage_url?: string }[]; webpage_url?: string };
+                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: { title?: string; duration?: number; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string }[]; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string };
                 const e = info.entries?.[0] ?? info;
                 if (!e.webpage_url) throw new ErrorMedio('formato', 'No encontré resultados');
                 const duracion = Math.round(e.duration ?? 0);
@@ -231,7 +234,7 @@ export class MotorMedia {
                 const archivo = await correr(this.#o.ytdlp, ['--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
                     { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
                 if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
-                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4' };
+                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60) };
             },
         });
     }

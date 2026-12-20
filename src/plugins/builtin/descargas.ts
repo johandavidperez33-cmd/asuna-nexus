@@ -1,4 +1,5 @@
 import type { Contexto } from '../runtime.ts';
+import { traer } from '../lib/comun.ts';
 
 const duracion = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -13,7 +14,11 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     try {
         const r = await ctx.servicios.media.descargar(que, audio ? 'audio' : 'video', ctx.senal);
         if (audio) {
-            await ctx.responder(`🎶 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}`);
+            const ficha = `╭─── 🌹 *ASUNA MUSIC* 🌹 ───╮\n│ 🎶 *${r.titulo}*\n${r.canal ? `│ 🎤 ${r.canal}\n` : ''}│ ⏱️ ${duracion(r.duracionS)}\n╰────────── ❀ ──────────╯`;
+            let caratula: Buffer | null = null;
+            if (r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
+            if (caratula) await ctx.enviar({ image: caratula, caption: ficha });
+            else await ctx.responder(ficha);
             await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });
         } else {
             await ctx.enviar({ video: r.archivo, mimetype: r.mimetype, caption: `🎬 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}` });
