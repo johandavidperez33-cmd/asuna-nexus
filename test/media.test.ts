@@ -85,6 +85,7 @@ salida=""; prev=""
 for a in "$@"; do [ "$prev" = "-o" ] && salida="$a"; prev="$a"; done
 if [ -n "$salida" ]; then
   case "$*" in *larguisima*) exit 0;; esac
+  case "$*" in *bloqueada*) case "$*" in *player_client*) ;; *) echo 'ERROR: unable to download video data: HTTP Error 403: Forbidden' >&2; exit 1;; esac;; esac
   printf 'ftypM4A audio falso' > "$(dirname "$salida")/archivo.m4a"
   echo '{"title":"Canción de prueba","duration":185,"webpage_url":"https://youtu.be/abc"}'; exit 0
 fi
@@ -97,6 +98,8 @@ test('descarga con yt-dlp (falso): título, duración y límite de duración', a
     assert.equal(r.titulo, 'Canción de prueba');
     assert.equal(r.duracionS, 185);
     assert.ok(r.archivo.length > 0);
+    // YouTube da 403: se prueba otra forma de pedirlo y funciona
+    assert.equal((await m.descargar('cancion bloqueada', 'audio')).titulo, 'Canción de prueba');
     await assert.rejects(m.descargar('una larguisima', 'audio'), (e: unknown) => e instanceof ErrorMedio && e.codigo === 'tamano');
 });
 

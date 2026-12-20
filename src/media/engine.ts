@@ -374,10 +374,24 @@ export class MotorMedia {
                     const f = formato === 'audio'
                         ? ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a']
                         : ['-f', 'best[ext=mp4][height<=480]/best[height<=480]/best'];
-                    const salida = (await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--no-progress',
-                        '--match-filter', `duration <= ${this.#o.maxDuracionS}`, '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f,
-                        '-o', path.join(dir, 'archivo.%(ext)s'), '--no-simulate', '--print', 'after_move:%()j', '--', objetivo],
-                    { timeoutMs: 11 * 60_000, maxSalida: 8 * MB, senal: unir })).toString('utf8').trim();
+                    // YouTube a veces responde 403 a una forma de pedir el video y no a otra (cookies, cliente).
+                    // Se prueba en orden y se usa la primera que funcione.
+                    const formas = [await this.#argsYt(), [], ['--extractor-args', 'youtube:player_client=tv,web_safari,android_vr'],
+                        ['--extractor-args', 'youtube:player_client=ios,mweb']];
+                    let salida = '';
+                    for (let i = 0; i < formas.length; i++) {
+                        try {
+                            salida = (await correr(this.#o.ytdlp, [...formas[i]!, '--no-playlist', '--no-warnings', '--no-progress',
+                                '--match-filter', `duration <= ${this.#o.maxDuracionS}`, '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f,
+                                '-o', path.join(dir, 'archivo.%(ext)s'), '--no-simulate', '--print', 'after_move:%()j', '--', objetivo],
+                            { timeoutMs: 11 * 60_000, maxSalida: 8 * MB, senal: unir })).toString('utf8').trim();
+                            break;
+                        } catch (e) {
+                            const bloqueo = /403|forbidden|sign in|not a bot|unable to download|requested format/i.test(String((e as Error).message));
+                            if (!bloqueo || i === formas.length - 1 || unir.aborted) throw e;
+                            for (const a of await fs.readdir(dir)) await fs.rm(path.join(dir, a), { force: true }); // restos a medias
+                        }
+                    }
                     const linea = salida.split('\n').filter((l) => l.startsWith('{')).pop();
                     if (!linea) throw new ErrorMedio('tamano', `No encontré resultados o dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
                     const e = JSON.parse(linea) as InfoYt & { filepath?: string };
