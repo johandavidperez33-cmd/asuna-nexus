@@ -20,18 +20,13 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
             const fecha = r.fecha && /^\d{8}$/.test(r.fecha) ? `${r.fecha.slice(6)}/${r.fecha.slice(4, 6)}/${r.fecha.slice(0, 4)}` : '';
             const datos = [`⏱️ ${duracion(r.duracionS)}`, r.vistas !== undefined ? `👁️ ${num(r.vistas)}` : '', r.likes !== undefined ? `❤️ ${num(r.likes)}` : '', fecha ? `📅 ${fecha}` : ''].filter(Boolean).join(' · ');
             let caratula: Buffer | null = null;
+            // Se pide la carátula mientras tanto; si tarda o falla, se manda solo el texto.
             if (ajuste<boolean>('descargas.caratula') && r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
-            // La carátula va pegada al audio (tarjeta con foto, título, datos y link de YouTube).
-            await ctx.enviar({
-                audio: r.archivo, mimetype: r.mimetype,
-                contextInfo: { externalAdReply: {
-                    title: `🌹 ${r.titulo}`.slice(0, 100),
-                    body: `${r.canal ? '🎤 ' + r.canal + '\n' : ''}${datos}${r.link ? '\n🔗 ' + r.link : ''}`.slice(0, 250),
-                    mediaType: 1, renderLargerThumbnail: true, showAdAttribution: false,
-                    ...(caratula ? { thumbnail: caratula } : {}),
-                    ...(r.link ? { sourceUrl: r.link, mediaUrl: r.link } : {}),
-                } },
-            });
+            // Dos mensajes seguidos: primero la carátula con los datos y el link, enseguida el audio.
+            const ficha = `╭─── 🌹 *${r.titulo.slice(0, 100)}* ───╮\n${r.canal ? `🎤 ${r.canal}\n` : ''}${datos}${r.link ? `\n🔗 ${r.link}` : ''}\n╰────────── ❀ ──────────╯`;
+            if (caratula) await ctx.enviar({ image: caratula, caption: ficha });
+            else await ctx.responder(ficha);
+            await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });
         } else {
             await ctx.enviar({ video: r.archivo, mimetype: r.mimetype, caption: `🎬 *${r.titulo}*\n⏱️ ${duracion(r.duracionS)}` });
         }

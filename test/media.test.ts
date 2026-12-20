@@ -100,7 +100,9 @@ test('#s convierte la foto del mensaje; sin foto explica cómo se usa; #play fun
     assert.ok(s.enviados.some((e) => Buffer.isBuffer(e.contenido.audio)), 'mandó el audio');
     const textos = s.enviados.map((e) => e.contenido.text).filter(Boolean).join('\n');
     assert.match(textos, /Manda una foto/);
-    const tarjeta = s.enviados.find((e) => e.contenido.audio)!.contenido.contextInfo as { externalAdReply: { title: string } };
-    assert.match(tarjeta.externalAdReply.title, /Canción de prueba/, 'el título va pegado al audio');
+    const iAudio = s.enviados.findIndex((e) => e.contenido.audio);
+    const previo = s.enviados[iAudio - 1]!.contenido;
+    assert.match(String(previo.caption ?? previo.text), /Canción de prueba/, 'justo antes del audio va la carátula con el título');
+    assert.equal(s.enviados[iAudio]!.contenido.contextInfo, undefined, 'el audio va solo, en su propio mensaje');
     await nx.apagar();
 });
