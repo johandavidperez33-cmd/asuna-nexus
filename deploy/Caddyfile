@@ -1,7 +1,7 @@
 # HTTPS para la app Android (Caddy saca y renueva el certificado solo).
-# 1) Apunta un subdominio (ej. panel.asunabot.com) a la IP del VPS.  2) sudo apt install caddy
+# 1) Apunta el dominio a la IP del VPS.  2) sudo apt install caddy
 # 3) Copia este archivo a /etc/caddy/Caddyfile, cambia el dominio y: sudo systemctl reload caddy
-panel.ejemplo.com {
+asunabot.com, www.asunabot.com {
     encode zstd gzip
     reverse_proxy 127.0.0.1:8787 {
         # Los eventos en vivo (SSE) se entregan al instante, sin acumular
