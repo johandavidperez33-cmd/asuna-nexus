@@ -2,6 +2,9 @@
 Description=Asuna Nexus 2.0 (bot de WhatsApp)
 After=network-online.target
 Wants=network-online.target
+# Si falla 5 veces en 2 minutos, systemd deja de reiniciarlo (evita bucles): revisa journalctl -u asuna-nexus
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -12,9 +15,6 @@ EnvironmentFile=/etc/asuna-nexus/env
 ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=1024 src/main.ts
 Restart=on-failure
 RestartSec=5
-# Si falla 5 veces en 2 minutos, systemd deja de reiniciarlo (evita bucles): revisa journalctl -u asuna-nexus
-StartLimitIntervalSec=120
-StartLimitBurst=5
 TimeoutStopSec=20
 KillSignal=SIGTERM
 # Límite duro de memoria (el gobernador interno actúa antes, al 80 % y 95 % de NEXUS_PRESUPUESTO_MB)
