@@ -27,6 +27,9 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'general.prefijos', seccion: '⚙️ General', titulo: 'Prefijos', ayuda: 'Separados por coma. Ej: #,.,!', tipo: 'texto', defecto: '#,.,!', largo: 20 },
     { id: 'general.privado', seccion: '⚙️ General', titulo: 'Responder en privado', ayuda: 'Si se apaga, solo responde en grupos (al Owner siempre).', tipo: 'bool', defecto: true },
     { id: 'general.limite', seccion: '⚙️ General', titulo: 'Comandos por persona (cada 10 s)', ayuda: 'Frena el spam.', tipo: 'numero', defecto: 8, min: 1, max: 60 },
+    { id: 'general.retrasoMin', seccion: '⏱️ Tiempo de respuesta', titulo: 'Espera mínima (milisegundos)', ayuda: '1000 = 1 segundo. 0 = responde al instante.', tipo: 'numero', defecto: 0, min: 0, max: 15000 },
+    { id: 'general.retrasoMax', seccion: '⏱️ Tiempo de respuesta', titulo: 'Espera máxima (milisegundos)', ayuda: 'El bot espera un tiempo al azar entre la mínima y la máxima. A ti (Owner) te responde al instante.', tipo: 'numero', defecto: 0, min: 0, max: 15000 },
+    { id: 'general.escribiendo', seccion: '⏱️ Tiempo de respuesta', titulo: 'Mostrar "escribiendo…"', ayuda: 'Mientras espera, sale "escribiendo…" en el chat.', tipo: 'bool', defecto: true },
     // Menú
     { id: 'menu.banner', seccion: '📋 Menú', titulo: 'Mostrar banner', ayuda: 'La imagen de arriba del menú.', tipo: 'bool', defecto: true },
     { id: 'menu.pais', seccion: '📋 Menú', titulo: 'País', ayuda: 'Texto de la línea País.', tipo: 'texto', defecto: '🇨🇴 Colombia', largo: 40 },

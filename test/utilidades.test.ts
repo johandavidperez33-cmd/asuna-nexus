@@ -183,6 +183,46 @@ test('varias IA: si la principal falla, responde la de respaldo y queda primera'
     } finally { await nx.apagar(); }
 });
 
+test('juegos: los resultados salen con GIF (ganar, perder, acertar)', async (t) => {
+    const { momentoDe } = await import('../src/plugins/lib/comun.ts');
+    assert.ok(['cry', 'facepalm', 'pout'].includes(momentoDe('😢 Perdiste ¥500')!));
+    assert.ok(['dance', 'happy', 'highfive'].includes(momentoDe('🏆 ¡Ganaste ¥1.000!')!));
+    assert.ok(['thumbsup', 'nod', 'smile'].includes(momentoDe('✅ ¡Correcto!')!));
+    assert.equal(momentoDe('📖 Uso: #slot 100'), null, 'mensajes normales sin GIF');
+    const { nx, s, decir } = banco();
+    try {
+        nx.ajustes.cambiar({ 'gif.activos': true });
+        const real = globalThis.fetch;
+        const gif = (await import('node:fs')).readFileSync(new URL('./recursos/mini.gif', import.meta.url));
+        globalThis.fetch = (async (u: string | URL) => String(u).includes('nekos.best/api')
+            ? new Response(JSON.stringify({ results: [{ url: 'https://x.test/a.gif' }] }))
+            : new Response(gif)) as typeof fetch;
+        t.after(() => { globalThis.fetch = real; });
+        await decir('#coinflip cara 1000', '573000000001@s.whatsapp.net'); // el Owner tiene dinero infinito
+        await esperar(1500);
+        const ultimo = s.enviados.at(-1)!;
+        assert.match(String(ultimo.contenido.caption), /Ganaste|Perdiste/);
+        assert.ok(ultimo.contenido.video && ultimo.contenido.gifPlayback, 'el resultado llega como GIF');
+    } finally { await nx.apagar(); }
+});
+
+test('tiempo de respuesta: espera lo elegido y muestra "escribiendo…" (al Owner, al instante)', async () => {
+    const { nx, s, decir } = banco();
+    try {
+        const presencias: string[] = [];
+        (s as unknown as { sendPresenceUpdate: (t: string) => Promise<void> }).sendPresenceUpdate = async (t) => { presencias.push(t); };
+        assert.equal(nx.ajustes.cambiar({ 'general.retrasoMin': 99999 }).ok, false);
+        assert.ok(nx.ajustes.cambiar({ 'general.retrasoMin': 300, 'general.retrasoMax': 300 }).ok);
+        const t0 = Date.now();
+        assert.equal(await decir('#dado', '573000000190@s.whatsapp.net'), '', 'todavía no responde');
+        await esperar(400);
+        assert.match(s.enviados.at(-1)!.contenido.text as string, /🎲/);
+        assert.ok(Date.now() - t0 >= 300);
+        assert.deepEqual(presencias, ['composing']);
+        assert.match(await decir('#dado', '573000000001@s.whatsapp.net'), /🎲/, 'el Owner no espera');
+    } finally { await nx.apagar(); }
+});
+
 test('#resumen usa los mensajes recientes del grupo', async (t) => {
     const { nx, decir } = banco();
     process.env.ANTHROPIC_API_KEY = 'x';

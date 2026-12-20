@@ -27,6 +27,7 @@ export interface EnvioMinimo {
     profilePictureUrl?(jid: string, tipo?: 'preview' | 'image'): Promise<string | undefined>;
     user?: { id: string } | undefined;
     readMessages?(keys: unknown[]): Promise<void>;
+    sendPresenceUpdate?(tipo: 'composing' | 'paused' | 'available', jid?: string): Promise<void>;
 }
 
 /** Descarga el contenido de un mensaje con medio. Se inyecta (Baileys en producción, falso en pruebas). */
@@ -280,10 +281,13 @@ export class MotorMensajes {
         this.#db.tocarUsuario(remitente, msg.pushName ?? '');
         this.alContar?.(sesionId);
 
+        // Tiempo de respuesta elegido en la app: se suma al tiempo máximo del comando para no cortarlo.
+        const rMin = ajuste<number>('general.retrasoMin'), rMax = Math.max(rMin, ajuste<number>('general.retrasoMax'));
+        const espera = rMax > 0 && !esOwner ? rMin + Math.floor(Math.random() * (rMax - rMin + 1)) : 0;
         cadena.cola = cadena.cola.then(() => this.#plan.encolar({
             prioridad: ficha.prioridad,
             nombre: ficha.id,
-            timeoutMs: ficha.timeoutMs,
+            timeoutMs: ficha.timeoutMs + espera,
             ejecutar: async (senal) => {
                 const ci = contexto(msg.message);
                 if (cfg.autoLeer) void sock.readMessages?.([msg.key]).catch(() => {});
@@ -319,6 +323,12 @@ export class MotorMensajes {
                     silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
+                // Tiempo de respuesta elegido en la app (parece más humano). Con "escribiendo…" mientras espera.
+                if (espera > 0) {
+                    if (ajuste<boolean>('general.escribiendo')) void sock.sendPresenceUpdate?.('composing', chat).catch(() => {});
+                    await new Promise<void>((ok) => { const t = setTimeout(ok, espera); senal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
+                    if (senal.aborted) return;
+                }
                 await this.#plugins.ejecutar(ficha.id, ctx);
             },
         })).catch(async (e: unknown) => {

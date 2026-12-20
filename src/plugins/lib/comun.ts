@@ -221,3 +221,62 @@ export async function responderConGif(ctx: Contexto, accion: string, texto: stri
     }
     await ctx.responder(texto, menciones);
 }
+
+// ── Animaciones de juegos ─────────────────────────────────────
+// Toda respuesta de un juego que diga que alguien ganó, perdió, empató, acertó o falló sale con un GIF que va con
+// el momento. Se guardan unos pocos GIF ya convertidos por momento para responder rápido sin pedir uno nuevo cada vez.
+
+const MOMENTOS: [RegExp, string[]][] = [
+    [/perdiste|perdió|perdieron|💀|boom|explot|bancarrota|te quedaste sin|eliminad|muri[óo]/i, ['cry', 'facepalm', 'pout']],
+    [/empate|empataron/i, ['shrug', 'think']],
+    [/ganaste|ganó|ganador|ganaron|🏆|jackpot|victoria|campe[óo]n|felicidades|jaque mate/i, ['dance', 'happy', 'highfive']],
+    [/correct|acertaste|adivinaste|bien hecho/i, ['thumbsup', 'nod', 'smile']],
+    [/incorrect|fallaste|equivocad|casi\b/i, ['facepalm', 'nope', 'shrug']],
+];
+const gifsListos = new Map<string, Buffer[]>();
+
+/** Qué GIF va con este texto (o null si no es un momento de juego). */
+export function momentoDe(texto: string): string | null {
+    for (const [re, acciones] of MOMENTOS) if (re.test(texto)) return acciones[Math.floor(Math.random() * acciones.length)]!;
+    return null;
+}
+
+async function gifPara(ctx: Contexto, accion: string): Promise<Buffer | null> {
+    const listos = gifsListos.get(accion) ?? [];
+    // Con 6 guardados, 3 de cada 4 veces se reutiliza uno (rápido); a veces se trae otro para que varíen.
+    if (listos.length >= 6 && Math.random() < 0.75) return listos[Math.floor(Math.random() * listos.length)]!;
+    const senal = AbortSignal.timeout(15_000);
+    const fuentes = [
+        async () => (await traerJson<{ results?: { url?: string }[] }>(`https://nekos.best/api/v2/${accion}`, senal)).results?.[0]?.url,
+        async () => (await traerJson<{ link?: string }>(`https://api.purrbot.site/v2/img/sfw/${accion}/gif`, senal)).link,
+    ];
+    for (const f of fuentes) {
+        try {
+            const url = await f();
+            if (!url) continue;
+            const mp4 = await ctx.servicios.media.gifAMp4(await traer(url, senal, 6 * 1024 * 1024));
+            listos.push(mp4);
+            if (listos.length > 8) listos.shift();
+            gifsListos.set(accion, listos);
+            return mp4;
+        } catch { /* siguiente fuente */ }
+    }
+    return listos.length ? listos[Math.floor(Math.random() * listos.length)]! : null;
+}
+
+/** Envuelve el contexto de un juego: sus respuestas de resultado (y las de quien responde después) llevan GIF. */
+export function conAnimaciones(ctx: Contexto): Contexto {
+    const animar = async (texto: string, menciones: string[], enviar: (c: Record<string, unknown>) => Promise<void>, normal: () => Promise<void>) => {
+        const accion = ajuste<boolean>('gif.activos') ? momentoDe(texto) : null;
+        if (accion) {
+            const mp4 = await gifPara(ctx, accion).catch(() => null);
+            if (mp4) { try { return await enviar({ video: mp4, gifPlayback: true, caption: texto, mentions: menciones }); } catch { /* texto */ } }
+        }
+        await normal();
+    };
+    return {
+        ...ctx,
+        responder: (t, m = []) => animar(t, m, ctx.enviar, () => ctx.responder(t, m)),
+        escuchar: (clave, ms, fn) => ctx.escuchar(clave, ms, (r) => fn({ ...r, responder: (t, m = []) => animar(t, m, r.enviar, () => r.responder(t, m)) })),
+    };
+}

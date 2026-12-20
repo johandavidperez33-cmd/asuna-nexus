@@ -1,7 +1,7 @@
 // Minijuegos de dinero y piedra, papel o tijera. Las partidas viven en memoria con vencimiento.
 
 import type { Contexto } from '../runtime.ts';
-import { dinero, azar, elegir, prob, arroba, MIN, cobrar, pagar, verSaldo, saldo, cantidad, anotar, Partidas, barajar } from '../lib/comun.ts';
+import { dinero, azar, elegir, prob, arroba, MIN, cobrar, pagar, verSaldo, saldo, cantidad, anotar, Partidas, barajar, conAnimaciones } from '../lib/comun.ts';
 import { PREGUNTAS } from '../lib/preguntas.ts';
 
 const MIN_APUESTA = 100, MAX_APUESTA = 5_000_000;
@@ -15,7 +15,8 @@ async function apuesta(ctx: Contexto, arg: string | undefined, uso: string): Pro
     return n;
 }
 
-export async function ejecutar(ctx: Contexto): Promise<void> {
+export async function ejecutar(original: Contexto): Promise<void> {
+    const ctx = conAnimaciones(original);
     const fn = ({
         blackjack: blackjack, bj: blackjack, pedir: pedir, plantarse: plantarse, poker: poker, slot: slot, slots: slot,
         coinflip: coinflip, cf: coinflip, loteria: loteria, lotería: loteria, apostar: apostar, girar: girar,

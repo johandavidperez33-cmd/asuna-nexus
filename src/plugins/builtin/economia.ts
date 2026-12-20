@@ -5,7 +5,7 @@ import type { Contexto } from '../runtime.ts';
 import {
     dinero, azar, elegir, prob, arroba, tiempo, HORA, DIA, MIN, semanaActual,
     leerU, cambiarU, saldo, cobrar, pagar, verSaldo, esperar, objetivo, cantidad, anotar, nombreDe, Partidas,
-    type DatosUsuario, type Item, responderConGif } from '../lib/comun.ts';
+    type DatosUsuario, type Item, responderConGif, conAnimaciones } from '../lib/comun.ts';
 
 const DIARIO = 30_000;
 const MAX_BANCO = 1_000_000_000;
@@ -66,7 +66,8 @@ const MISIONES = [
 
 const lluvias = new Partidas<{ monto: number }>(2_000);
 
-export async function ejecutar(ctx: Contexto): Promise<void> {
+export async function ejecutar(original: Contexto): Promise<void> {
+    const ctx = conAnimaciones(original);
     const c = ctx.comando;
     const fn = ({
         balance: balance, bal: balance, saldo: balance, daily: daily, diario: daily,

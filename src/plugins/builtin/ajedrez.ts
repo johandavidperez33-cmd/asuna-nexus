@@ -2,7 +2,7 @@
 // jaque, jaque mate, ahogado, enroque y captura al paso. Tablero en texto (sin imágenes).
 
 import type { Contexto } from '../runtime.ts';
-import { arroba, objetivo, Partidas, MIN } from '../lib/comun.ts';
+import { arroba, objetivo, Partidas, MIN, conAnimaciones } from '../lib/comun.ts';
 
 type Tablero = string[]; // 64 casillas, a8 = 0 … h1 = 63. Mayúsculas = blancas. '.' = vacía.
 export interface Estado { t: Tablero; turno: 'w' | 'b'; enroques: string; alPaso: number; }
@@ -93,7 +93,8 @@ export function dibujar(e: Estado): string {
 interface Partida { e: Estado; blancas: string; negras: string }
 const partidas = new Partidas<Partida>(500);
 
-export async function ejecutar(ctx: Contexto): Promise<void> {
+export async function ejecutar(original: Contexto): Promise<void> {
+    const ctx = conAnimaciones(original);
     if (ctx.comando === 'mover') return mover(ctx);
     const p = partidas.get(ctx.chat);
     if ((ctx.args[0] ?? '').toLowerCase() === 'rendirse') {

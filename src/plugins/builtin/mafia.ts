@@ -2,7 +2,7 @@
 // el detective investiga (todo por privado con #mafia matar/salvar/ver N). Día (90 s): el grupo vota con #mafia votar N.
 
 import type { Contexto } from '../runtime.ts';
-import { arroba, barajar, MIN } from '../lib/comun.ts';
+import { arroba, barajar, MIN, conAnimaciones } from '../lib/comun.ts';
 import { conectarMafia } from './juegos.ts';
 
 type Rol = 'mafia' | 'doctor' | 'detective' | 'aldeano';
@@ -22,7 +22,8 @@ function limpiarViejas(): void {
 const lista = (p: Partida) => [...p.vivos].map((j, i) => `${i + 1}. ${arroba(j)}`).join('\n');
 const porNumero = (p: Partida, n: string | undefined) => [...p.vivos][Number(n) - 1];
 
-export async function ejecutar(ctx: Contexto): Promise<void> {
+export async function ejecutar(original: Contexto): Promise<void> {
+    const ctx = conAnimaciones(original);
     limpiarViejas();
     const [sub = '', arg] = ctx.args.map((a) => a.toLowerCase());
     if (sub === 'crear') return crear(ctx);

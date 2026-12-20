@@ -14,6 +14,8 @@ export function banco() {
     const dir = dirTemporal();
     const nx = new Nexus(configPrueba(dir), async () => new SocketFalso(), REGISTROS, log);
     const s = new SocketFalso();
+    // En pruebas, sin GIF por defecto (no hay internet); la prueba de animaciones los prende.
+    nx.ajustes.cambiar({ 'gif.activos': false });
     const decir = async (texto: string, de = ANA, o: { menciones?: string[]; chat?: string } = {}) => {
         const antes = s.enviados.length;
         const chat = o.chat ?? GRUPO;

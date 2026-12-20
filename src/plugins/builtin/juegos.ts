@@ -2,7 +2,7 @@
 // Todo en memoria con vencimiento; solo el dinero y las estadísticas se guardan.
 
 import type { Contexto, Respuesta } from '../runtime.ts';
-import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo, responderConGif } from '../lib/comun.ts';
+import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo, responderConGif, conAnimaciones } from '../lib/comun.ts';
 import { PREGUNTAS } from '../lib/preguntas.ts';
 import { NOMBRES, imagen } from '../lib/pokedex.ts';
 
@@ -22,7 +22,8 @@ function premiar(ctx: Contexto, jid: string, n: number): void {
 
 const enCurso = new Partidas<string>(5_000); // chat → nombre del juego de preguntas activo
 
-export async function ejecutar(ctx: Contexto): Promise<void> {
+export async function ejecutar(original: Contexto): Promise<void> {
+    const ctx = conAnimaciones(original);
     const fn = ({
         trivia: trivia, adivina: adivina, ahorcado: ahorcado, mates: mates, mix: mix, wordle: wordle,
         encuesta: encuesta, votar: votar, verdad: verdadReto, reto: verdadReto, vr: verdadReto,
