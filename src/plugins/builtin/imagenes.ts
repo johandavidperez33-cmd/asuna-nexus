@@ -223,7 +223,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
                     + lineasCentradas(['SÍ'], { tam: 64, color: 'white', y0: 350, x: '(256-text_w)/2' }) + ','
                     + lineasCentradas(partir(no, 12, 5), { tam: 30, color: 'black', y0: 60, x: '256+(256-text_w)/2', fuente: FUENTE_NORMAL }) + ','
                     + lineasCentradas(partir(si, 12, 5), { tam: 30, color: 'black', y0: 316, x: '256+(256-text_w)/2', fuente: FUENTE_NORMAL });
-                return ctx.enviar({ image: await png(ctx, 'drake' + arg, 'white', filtro + ',format=yuv420p') });
+                return ctx.enviar({ image: await png(ctx, 'drake' + arg, 'white', filtro) });
             }
             case 'tweet': {
                 if (!arg) return ctx.responder(`🐦 Ej: *${P(ctx)}tweet hoy no madrugo*`);
@@ -232,7 +232,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
                     + lineasCentradas([`@${ctx.numero.slice(-6)}`], { tam: 26, color: '0x536471', y0: 84, x: '40', fuente: FUENTE_NORMAL }) + ','
                     + lineasCentradas(lineas, { tam: 32, color: '0x0F1419', y0: 140, x: '40', fuente: FUENTE_NORMAL }) + ','
                     + lineasCentradas([new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 16).replace('T', ' · ')], { tam: 22, color: '0x536471', y0: 150 + lineas.length * 39 + 20, x: '40', fuente: FUENTE_NORMAL });
-                return ctx.enviar({ image: await png(ctx, 'tw' + ctx.nombre + arg, 'white', filtro + ',format=yuv420p', '800x' + (260 + lineas.length * 39)) });
+                return ctx.enviar({ image: await png(ctx, 'tw' + ctx.nombre + arg, 'white', filtro, '800x' + (2 * Math.ceil((260 + lineas.length * 39) / 2))) });
             }
             case 'blur': case 'gris': case 'pixelar': case 'carcel': case 'cárcel': case 'rip': case 'wasted': case 'trigger': case 'petpet':
                 return efecto(ctx, c === 'cárcel' ? 'carcel' : c);
