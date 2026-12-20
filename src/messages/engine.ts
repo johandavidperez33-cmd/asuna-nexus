@@ -1,3 +1,4 @@
+import { telefonoSubbot } from './telefono-subbot.ts';
 import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
 // - Deduplicación: si varios bots están en el mismo grupo, el mismo mensaje se atiende UNA sola vez.
@@ -16,7 +17,7 @@ import { sugerirComando } from '../plugins/sugerir.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
 export interface MensajeEntrante {
-    key: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null; participant?: string | null };
+    key: { id?: string | null; remoteJid?: string | null; fromMe?: boolean | null; participant?: string | null; participantAlt?: string | null; remoteJidAlt?: string | null };
     pushName?: string | null;
     message?: Record<string, any> | null;
     messageTimestamp?: number | { toNumber(): number } | null;
@@ -181,7 +182,11 @@ export class MotorMensajes {
 
     #recibir(sesionId: string, sock: EnvioMinimo, msg: MensajeEntrante): void {
         const chat = msg.key.remoteJid;
-        if (!chat || msg.key.fromMe || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
+        if (!chat || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
+        const propio = !!msg.key.fromMe;
+        // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
+        const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
+        if (propio && (!autorPropio || !msg.key.id || !this.configSesion(sesionId).esSubbot)) return;
         this.#stats.recibidos++;
         const ts = typeof msg.messageTimestamp === 'number' ? msg.messageTimestamp : msg.messageTimestamp?.toNumber?.() ?? 0;
         if (ts && Date.now() / 1000 - ts > this.#o.maxAntiguedadS) return;
@@ -194,31 +199,34 @@ export class MotorMensajes {
             if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
             if (hasta) this.#silenciados.delete(k);
         }
-        if (esGrupoAct && msg.key.participant) {
+        if (!propio && esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
         }
         const cfg = this.configSesion(sesionId);
         const prefijo = (cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos).find((p) => texto.startsWith(p));
-        if (esGrupoAct && texto && msg.key.participant) {
+        if (!propio && esGrupoAct && texto && msg.key.participant) {
             const l = this.#recientes.get(chat) ?? [];
             l.push({ n: (msg.pushName ?? numeroDe(msg.key.participant)).slice(0, 40), t: texto.slice(0, 300) });
             if (l.length > 60) l.shift();
             this.#recientes.set(chat, l);
         }
+        if (propio && !prefijo) return;
         if (!prefijo) {
             if (texto) { this.#probarDisparador(sock, chat, msg, texto); this.#probarEscuchas(sock, chat, msg, texto); }
             return;
         }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
+        if (propio && (!ficha || ficha.id === 'subbot.code')) return;
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
+        const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
         // no puede, otro bot del grupo lo atiende.
         {
-            const quien = (esGrupoAct ? msg.key.participant : chat) ?? '';
+            const quien = remitente;
             const owner = this.#o.owners.includes(numeroDe(quien));
             const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
             if (!owner) {
@@ -241,7 +249,6 @@ export class MotorMensajes {
         const t0 = performance.now();
 
         const esGrupo = chat.endsWith('@g.us');
-        const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
         const numero = numeroDe(remitente);
         const esOwner = this.#o.owners.includes(numero);
 
@@ -300,7 +307,7 @@ export class MotorMensajes {
                 if (cfg.soloAdmins && esGrupo && !esAdmin && !(cfg.dueno && numero === numeroDe(cfg.dueno))) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
-                    sesionId, chat, remitente, numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
+                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? telefonoSubbot(msg.key) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
                     enviar: async (contenido) => { await sock.sendMessage(chat, contenido, { quoted: msg }); },

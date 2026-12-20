@@ -178,7 +178,13 @@ export class TejidoSesiones extends EventEmitter<{
 
     /** Arranca la sesión (si hace falta) y pide el código de vinculación cuando el socket esté listo. */
     async pedirCodigo(id: string, numero: string, esperaMs = 20_000): Promise<string> {
-        if (!this.#conexiones.get(id) || this.#conexiones.get(id)!.estado === 'detenida') await this.#arrancar(id);
+        const anterior = this.#conexiones.get(id);
+        if (anterior?.estado === 'bloqueada' || anterior?.estado === 'reemplazada') {
+            throw new Rechazo('no_disponible', 'Sesión bloqueada o reemplazada. Revisa su estado en el panel.');
+        }
+        if (!anterior || anterior.estado === 'detenida' || anterior.estado === 'cerrada_sesion' || anterior.estado === 'cuarentena') {
+            await this.#arrancar(id);
+        }
         const c = this.#conexiones.get(id);
         if (!c) throw new Rechazo('no_disponible', 'Otra instancia maneja esta sesión.');
         const listo = await new Promise<boolean>((ok) => {
