@@ -43,6 +43,7 @@ if [ ! -f /etc/asuna-nexus/env ]; then
   sed -i "s/^NEXUS_OWNERS=.*/NEXUS_OWNERS=${OWNER//[^0-9,]/}/" /etc/asuna-nexus/env
   node herramientas/clave.ts "$CLAVE" | while IFS='=' read -r k v; do sed -i "s|^$k=.*|$k=$v|" /etc/asuna-nexus/env; done
   unset CLAVE
+  sed -i "s|^NEXUS_CLAVE_BOVEDA=.*|NEXUS_CLAVE_BOVEDA=$(head -c 32 /dev/urandom | base64)|" /etc/asuna-nexus/env
   chmod 600 /etc/asuna-nexus/env
 fi
 

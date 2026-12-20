@@ -37,7 +37,7 @@ export function configPrueba(dir: string, extra: Partial<Config> = {}): Config {
         nodoId: 'nodo-prueba', dirDatos: dir, owners: ['573000000001'], prefijos: ['#'], numeroPrincipal: '',
         admin: { puerto: 0, host: '127.0.0.1', claveHash: '', secretoTokens: 'x'.repeat(40), tokenMinutos: 15 },
         recursos: { presupuestoMB: 4096, reservaSistemaMB: 0, concurrencia: 8, arranquesPorSegundo: 1000 },
-        nivelLog: 'silent', ...extra,
+        nivelLog: 'silent', claveBoveda: null, ...extra,
     };
 }
 

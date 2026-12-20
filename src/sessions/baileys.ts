@@ -11,6 +11,7 @@ import { makeWASocket, useSqliteAuthState, fetchLatestBaileysVersion, Browsers, 
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
 import type { FabricaSocket, SocketMinimo } from './connection.ts';
+import { usarAuthCifrado } from './boveda.ts';
 
 export interface CachesCompartidas {
     grupos: CacheLRU<string, GroupMetadata>;
@@ -38,13 +39,14 @@ async function versionWhatsApp(log: Logger): Promise<[number, number, number] | 
     }
 }
 
-export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, log: Logger): FabricaSocket {
+export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, log: Logger, llaveMaestra: Buffer | null = null): FabricaSocket {
+    if (!llaveMaestra) log.warn('NEXUS_CLAVE_BOVEDA no está puesta: las credenciales de las sesiones quedan SIN cifrar en el disco');
     const logBaileys = log.child({ modulo: 'baileys' }, { level: 'warn' });
     return async (sesionId: string): Promise<SocketMinimo> => {
-        const { state, saveCreds, close } = await useSqliteAuthState({
-            dbPath: path.join(dirSesiones, sesionId + '.db'),
-            driver: 'node:sqlite',
-        });
+        const ruta = path.join(dirSesiones, sesionId + '.db');
+        const { state, saveCreds, close } = llaveMaestra
+            ? await usarAuthCifrado(ruta, sesionId, llaveMaestra)
+            : await useSqliteAuthState({ dbPath: ruta, driver: 'node:sqlite' });
         const version = await versionWhatsApp(log);
         const sock = makeWASocket({
             auth: state,

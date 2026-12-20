@@ -2,6 +2,7 @@
 // Si falta algo obligatorio o un valor es inválido, el bot NO arranca y dice qué falta.
 
 import path from 'node:path';
+import { leerLlaveMaestra } from './sessions/boveda.ts';
 
 export interface Config {
     /** Identificador de este servidor (para repartir sesiones entre varios VPS). */
@@ -29,6 +30,8 @@ export interface Config {
         arranquesPorSegundo: number;
     };
     nivelLog: string;
+    /** Llave maestra (32 bytes) para cifrar las credenciales de WhatsApp. null = sin cifrar (solo para pruebas). */
+    claveBoveda: Buffer | null;
 }
 
 export class ErrorConfig extends Error {
@@ -86,6 +89,7 @@ export function leerConfig(env: NodeJS.ProcessEnv = process.env): Config {
                 arranquesPorSegundo: entero(env, 'NEXUS_ARRANQUES_POR_SEGUNDO', 3, 1, 1000),
             },
             nivelLog: env.NEXUS_LOG ?? 'info',
+            claveBoveda: leerLlaveMaestra(env.NEXUS_CLAVE_BOVEDA),
         };
     } catch (e) {
         errores.push((e as Error).message);

@@ -21,7 +21,7 @@ if (process.getuid?.() === 0 && process.env.NEXUS_PERMITIR_ROOT !== '1') {
 }
 
 const log = crearLogger(cfg.nivelLog);
-const fabrica = fabricaBaileys(path.join(cfg.dirDatos, 'sesiones'), crearCaches(), log);
+const fabrica = fabricaBaileys(path.join(cfg.dirDatos, 'sesiones'), crearCaches(), log, cfg.claveBoveda);
 const nexus = new Nexus(cfg, fabrica, REGISTROS, log, { descargador: descargadorBaileys });
 const puerta = new PuertaAdmin(nexus, cfg.admin, log.child({ modulo: 'admin' }));
 
