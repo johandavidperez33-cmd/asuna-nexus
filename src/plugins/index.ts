@@ -35,7 +35,7 @@ const imagenes = () => import('./builtin/imagenes.ts');
 const red = () => import('./builtin/red.ts');
 import { SFW, NSFW } from './lib/gifs.ts';
 
-export const REGISTROS: Registro[] = [
+const TODOS: Registro[] = [
     {
         ficha: { id: 'ping', version: '1.0.0', nombres: ['ping'], descripcion: 'Mide cuánto tarda el bot en responder.', uso: 'ping', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 3_000 },
         cargar: () => import('./builtin/ping.ts'),
@@ -316,3 +316,20 @@ export const REGISTROS: Registro[] = [
         ['util.nav', ['nav'], 'Navegador con fotos (necesita navegador en el servidor).', 'nav [link o búsqueda]'],
     ]),
 ];
+
+/** Categoría final de cada comando (para el menú). Lo que no aparece aquí conserva la suya. */
+const DIVERSION = new Set(['util.dado', 'util.elegir', 'util.bola8', 'util.chiste', 'util.simp', 'util.otaku', 'util.sigma', 'util.gamer', 'util.top5', 'util.frase', 'util.horoscopo', 'ia.roast', 'util.probar']);
+function categoriaFinal(id: string, actual: string): string {
+    if (id.startsWith('gif18.')) return 'Interacciones +18';
+    if (DIVERSION.has(id)) return 'Diversión';
+    if (id === 'util.sub') return 'Sub-bots';
+    if (id === 'img.pdf') return 'Herramientas';
+    if (['media.sticker', 'media.toimg', 'red.buscarsticker', 'red.pack'].includes(id) || id.startsWith('img.')) return 'Stickers e imágenes';
+    if (actual === 'Multimedia') return 'Descargas';
+    if (id.startsWith('ia.')) return 'Inteligencia artificial';
+    if (id.startsWith('net.') || id.startsWith('internet.')) return 'Internet y deportes';
+    if (actual === 'Utilidades') return 'Herramientas';
+    return actual;
+}
+
+export const REGISTROS: Registro[] = TODOS.map((r) => ({ ...r, ficha: { ...r.ficha, categoria: categoriaFinal(r.ficha.id, r.ficha.categoria) } }));

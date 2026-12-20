@@ -10,11 +10,15 @@ const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: bool
     { e: '👑', n: 'Owner', d: 'Control', cats: ['Owner'], owner: true },
     { e: '🤖', n: 'Sub-Bots', d: 'Tus bots', cats: ['Sub-bots'] },
     { e: '💰', n: 'Economía', d: 'Banco y casino', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
-    { e: '🎮', n: 'Juegos', d: 'Diversión', cats: ['Juegos de grupo', 'Piedra, papel o tijera'] },
+    { e: '🎮', n: 'Juegos', d: 'Diversión', cats: ['Juegos de grupo', 'Piedra, papel o tijera', 'Diversión'] },
     { e: '🃏', n: 'Colecciones', d: 'Waifus y más', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
-    { e: '💞', n: 'Social', d: 'Interactúa', cats: ['Interacciones con GIF', 'Social y comunidad'] },
-    { e: '📥', n: 'Descargas', d: 'Música y stickers', cats: ['Multimedia'] },
-    { e: '⚙️', n: 'Herramientas', d: 'Utilidades', cats: ['Utilidades'] },
+    { e: '💞', n: 'Social', d: 'Interactúa', cats: ['Social y comunidad', 'Interacciones con GIF'] },
+    { e: '📥', n: 'Descargas', d: 'Música y videos', cats: ['Descargas'] },
+    { e: '🎨', n: 'Stickers', d: 'Crea y edita', cats: ['Stickers e imágenes'] },
+    { e: '🧠', n: 'IA', d: 'Pregúntale a Asuna', cats: ['Inteligencia artificial'] },
+    { e: '🌐', n: 'Internet', d: 'Clima y fútbol', cats: ['Internet y deportes'] },
+    { e: '🧰', n: 'Herramientas', d: 'Utilidades', cats: ['Herramientas'] },
+    { e: '🔞', n: '+18', d: 'Con #18on', cats: ['Interacciones +18'] },
 ];
 
 const fecha = () => {
@@ -60,7 +64,6 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     }
 
     const { hora, dia } = fecha();
-    const total = [...porCategoria.values()].reduce((a, l) => a + l.length, 0);
     const texto = [
         '╭──── [ 🤖 *Asuna Nexus 2.0* 🤖 ] ────╮',
         `│ 👋 *¡Hola, ${ctx.nombre || 'amor'}!*`,
@@ -70,11 +73,10 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '│ 🌎 País: 🇨🇴 Colombia',
         `│ 🕒 Hora: ${hora}`,
         `│ 📅 Fecha: ${dia}`,
-        `│ 📜 Comandos: ${total}`,
         '│ 📡 Estado: 🟢 En línea',
         '╰─────────────────────╯',
         '',
-        '🌹 *MENÚ* 🌹',
+        '      🌹 *MENÚ PRINCIPAL* 🌹',
         '',
         ...visibles.map((s, i) => `${i === 0 ? '┌' : i === visibles.length - 1 ? '└' : '├'} [ ${String(i + 1).padStart(2, '0')} ] ${s.e} *${s.n}* – ${s.d}`),
         '',
