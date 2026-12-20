@@ -2,7 +2,7 @@
 // Todo en memoria con vencimiento; solo el dinero y las estadísticas se guardan.
 
 import type { Contexto, Respuesta } from '../runtime.ts';
-import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo } from '../lib/comun.ts';
+import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo, responderConGif } from '../lib/comun.ts';
 import { PREGUNTAS } from '../lib/preguntas.ts';
 import { NOMBRES, imagen } from '../lib/pokedex.ts';
 
@@ -303,7 +303,7 @@ async function secuestrar(ctx: Contexto): Promise<void> {
     const ms = 10 * MIN;
     secuestros.set(k, { captor: ctx.remitente, rescate }, ms);
     ctx.silenciar(v, ms);
-    await ctx.responder(`🦹 ${arroba(ctx.remitente)} secuestró a ${arroba(v)} por 10 min. Sus mensajes se borran 🤐\nAlguien puede pagar *${dinero(rescate)}* con *#rescatar @${v.split('@')[0]}*. _(El bot debe ser admin para borrar.)_`, [ctx.remitente, v]);
+    await responderConGif(ctx, 'carry', `🦹 ${arroba(ctx.remitente)} secuestró a ${arroba(v)} por 10 min. Sus mensajes se borran 🤐\nAlguien puede pagar *${dinero(rescate)}* con *#rescatar @${v.split('@')[0]}*. _(El bot debe ser admin para borrar.)_`, [ctx.remitente, v]);
 }
 
 async function rescatar(ctx: Contexto): Promise<void> {
@@ -314,7 +314,7 @@ async function rescatar(ctx: Contexto): Promise<void> {
     secuestros.delete(ctx.chat + '|' + v);
     ctx.silenciar(v, 0);
     pagar(ctx, s.rescate, s.captor);
-    await ctx.responder(`🚓 ${arroba(ctx.remitente)} pagó *${dinero(s.rescate)}* y liberó a ${arroba(v)}.`, [ctx.remitente, v, s.captor]);
+    await responderConGif(ctx, 'hug', `🚓 ${arroba(ctx.remitente)} pagó *${dinero(s.rescate)}* y liberó a ${arroba(v)}.`, [ctx.remitente, v, s.captor]);
 }
 
 async function protegerme(ctx: Contexto): Promise<void> {

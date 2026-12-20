@@ -1,7 +1,7 @@
 // Dragon Ball Z: Shenlong da guerreros al azar por rareza. Colección, álbum, fichas, venta y duelos.
 
 import type { Contexto } from '../runtime.ts';
-import { dinero, arroba, tiempo, MIN, leerU, cambiarU, pagar, cobrar, objetivo, cantidad, esperar, Partidas, saldo, type Item } from '../lib/comun.ts';
+import { dinero, arroba, tiempo, MIN, leerU, cambiarU, pagar, cobrar, objetivo, cantidad, esperar, Partidas, saldo, type Item, responderConGif } from '../lib/comun.ts';
 import { pelea } from './pokemon.ts';
 
 type Rareza = 'Común' | 'Raro' | 'Épico' | 'Legendario' | 'Divino';
@@ -180,6 +180,6 @@ async function aceptar(ctx: Contexto): Promise<void> {
     const { ganaA, relato } = pelea({ n: del.n, cp: del.cp as number }, { n: suyo.n, cp: suyo.cp as number });
     const ganador = ganaA ? r.de : ctx.remitente;
     if (r.apuesta) ctx.db.sumarMonedas(ganador, r.apuesta * 2);
-    await ctx.responder(`⚔️ *${del.n}* vs *${suyo.n}*\n\n${relato.join('\n')}\n\n🏆 Gana ${arroba(ganador)}${r.apuesta ? ` (+${dinero(r.apuesta * 2)})` : ''}.`, [r.de, ctx.remitente]);
+    await responderConGif(ctx, 'punch', `⚔️ *${del.n}* vs *${suyo.n}*\n\n${relato.join('\n')}\n\n🏆 Gana ${arroba(ganador)}${r.apuesta ? ` (+${dinero(r.apuesta * 2)})` : ''}.`, [r.de, ctx.remitente]);
 }
 

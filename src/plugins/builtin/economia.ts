@@ -5,8 +5,7 @@ import type { Contexto } from '../runtime.ts';
 import {
     dinero, azar, elegir, prob, arroba, tiempo, HORA, DIA, MIN, semanaActual,
     leerU, cambiarU, saldo, cobrar, pagar, verSaldo, esperar, objetivo, cantidad, anotar, nombreDe, Partidas,
-    type DatosUsuario, type Item,
-} from '../lib/comun.ts';
+    type DatosUsuario, type Item, responderConGif } from '../lib/comun.ts';
 
 const DIARIO = 30_000;
 const MAX_BANCO = 1_000_000_000;
@@ -270,11 +269,11 @@ async function crimen(ctx: Contexto): Promise<void> {
         const trebol = cambiarU(ctx.db, ctx.remitente, (u) => { if (u.inv.trebol) { u.inv.trebol--; return true; } return false; });
         if (trebol) m *= 2;
         pagar(ctx, m);
-        return ctx.responder(`🦹 ${elegir(['Robaste un banco', 'Asaltaste un camión de valores', 'Vendiste cartas Pokémon falsas', 'Hackeaste un cajero'])} y ganaste *${dinero(m)}*${trebol ? ' (🍀 x2)' : ''}.`);
+        return responderConGif(ctx, 'run', `🦹 ${elegir(['Robaste un banco', 'Asaltaste un camión de valores', 'Vendiste cartas Pokémon falsas', 'Hackeaste un cajero'])} y ganaste *${dinero(m)}*${trebol ? ' (🍀 x2)' : ''}.`);
     }
     const multa = Math.min(azar(2_000, 10_000), saldo(ctx));
     cobrar(ctx, multa);
-    await ctx.responder(`🚓 ¡Te atraparon! Pagaste una multa de *${dinero(multa)}*.`);
+    await responderConGif(ctx, 'cry', `🚓 ¡Te atraparon! Pagaste una multa de *${dinero(multa)}*.`);
 }
 
 async function hackear(ctx: Contexto): Promise<void> {
@@ -290,7 +289,7 @@ async function hackear(ctx: Contexto): Promise<void> {
         const m = Math.floor(suyo * azar(5, 15) / 100);
         if (!cobrar(ctx, m, v)) return ctx.responder('💻 Falló la transferencia.');
         pagar(ctx, m);
-        return ctx.responder(`💻 Hackeaste a ${arroba(v)} y le robaste *${dinero(m)}* 😈`, [v]);
+        return responderConGif(ctx, 'smug', `💻 Hackeaste a ${arroba(v)} y le robaste *${dinero(m)}* 😈`, [v]);
     }
     const multa = Math.min(azar(3_000, 12_000), saldo(ctx));
     cobrar(ctx, multa);

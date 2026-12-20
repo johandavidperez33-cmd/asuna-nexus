@@ -1,7 +1,7 @@
 // Colección Pokémon: capturar, pokédex, vender, entrenar (y evolucionar), duelos, intercambios, gimnasio y subastas.
 
 import type { Contexto } from '../runtime.ts';
-import { dinero, azar, prob, arroba, tiempo, MIN, leerU, cambiarU, pagar, cobrar, objetivo, cantidad, anotar, esperar, Partidas, traer, saldo, type Item } from '../lib/comun.ts';
+import { dinero, azar, prob, arroba, tiempo, MIN, leerU, cambiarU, pagar, cobrar, objetivo, cantidad, anotar, esperar, Partidas, traer, saldo, type Item, responderConGif } from '../lib/comun.ts';
 import { NOMBRES, EVOLUCION, poderBase, esLegendario, imagen, pokemonAlAzar } from '../lib/pokedex.ts';
 
 export interface Poke extends Item { id: number; nv: number; cp: number; piedra?: boolean }
@@ -158,7 +158,7 @@ async function aceptar(ctx: Contexto): Promise<void> {
     const { ganaA, relato } = pelea(del, suyo);
     const ganador = ganaA ? r.de : ctx.remitente;
     if (r.apuesta) { ctx.db.sumarMonedas(ganador, r.apuesta * 2); }
-    await ctx.responder(`⚔️ *${del.n}* vs *${suyo.n}*\n\n${relato.join('\n')}\n\n🏆 Gana ${arroba(ganador)}${r.apuesta ? ` y se lleva *${dinero(r.apuesta * 2)}*` : ''}.`, [r.de, ctx.remitente]);
+    await responderConGif(ctx, 'punch', `⚔️ *${del.n}* vs *${suyo.n}*\n\n${relato.join('\n')}\n\n🏆 Gana ${arroba(ganador)}${r.apuesta ? ` y se lleva *${dinero(r.apuesta * 2)}*` : ''}.`, [r.de, ctx.remitente]);
 }
 
 // ── Intercambios (Pokémon y guerreros DBZ) ────────────────────

@@ -136,7 +136,10 @@ test('pokémon: capturar, pokédex, entrenar hasta evolucionar, vender', async (
     await nx.apagar();
 });
 
-test('pokémon: intercambio solo con aceptación y duelo con apuesta paga al ganador', async () => {
+test('pokémon: intercambio solo con aceptación y duelo con apuesta paga al ganador', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
     const { nx, decir } = banco();
     const { crearPoke } = await import('../src/plugins/builtin/pokemon.ts');
     const { cambiarU, leerU } = await import('../src/plugins/lib/comun.ts');
@@ -203,7 +206,10 @@ test('mafia: los roles llegan por privado y #unirme sirve para la sala', async (
     await nx.apagar();
 });
 
-test('social: casarse necesita anillo y aceptación; secuestro borra los mensajes', async () => {
+test('social: casarse necesita anillo y aceptación; secuestro borra los mensajes', async (t) => {
+    const fetchReal = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
+    t.after(() => { globalThis.fetch = fetchReal; });
     const { nx, s, decir } = banco();
     assert.match(await decir('#casar', ANA, { menciones: [BETO] }), /Necesitas un anillo/);
     nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 60_000);
