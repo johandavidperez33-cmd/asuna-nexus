@@ -62,7 +62,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val PESTANAS = listOf("🏠" to "Inicio", "👥" to "Usuarios", "🤖" to "Subbots", "🖥️" to "Servidores", "⚙️" to "Admin")
+private val PESTANAS = listOf("🏠" to "Inicio", "👥" to "Usuarios", "🤖" to "Subbots", "🖥️" to "Servidores", "⚙️" to "Admin", "🎛️" to "Ajustes")
 
 @Composable
 fun AppNexus(estado: EstadoApp, alPedirHuella: () -> Unit) {
@@ -143,7 +143,8 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
                 1 -> Usuarios(ui, estado)
                 2 -> Subbots(ui, estado)
                 3 -> Servidores(ui, estado)
-                else -> Administracion(ui, estado)
+                4 -> Administracion(ui, estado)
+                else -> Ajustes(ui, estado)
             }
         }
     }
@@ -477,4 +478,69 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
         confirmButton = { TextButton({ revocar = false; estado.revocarTodo() }) { Text("Sí, cerrar todo", color = Rojo) } },
         dismissButton = { TextButton({ revocar = false }) { Text("Cancelar") } },
     )
+}
+
+/** Ajustes del bot por secciones. La lista llega del servidor: un ajuste nuevo allá aparece aquí solo. */
+@Composable
+private fun Ajustes(ui: EstadoUi, estado: EstadoApp) {
+    LaunchedEffect(Unit) { estado.cargarAjustes() }
+    val datos = ui.ajustes
+    val lista = remember(datos) { datos?.optJSONArray("ajustes")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList() }
+    val secciones = remember(datos) { datos?.optJSONArray("secciones")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList() }
+    var abierta by rememberSaveable { mutableStateOf<String?>(null) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Encabezado("Ajustes del bot", ui) }
+        if (datos == null) item { Text("Cargando…", style = MaterialTheme.typography.bodySmall) }
+        secciones.forEach { sec ->
+            item(key = sec) {
+                Tarjeta {
+                    Row(Modifier.fillMaxWidth().clickable { abierta = if (abierta == sec) null else sec }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(sec, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text(if (abierta == sec) "▲" else "▼")
+                    }
+                    if (abierta == sec) lista.filter { it.optString("seccion") == sec }.forEach { a ->
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        CampoAjuste(a, ui.ocupado) { v -> estado.guardarAjuste(a.optString("id"), v) }
+                    }
+                }
+            }
+        }
+        item { Text("Los comandos se prenden y apagan en la pestaña Admin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit) {
+    val tipo = a.optString("tipo")
+    Text(a.optString("titulo"), fontWeight = FontWeight.Medium)
+    Text(a.optString("ayuda"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    when (tipo) {
+        "bool" -> Switch(a.optBoolean("valor"), { guardar(it) }, enabled = !ocupado)
+        "opcion" -> {
+            val ops = a.optJSONArray("opciones")
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (i in 0 until (ops?.length() ?: 0)) {
+                    val o = ops!!.getString(i)
+                    FilterChip(a.optString("valor") == o, { guardar(o) }, label = { Text(o.removePrefix("claude-"), fontSize = 12.sp) }, enabled = !ocupado)
+                }
+            }
+        }
+        else -> {
+            val inicial = if (tipo == "secreto") "" else a.opt("valor")?.toString() ?: ""
+            var texto by remember(a.optString("id"), inicial) { mutableStateOf(inicial) }
+            OutlinedTextField(
+                texto, { texto = it },
+                Modifier.fillMaxWidth().padding(top = 4.dp),
+                placeholder = { if (tipo == "secreto") Text(if (a.optBoolean("puesto")) "•••••• (ya está puesta)" else "Sin poner") },
+                singleLine = tipo != "textoLargo",
+                minLines = if (tipo == "textoLargo") 3 else 1,
+                visualTransformation = if (tipo == "secreto") PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(keyboardType = if (tipo == "numero") KeyboardType.Number else if (tipo == "secreto") KeyboardType.Password else KeyboardType.Text),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (tipo == "secreto" && a.optBoolean("puesto")) TextButton({ guardar("") }, enabled = !ocupado) { Text("Borrar", color = Rojo) }
+                TextButton({ guardar(if (tipo == "numero") (texto.toIntOrNull() ?: 0) else texto); if (tipo == "secreto") texto = "" }, enabled = !ocupado && texto != inicial) { Text("Guardar") }
+            }
+        }
+    }
 }

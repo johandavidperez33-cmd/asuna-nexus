@@ -34,6 +34,7 @@ data class EstadoUi(
     val grupos: List<JSONObject> = emptyList(),
     val copias: List<JSONObject> = emptyList(),
     val recursos: JSONObject? = null,
+    val ajustes: JSONObject? = null,
     val alertas: List<String> = emptyList(),
     val mensaje: String? = null,
     val ocupado: Boolean = false,
@@ -222,6 +223,11 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val r = pedir("POST", "/v1/copias", JSONObject())
         avisar("✅ Copia lista: ${r.optInt("sesiones")} sesiones copiadas")
         cargarAdmin()
+    }
+    fun cargarAjustes() = tarea { _ui.update { it.copy(ajustes = pedir("GET", "/v1/ajustes")) } }
+    fun guardarAjuste(id: String, valor: Any) = tarea {
+        _ui.update { it.copy(ajustes = pedir("PATCH", "/v1/ajustes", JSONObject().put(id, valor))) }
+        avisar("✅ Guardado")
     }
     fun revocarDispositivo(id: String) = tarea { pedir("DELETE", "/v1/dispositivos/$id"); cargarAdmin() }
     fun revocarTodo() = tarea { pedir("POST", "/v1/sesion/revocar", JSONObject()); salir("🔒 Se cerraron todas las sesiones") }
