@@ -1,6 +1,6 @@
 {
- "codigo": 7,
- "nombre": "2.0.7",
- "notas": "Deslizar entre pestañas, ícono morado, IA de cualquier proveedor, control avanzado y grupos de cada sub-bot, comandos por categoría",
+ "codigo": 8,
+ "nombre": "2.0.8",
+ "notas": "Cookies de YouTube para #play, proveedores de IA en lista desplazable",
  "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk"
 }
