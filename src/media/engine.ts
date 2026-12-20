@@ -251,6 +251,14 @@ export class MotorMedia {
             ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', String(this.#o.maxDuracionS), '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1'], senal), 120_000);
     }
 
+    /** Sonido para un sticker: Ogg Opus, máximo 30 s y muy por debajo de 1 MB (límites de WhatsApp). */
+    async aSonidoSticker(entrada: Buffer): Promise<Buffer> {
+        const tipo = this.#validarEntrada(entrada);
+        if (!['mp4', 'webm', 'ogg', 'mp3'].includes(tipo)) throw new ErrorMedio('formato', 'Necesito un video o un audio');
+        return this.#unaVez('sonido', entrada, (senal) => this.#convertirConArchivo(entrada, tipo,
+            ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-t', '30', '-ac', '1', '-c:a', 'libopus', '-b:a', '64k', '-f', 'ogg', 'pipe:1'], senal), 120_000);
+    }
+
     /**
      * MP4 necesita poder "saltar" dentro del archivo, cosa que un pipe no permite: para MP4 se usa un archivo
      * temporal que se borra siempre al terminar. Para el resto basta con stdin.

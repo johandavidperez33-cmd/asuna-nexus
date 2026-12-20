@@ -43,6 +43,12 @@ test('video → sticker animado y → MP3', async () => {
     assert.ok(s.includes(Buffer.from('ANIM')), 'es animado');
     const mp3 = await m.aMp3(mp4);
     assert.equal(tipoPorFirma(mp3), 'mp3');
+    // Sonido para sticker: Ogg Opus que Baileys acepta (máx. 1 MB y 30 s)
+    const sonido = await m.aSonidoSticker(mp4);
+    assert.equal(sonido.toString('latin1', 0, 4), 'OggS');
+    const { readStickerSound } = await import('baileys/lib/Utils/sticker-sound.js');
+    const leido = await readStickerSound(sonido);
+    assert.equal(leido.mimetype, 'audio/ogg; codecs=opus');
     assert.equal(fs.readdirSync(dir).filter((f) => f.startsWith('nexus-media-')).length, 0, 'no quedan temporales');
 });
 

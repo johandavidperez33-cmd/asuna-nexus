@@ -259,9 +259,12 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
                 const m = await ctx.medio();
                 if (m?.tipo !== 'video') return ctx.responder(`🔊 Responde un video con *${P(ctx)}ss*`);
                 await ctx.reaccionar('⏳');
-                await ctx.enviar({ sticker: await ctx.servicios.media.sticker(m.datos, packDe(ctx), ctx.nombre || 'Asuna') });
-                // WhatsApp no deja meter sonido DENTRO de un sticker: va el audio justo después.
-                return ctx.enviar({ audio: await ctx.servicios.media.aMp3(m.datos), mimetype: 'audio/mpeg', ptt: true });
+                const [sticker, sonido] = await Promise.all([
+                    ctx.servicios.media.sticker(m.datos, packDe(ctx), ctx.nombre || 'Asuna'),
+                    ctx.servicios.media.aSonidoSticker(m.datos).catch(() => null), // video sin sonido: sticker normal
+                ]);
+                // Sticker con sonido: UN solo mensaje (el sonido va dentro del sticker, como en WhatsApp)
+                return ctx.enviar(sonido ? { sticker, sound: sonido } : { sticker });
             }
             case 'sr': case 'sr1': case 'sr2': case 'sr3': case 'sr4': case 'sr5': case 'sr6': case 'sr7': case 'sr8': case 'sr9': return sr(ctx);
             case 'emojimix': {
