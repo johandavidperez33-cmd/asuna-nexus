@@ -39,6 +39,9 @@ export interface ResultadoDescarga {
 
 const MB = 1024 * 1024;
 
+/** Pokébola dibujada con ffmpeg (sin archivos extra): mitades que se sacuden y se separan, destello y el Pokémon. */
+const FILTRO_POKEBOLA = `color=c=0x1a0b2e:s=512x512:r=24:d=4[bg];nullsrc=s=300x150:r=24:d=4,format=rgba,geq=r='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,225)))':g='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,30)))':b='if(lt(hypot(X-150,Y-150),26),255,if(lt(hypot(X-150,Y-150),36),20,if(gt(Y,141),20,45)))':a='if(lt(hypot(X-150,Y-150),149),255,if(lt(hypot(X-150,Y-150),150),128,0))'[top];nullsrc=s=300x150:r=24:d=4,format=rgba,geq=r='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,240)))':g='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,240)))':b='if(lt(hypot(X-150,Y),26),255,if(lt(hypot(X-150,Y),36),20,if(lt(Y,8),20,245)))':a='if(lt(hypot(X-150,Y),149),255,if(lt(hypot(X-150,Y),150),128,0))'[bot];[0:v]scale=420:420,format=rgba,fade=t=in:st=1.5:d=0.5:alpha=1[poke];color=c=white:s=512x512:r=24:d=4,format=rgba,fade=t=in:st=1.35:d=0.15:alpha=1,fade=t=out:st=1.5:d=0.6:alpha=1[flash];[bg][poke]overlay=x=46:y=46:enable='gte(t,1.5)'[a];[a][top]overlay=x='106+if(lt(t,1.3),14*sin(2*PI*2.5*t),0)':y='if(lt(t,1.3),106,106-(t-1.3)*700)':eval=frame[b];[b][bot]overlay=x='106+if(lt(t,1.3),14*sin(2*PI*2.5*t),0)':y='if(lt(t,1.3),256,256+(t-1.3)*700)':eval=frame[c];[c][flash]overlay,format=yuv420p[v]`;
+
 interface InfoYt { title?: string; duration?: number; webpage_url?: string; thumbnail?: string; uploader?: string; channel?: string; view_count?: number; like_count?: number; upload_date?: string }
 
 export class MotorMedia {
@@ -215,6 +218,29 @@ export class MotorMedia {
         } finally {
             await fs.rm(dir, { recursive: true, force: true });
         }
+    }
+
+    /**
+     * Animación de captura: una Pokébola se sacude, destella, se abre y aparece el Pokémon (imagen PNG en alta).
+     * 512×512, 4 s, MP4 normal (se manda como GIF).
+     */
+    async pokebola(png: Buffer): Promise<Buffer> {
+        const tipo = this.#validarEntrada(png);
+        if (tipo !== 'png') throw new ErrorMedio('formato', 'La imagen debe ser PNG');
+        return this.#unaVez('pokebola', png, async (senal) => {
+            const dir = await fs.mkdtemp(path.join(this.#o.dirTemporal, 'nexus-media-'));
+            const salida = path.join(dir, 'salida.mp4');
+            const entrada = path.join(dir, 'poke.png');
+            try {
+                await fs.writeFile(entrada, png, { mode: 0o600 });
+                await correr(this.#o.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-loop', '1', '-t', '4', '-i', entrada, '-filter_complex', FILTRO_POKEBOLA,
+                    '-map', '[v]', '-t', '4', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-an', '-movflags', '+faststart', '-f', 'mp4', '-y', salida],
+                    { timeoutMs: 40_000, maxSalida: 1 * MB, senal });
+                return await fs.readFile(salida);
+            } finally {
+                await fs.rm(dir, { recursive: true, force: true });
+            }
+        }, 45_000);
     }
 
     /** Convierte a un MP4 normal (con índice al inicio). La salida va a un archivo temporal que se borra siempre. */

@@ -30,7 +30,7 @@ export function poderBase(n: number): number {
 }
 
 export const esLegendario = (n: number) => LEGENDARIOS.has(n);
-export const imagen = (n: number) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${n}.png`;
+export const imagen = (n: number, shiny = false) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${shiny ? 'shiny/' : ''}${n}.png`;
 
 let POOL: number[] | undefined;
 

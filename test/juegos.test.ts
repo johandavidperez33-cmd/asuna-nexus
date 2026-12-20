@@ -121,17 +121,11 @@ test('pokémon: capturar, pokédex, entrenar hasta evolucionar, vender', async (
     const fetchReal = globalThis.fetch;
     globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;
     t.after(() => { globalThis.fetch = fetchReal; });
-    const { nx, s, decir } = banco();
+    const { nx, decir } = banco();
     const { crearPoke } = await import('../src/plugins/builtin/pokemon.ts');
     const { cambiarU, leerU } = await import('../src/plugins/lib/comun.ts');
-    const antes = s.enviados.length;
     const r = await decir('#pokemon');
-    assert.match(r, /lanzó la Pokébola|escapó/);
-    if (/lanzó/.test(r)) {
-        await esperar(1_800);
-        const fin = s.enviados.slice(antes).map((e) => String(e.contenido.text ?? e.contenido.caption ?? '')).join('\n');
-        assert.match(fin, /Clic!.*\n[\s\S]*Tienes \*1\* Pokémon/, 'se abre la Pokébola con la ficha');
-    }
+    assert.match(r, /Clic![\s\S]*Tienes \*1\* Pokémon|escapó/);
     cambiarU(nx.db, ANA, (u) => { u.pokemon = [crearPoke(4, 15)]; }); // Charmander Nv.15 → evoluciona en 16
     nx.db.tocarUsuario(ANA, ''); nx.db.sumarMonedas(ANA, 10_000);
     const e = await decir('#entrenar 1');
