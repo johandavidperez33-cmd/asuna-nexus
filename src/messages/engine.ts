@@ -138,7 +138,7 @@ export class MotorMensajes {
     #plugins: MotorPlugins;
     #plan: Planificador;
     /** Comandos lentos (descargas, IA…): fila propia, así nunca ocupan los lugares de los comandos rápidos. */
-    #planLento = new Planificador({ concurrencia: 8, limitesCola: [0, 0, 50, 200, 100] });
+    #planLento = new Planificador({ concurrencia: 8, limitesCola: [100, 200, 200, 200, 100] });
     #db: Almacen;
     #log: Logger;
     #servicios: Servicios;
