@@ -181,7 +181,11 @@ export class MotorMensajes {
 
     #recibir(sesionId: string, sock: EnvioMinimo, msg: MensajeEntrante): void {
         const chat = msg.key.remoteJid;
-        if (!chat || msg.key.fromMe || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
+        if (!chat || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
+        const propio = !!msg.key.fromMe;
+        // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
+        const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
+        if (propio && (!autorPropio || !msg.key.id || !this.configSesion(sesionId).esSubbot)) return;
         this.#stats.recibidos++;
         const ts = typeof msg.messageTimestamp === 'number' ? msg.messageTimestamp : msg.messageTimestamp?.toNumber?.() ?? 0;
         if (ts && Date.now() / 1000 - ts > this.#o.maxAntiguedadS) return;
@@ -194,31 +198,33 @@ export class MotorMensajes {
             if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
             if (hasta) this.#silenciados.delete(k);
         }
-        if (esGrupoAct && msg.key.participant) {
+        if (!propio && esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
         }
         const cfg = this.configSesion(sesionId);
         const prefijo = (cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos).find((p) => texto.startsWith(p));
-        if (esGrupoAct && texto && msg.key.participant) {
+        if (!propio && esGrupoAct && texto && msg.key.participant) {
             const l = this.#recientes.get(chat) ?? [];
             l.push({ n: (msg.pushName ?? numeroDe(msg.key.participant)).slice(0, 40), t: texto.slice(0, 300) });
             if (l.length > 60) l.shift();
             this.#recientes.set(chat, l);
         }
+        if (propio && !prefijo) return;
         if (!prefijo) {
             if (texto) { this.#probarDisparador(sock, chat, msg, texto); this.#probarEscuchas(sock, chat, msg, texto); }
             return;
         }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
-        if (!ficha) return;
+        if (!ficha || (propio && ficha.id === 'subbot.code')) return;
+        const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
         // no puede, otro bot del grupo lo atiende.
         {
-            const quien = (esGrupoAct ? msg.key.participant : chat) ?? '';
+            const quien = remitente;
             const owner = this.#o.owners.includes(numeroDe(quien));
             const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
             if (!owner) {
@@ -241,7 +247,6 @@ export class MotorMensajes {
         const t0 = performance.now();
 
         const esGrupo = chat.endsWith('@g.us');
-        const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
         const numero = numeroDe(remitente);
         const esOwner = this.#o.owners.includes(numero);
 
