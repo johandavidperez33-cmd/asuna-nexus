@@ -74,6 +74,14 @@ fs.writeFileSync(ytFalso, `#!/bin/sh
 for a in "$@"; do if [ "$a" = "--dump-single-json" ]; then
   case "$*" in *larguisima*) echo '{"entries":[{"title":"Larga","duration":99999,"webpage_url":"https://youtu.be/x"}]}';;
   *) echo '{"entries":[{"title":"Canción de prueba","duration":185,"webpage_url":"https://youtu.be/abc"}]}';; esac; exit 0; fi; done
+# Forma nueva (una sola llamada): -o <plantilla> y --print after_move:%()j. Lo largo lo descarta --match-filter.
+salida=""; prev=""
+for a in "$@"; do [ "$prev" = "-o" ] && salida="$a"; prev="$a"; done
+if [ -n "$salida" ]; then
+  case "$*" in *larguisima*) exit 0;; esac
+  printf 'ftypM4A audio falso' > "$(dirname "$salida")/archivo.m4a"
+  echo '{"title":"Canción de prueba","duration":185,"webpage_url":"https://youtu.be/abc"}'; exit 0
+fi
 printf 'ftypM4A audio falso'
 `, { mode: 0o755 });
 

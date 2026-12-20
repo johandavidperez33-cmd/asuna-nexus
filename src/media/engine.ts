@@ -355,19 +355,29 @@ export class MotorMedia {
             prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
             ejecutar: async (senal) => {
                 const unir = senalExterna ? AbortSignal.any([senal, senalExterna]) : senal;
-                const info = JSON.parse((await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--dump-single-json', '--no-warnings', '--', objetivo],
-                    { timeoutMs: 40_000, maxSalida: 8 * MB, senal: unir })).toString('utf8')) as { title?: string; duration?: number; entries?: InfoYt[] } & InfoYt;
-                const e = info.entries?.[0] ?? info;
-                if (!e.webpage_url) throw new ErrorMedio('formato', 'No encontré resultados');
-                const duracion = Math.round(e.duration ?? 0);
-                if (duracion > this.#o.maxDuracionS) throw new ErrorMedio('tamano', `Dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
-                const f = formato === 'audio'
-                    ? ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a']
-                    : ['-f', 'best[ext=mp4][height<=480]/best[height<=480]/best'];
-                const archivo = await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f, '-o', '-', '--', e.webpage_url],
-                    { timeoutMs: 150_000, maxSalida: this.#o.maxDescargaMB * MB, senal: unir });
-                if (!archivo.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
-                return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60), link: e.webpage_url, vistas: e.view_count, likes: e.like_count, fecha: e.upload_date };
+                // UNA sola llamada a YouTube: busca, revisa la duración (antes de bajar) y descarga a un archivo temporal.
+                // Al final imprime los datos del video (JSON). Antes eran dos llamadas: la mitad del tiempo.
+                const dir = await fs.mkdtemp(path.join(this.#o.dirTemporal, 'nexus-yt-'));
+                try {
+                    const f = formato === 'audio'
+                        ? ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a']
+                        : ['-f', 'best[ext=mp4][height<=480]/best[height<=480]/best'];
+                    const salida = (await correr(this.#o.ytdlp, [...await this.#argsYt(), '--no-playlist', '--no-warnings', '--no-progress',
+                        '--match-filter', `duration <= ${this.#o.maxDuracionS}`, '--max-filesize', `${this.#o.maxDescargaMB}M`, ...f,
+                        '-o', path.join(dir, 'archivo.%(ext)s'), '--no-simulate', '--print', 'after_move:%()j', '--', objetivo],
+                    { timeoutMs: 150_000, maxSalida: 8 * MB, senal: unir })).toString('utf8').trim();
+                    const linea = salida.split('\n').filter((l) => l.startsWith('{')).pop();
+                    if (!linea) throw new ErrorMedio('tamano', `No encontré resultados o dura más de ${Math.round(this.#o.maxDuracionS / 60)} minutos`);
+                    const e = JSON.parse(linea) as InfoYt & { filepath?: string };
+                    const archivos = await fs.readdir(dir);
+                    if (!archivos.length) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
+                    const archivo = await fs.readFile(path.join(dir, archivos[0]!));
+                    if (!archivo.length || archivo.length > this.#o.maxDescargaMB * MB) throw new ErrorMedio('tamano', 'El archivo es demasiado grande');
+                    const duracion = Math.round(e.duration ?? 0);
+                    return { titulo: (e.title ?? 'Sin título').slice(0, 120), duracionS: duracion, archivo, mimetype: formato === 'audio' ? 'audio/mp4' : 'video/mp4', miniatura: e.thumbnail, canal: (e.channel ?? e.uploader)?.slice(0, 60), link: e.webpage_url, vistas: e.view_count, likes: e.like_count, fecha: e.upload_date };
+                } finally {
+                    await fs.rm(dir, { recursive: true, force: true });
+                }
             },
         });
     }

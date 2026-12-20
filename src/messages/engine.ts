@@ -273,10 +273,12 @@ export class MotorMensajes {
         }
 
         // Orden por conversación + límite de comandos esperando por chat
-        const cadena = this.#cadenas.get(chat) ?? { cola: Promise.resolve(), n: 0 };
+        // Comandos lentos (descargas, IA, stickers…) no hacen esperar a los demás del chat: van en la fila de quien los pidió.
+        const claveCadena = ficha.timeoutMs > 15_000 ? `${chat}|${remitente}` : chat;
+        const cadena = this.#cadenas.get(claveCadena) ?? { cola: Promise.resolve(), n: 0 };
         if (cadena.n >= this.#o.maxPorChat) { this.#stats.descartados++; return; }
         cadena.n++;
-        this.#cadenas.set(chat, cadena);
+        this.#cadenas.set(claveCadena, cadena);
         this.#stats.comandos++;
         this.#db.tocarUsuario(remitente, msg.pushName ?? '');
         this.alContar?.(sesionId);
@@ -339,7 +341,7 @@ export class MotorMensajes {
             await responder(texto).catch(() => {});
         }).finally(() => {
             this.#latencias.anotar(performance.now() - t0);
-            if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat);
+            if (--cadena.n === 0 && this.#cadenas.get(claveCadena) === cadena) this.#cadenas.delete(claveCadena);
         });
     }
 

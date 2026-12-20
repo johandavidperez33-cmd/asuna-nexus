@@ -90,7 +90,7 @@ export async function preguntarA(c: Candidato, sistema: string, mensaje: string,
     const k = c.clave;
     const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        signal: AbortSignal.any([senal, AbortSignal.timeout(60_000)]),
+        signal: AbortSignal.any([senal, AbortSignal.timeout(25_000)]),
         headers: {
             'content-type': 'application/json',
             'x-api-key': k,
@@ -122,7 +122,7 @@ async function preguntarCompatible(c: Candidato, sistema: string, mensaje: strin
     if (!c.modelo) throw new ErrorIA('sin_clave', 'Falta el modelo');
     const r = await fetch(`${base}/chat/completions`, {
         method: 'POST',
-        signal: AbortSignal.any([senal, AbortSignal.timeout(60_000)]),
+        signal: AbortSignal.any([senal, AbortSignal.timeout(25_000)]),
         headers: { 'content-type': 'application/json', authorization: `Bearer ${c.clave}` },
         body: JSON.stringify({
             model: c.modelo,

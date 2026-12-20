@@ -245,7 +245,8 @@ async function gifPara(ctx: Contexto, accion: string): Promise<Buffer | null> {
     const listos = gifsListos.get(accion) ?? [];
     // Con 6 guardados, 3 de cada 4 veces se reutiliza uno (rápido); a veces se trae otro para que varíen.
     if (listos.length >= 6 && Math.random() < 0.75) return listos[Math.floor(Math.random() * listos.length)]!;
-    const senal = AbortSignal.timeout(15_000);
+    // Rápido o nada: si el GIF no llega en 6 s, sale el texto (o uno de los ya guardados).
+    const senal = AbortSignal.timeout(6_000);
     const fuentes = [
         async () => (await traerJson<{ results?: { url?: string }[] }>(`https://nekos.best/api/v2/${accion}`, senal)).results?.[0]?.url,
         async () => (await traerJson<{ link?: string }>(`https://api.purrbot.site/v2/img/sfw/${accion}/gif`, senal)).link,
