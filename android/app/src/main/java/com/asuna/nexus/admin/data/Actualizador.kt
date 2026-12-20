@@ -18,7 +18,7 @@ import java.net.URL
  * la baja por HTTPS y abre el instalador de Android. Android solo la acepta si viene firmada con la misma llave.
  */
 object Actualizador {
-    private const val ULTIMA = "https://api.github.com/repos/johandavidperez33-cmd/asuna-nexus/releases/latest"
+    private const val ULTIMA = "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/version.json"
 
     data class Version(val codigo: Int, val nombre: String, val url: String, val notas: String)
 
@@ -26,18 +26,16 @@ object Actualizador {
         runCatching {
             val c = (URL(ULTIMA).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000; readTimeout = 10_000
-                setRequestProperty("Accept", "application/vnd.github+json")
+                useCaches = false
             }
             try {
                 if (c.responseCode != 200) return@runCatching null
                 val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                val codigo = Regex("""app-v(\d+)""").find(j.optString("tag_name"))?.groupValues?.get(1)?.toInt() ?: return@runCatching null
+                val codigo = j.optInt("codigo", 0)
                 if (codigo <= actual) return@runCatching null
-                val assets = j.optJSONArray("assets") ?: return@runCatching null
-                val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk") } ?: return@runCatching null
-                val url = apk.optString("browser_download_url")
-                if (!url.startsWith("https://github.com/johandavidperez33-cmd/asuna-nexus/")) return@runCatching null
-                Version(codigo, j.optString("name").ifBlank { "v$codigo" }, url, j.optString("body").take(600))
+                val url = j.optString("apk")
+                if (!url.startsWith("https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/")) return@runCatching null
+                Version(codigo, j.optString("nombre").ifBlank { "v$codigo" }, url, j.optString("notas").take(600))
             } finally { c.disconnect() }
         }.getOrNull()
     }

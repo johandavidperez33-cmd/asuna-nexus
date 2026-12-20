@@ -7,3 +7,5 @@ node_modules/
 
 # Llave de firma de la app: NUNCA al repositorio (va guardada aparte por el Owner).
 android/firma/
+llave-firma/
+/asuna-nexus-admin-*.apk
