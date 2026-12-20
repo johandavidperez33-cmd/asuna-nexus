@@ -28,6 +28,17 @@ const PERFILES: Record<Exclude<Perfil, 'adaptativo'>, { concurrencia: number }> 
     alto: { concurrencia: 64 },
 };
 
+/** Proveedor de IA según el comienzo de la clave (null si no se reconoce: se deja el elegido). */
+export function proveedorPorClave(k: string): string | null {
+    if (k.startsWith('sk-ant-')) return 'claude';
+    if (k.startsWith('AIza')) return 'gemini';
+    if (k.startsWith('gsk_')) return 'groq';
+    if (k.startsWith('sk-or-')) return 'openrouter';
+    if (k.startsWith('xai-')) return 'xai';
+    if (k.startsWith('sk-proj-')) return 'openai';
+    return null;
+}
+
 export class Nexus implements Nucleo {
     readonly db: Almacen;
     readonly gob: Gobernador;
@@ -65,6 +76,11 @@ export class Nexus implements Nucleo {
         this.plan = new Planificador({ concurrencia: cfg.recursos.concurrencia, limitesCola: [1_000, 5_000, 2_000, 200, 100] });
         this.plugins = new MotorPlugins(this.db, registros);
         this.ajustes = new Ajustes(this.db);
+        // Arreglo al arrancar: clave de un proveedor guardada con otro proveedor elegido.
+        {
+            const p = proveedorPorClave(String(this.ajustes.leer('ia.clave') || ''));
+            if (p && p !== this.ajustes.leer('ia.proveedor')) this.ajustes.cambiar({ 'ia.proveedor': p, 'ia.modelo': '' });
+        }
         this.media = extra.media ?? new MotorMedia({ dirTemporal: cfg.dirDatos });
         this.#mediaBase = this.media.estadisticas.concurrencia;
         this.#perfil = this.db.ajuste<Perfil>('recursos.perfil', 'adaptativo');
@@ -299,6 +315,11 @@ export class Nexus implements Nucleo {
     }
 
     cambiarAjustes(c: Record<string, unknown>, actor: string) {
+        // Si pegan una clave y no eligieron proveedor, se reconoce por cómo empieza (AIza = Gemini, gsk_ = Groq…).
+        if (typeof c['ia.clave'] === 'string' && c['ia.proveedor'] === undefined) {
+            const p = proveedorPorClave(c['ia.clave'].trim());
+            if (p) c = { ...c, 'ia.proveedor': p, 'ia.modelo': p === this.ajustes.leer('ia.proveedor') ? this.ajustes.leer('ia.modelo') : '' };
+        }
         const r = this.ajustes.cambiar(c);
         // En la auditoría va qué se cambió, nunca el valor de una clave.
         if (r.ok && r.ids.length) this.db.auditar(actor, 'ajustes', r.ids.join(','));
