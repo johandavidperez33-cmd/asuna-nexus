@@ -41,6 +41,8 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'descargas.activas', seccion: '📥 Descargas', titulo: 'Descargas encendidas', ayuda: 'Apaga #play, #video, #dl…', tipo: 'bool', defecto: true },
     { id: 'descargas.caratula', seccion: '📥 Descargas', titulo: 'Carátula en la música', ayuda: 'Manda la portada antes del audio.', tipo: 'bool', defecto: true },
     { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Canciones o videos más largos se rechazan.', tipo: 'numero', defecto: 20, min: 1, max: 60 },
+    // Sub-bots
+    { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
     // GIF
     { id: 'gif.activos', seccion: '🎞️ GIF y juegos', titulo: 'GIF animados', ayuda: 'En reacciones y juegos. Apagado = solo texto (más rápido).', tipo: 'bool', defecto: true },
 ];

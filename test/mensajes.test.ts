@@ -94,7 +94,9 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
     nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
     await esperar(80);
     const t = textos(s);
-    assert.match(t.join('\n'), /ABCD-1234/);
+    assert.ok(t.includes('ABCD1234'), 'el código va solo en un mensaje, fácil de copiar');
+    const boton = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { nativeFlow: { buttons: { type: string; code: string }[] } };
+    assert.deepEqual(boton.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
     const lista = nx.listarSesiones({}) as { items: { tipo: string; numero: string }[] };
     assert.equal(lista.items.filter((x) => x.tipo === 'subbot').length, 1);
     assert.equal(lista.items[0]!.numero.includes('573000000012'), false, 'el número sale tapado');
@@ -118,5 +120,15 @@ test('un plugin que explota no tumba el motor y responde amable', async () => {
     nx.mensajes.recibir('principal', s, msg('#ping'));
     await esperar(20);
     assert.match(textos(s).at(-1)!, /Pong/, 'los demás comandos siguen funcionando');
+    await nx.apagar();
+});
+
+test('#code solo en grupos elegidos: fuera de ellos no da código', async () => {
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => { const s = new SocketFalso(); setTimeout(() => s.pedirQr(), 5); return s; }, REGISTROS, log);
+    nx.ajustes.cambiar({ 'subbots.soloGrupos': true });
+    const s = new SocketFalso();
+    nx.mensajes.recibir('principal', s, msg('#code', '573000000013@s.whatsapp.net'));
+    await esperar(80);
+    assert.match(textos(s).join('\n'), /no se pueden crear sub-bots/);
     await nx.apagar();
 });

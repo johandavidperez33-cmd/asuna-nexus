@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Puerta de administración: API REST versionada (/v1) + eventos en vivo (SSE) para la app Android.
 // Sin frameworks: node:http. Respuestas JSON compactas, paginación por cursor, límite de peticiones,
 // tokens de corta duración, auditoría de cada acción que cambia algo e idempotencia en los POST.
@@ -6,6 +7,20 @@ import http from 'node:http';
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
 import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
+
+/** Versión del código que está corriendo (commit corto), para saber si el servidor ya se actualizó. */
+const VERSION = (() => {
+    try {
+        const raiz = new URL('../../', import.meta.url);
+        const head = readFileSync(new URL('.git/HEAD', raiz), 'utf8').trim();
+        if (!head.startsWith('ref: ')) return head.slice(0, 7);
+        const nombre = head.slice(5);
+        let ref = '';
+        try { ref = readFileSync(new URL('.git/' + nombre, raiz), 'utf8').trim(); }
+        catch { ref = readFileSync(new URL('.git/packed-refs', raiz), 'utf8').split('\n').find((l) => l.endsWith(' ' + nombre))?.split(' ')[0] ?? ''; }
+        return ref.slice(0, 7) || 'desconocida';
+    } catch { return 'desconocida'; }
+})();
 
 export interface Nucleo {
     listo(): boolean;
@@ -25,7 +40,7 @@ export interface Nucleo {
     auditoria(limite: number): unknown;
     incidentes(limite: number): unknown;
     listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
-    cambiarGrupo(jid: string, activo: boolean, actor: string): boolean;
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean }, actor: string): boolean;
     copias(): unknown;
     crearCopia(actor: string): Promise<unknown>;
     revocadosAntes(): number;
@@ -103,7 +118,7 @@ export class PuertaAdmin {
             // Android (HttpURLConnection) no sabe mandar PATCH: lo manda como POST con esta cabecera.
             const metodo = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH' ? 'PATCH' : (req.method ?? 'GET');
 
-            if (metodo === 'GET' && ruta === '/v1/salud') return this.#json(res, 200, { ok: true });
+            if (metodo === 'GET' && ruta === '/v1/salud') return this.#json(res, 200, { ok: true, version: VERSION });
             if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
 
             if (!this.#dentroDelLimite(this.#peticiones, ip, 60)) throw new ErrorHttp(429, 'Demasiadas peticiones');
@@ -215,8 +230,10 @@ export class PuertaAdmin {
             if (metodo === 'GET' && ruta === '/v1/grupos') return responder(200, this.#n.listarGrupos({ cursor: url.searchParams.get('cursor'), limite }));
             if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/grupos\/([\w.:@%-]{3,120})$/))) {
                 const c = await this.#leer(req);
-                if (typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
-                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), c.activo, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
+                if (c.activo !== undefined && typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
+                if (c.code !== undefined && typeof c.code !== 'boolean') throw new ErrorHttp(400, 'code debe ser true o false');
+                if (c.activo === undefined && c.code === undefined) throw new ErrorHttp(400, 'Manda activo o code');
+                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/copias') return responder(200, this.#n.copias());

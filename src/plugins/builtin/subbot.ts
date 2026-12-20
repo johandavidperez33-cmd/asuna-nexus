@@ -1,16 +1,33 @@
 import type { Contexto } from '../runtime.ts';
+import { ajuste } from '../../core/ajustes.ts';
 
 export async function ejecutar(ctx: Contexto): Promise<void> {
+    // Si el Owner lo pidió desde la app, #code solo funciona en los grupos marcados con 🤖.
+    if (ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
+        const permitido = ctx.esGrupo && ctx.db.grupo(ctx.chat)?.ajustes.code === true;
+        if (!permitido) return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Pídelo en el grupo oficial del bot.');
+    }
     // Se vincula el número de quien escribe; el Owner puede indicar otro.
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args[0].replace(/\D/g, '') : ctx.numero;
     await ctx.reaccionar('⏳');
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
-        const bonito = codigo.length === 8 ? `${codigo.slice(0, 4)}-${codigo.slice(4)}` : codigo;
-        await ctx.responder(
-            `🤖 *Código para vincular tu sub-bot*\n\n*${bonito}*\n\n` +
-            `1. En WhatsApp toca ⋮ → *Dispositivos vinculados* → *Vincular un dispositivo*.\n` +
-            `2. Toca *Vincular con el número de teléfono* y escribe el código.\n\n_El código vence en unos minutos._`);
+        const instrucciones =
+            '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
+            '│ 1️⃣ Toca *Copiar código* 👇\n' +
+            '│ 2️⃣ WhatsApp → ⋮ → *Dispositivos vinculados*\n' +
+            '│ 3️⃣ *Vincular un dispositivo*\n' +
+            '│ 4️⃣ *Vincular con número de teléfono*\n' +
+            '│ 5️⃣ Pega el código y listo ✅\n' +
+            '╰──── ⏳ vence en 1 min ────╯';
+        try {
+            await ctx.enviar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+        } catch {
+            await ctx.responder(instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo'));
+        }
+        // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
+        await ctx.responder(codigo);
+        await ctx.reaccionar('✅');
     } catch (e) {
         await ctx.responder(`❌ ${(e as Error).message}`);
     }

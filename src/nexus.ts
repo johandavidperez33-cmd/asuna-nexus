@@ -372,10 +372,11 @@ export class Nexus implements Nucleo {
         return this.db.listarGrupos(q);
     }
 
-    cambiarGrupo(jid: string, activo: boolean, actor: string): boolean {
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean }, actor: string): boolean {
         if (!this.db.grupo(jid)) return false;
-        this.db.guardarGrupo(jid, { activo });
-        this.db.auditar(actor, activo ? 'grupo.activar' : 'grupo.apagar', jid);
+        this.db.guardarGrupo(jid, { activo: c.activo, ...(c.code !== undefined ? { ajustes: { code: c.code } } : {}) });
+        if (c.activo !== undefined) this.db.auditar(actor, c.activo ? 'grupo.activar' : 'grupo.apagar', jid);
+        if (c.code !== undefined) this.db.auditar(actor, c.code ? 'grupo.code.si' : 'grupo.code.no', jid);
         return true;
     }
 

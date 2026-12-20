@@ -218,6 +218,11 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("activo", activo))
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", if (activo) 1 else 0) else it }) }
     }
+    fun codeEnGrupo(jid: String, code: Boolean) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("code", code))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("code", code) else it }) }
+        avisar(if (code) "🤖 #code permitido en ese grupo" else "🤖 #code quitado de ese grupo")
+    }
     fun hacerCopia() = tarea {
         avisar("💾 Haciendo copia…")
         val r = pedir("POST", "/v1/copias", JSONObject())

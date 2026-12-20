@@ -57,11 +57,11 @@ test('grupo apagado: el bot no responde ahí (salvo al Owner)', async () => {
     await esperar(30);
     const antes = s.enviados.length;
     assert.ok(antes >= 1);
-    assert.ok(nx.cambiarGrupo('120363000000000077@g.us', false, 'prueba'));
+    assert.ok(nx.cambiarGrupo('120363000000000077@g.us', { activo: false }, 'prueba'));
     nx.mensajes.recibir('principal', s, msg('#ping', 'G2'));
     await esperar(30);
     assert.equal(s.enviados.length, antes, 'nada nuevo en el grupo apagado');
-    assert.equal(nx.cambiarGrupo('noexiste@g.us', false, 'prueba'), false);
+    assert.equal(nx.cambiarGrupo('noexiste@g.us', { activo: false }, 'prueba'), false);
     await nx.apagar();
 });
 

@@ -430,10 +430,19 @@ private fun Administracion(ui: EstadoUi, estado: EstadoApp) {
         item {
             Tarjeta("Grupos") {
                 if (ui.grupos.isEmpty()) Text("Todavía no hay grupos", style = MaterialTheme.typography.bodySmall)
+                else Text("Bot = el bot responde ahí · 🤖 = se puede pedir #code ahí", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ui.grupos.forEach { g ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(g.optString("nombre").ifBlank { "•••" + g.optString("jid").substringBefore("@").takeLast(6) }, Modifier.weight(1f))
-                        Switch(g.optInt("activo") == 1, { estado.cambiarGrupo(g.optString("jid"), it) })
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Bot", style = MaterialTheme.typography.labelSmall)
+                            Switch(g.optInt("activo") == 1, { estado.cambiarGrupo(g.optString("jid"), it) })
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("🤖", style = MaterialTheme.typography.labelSmall)
+                            Switch(g.optBoolean("code"), { estado.codeEnGrupo(g.optString("jid"), it) })
+                        }
                     }
                 }
             }
@@ -505,7 +514,7 @@ private fun Ajustes(ui: EstadoUi, estado: EstadoApp) {
                 }
             }
         }
-        item { Text("Los comandos se prenden y apagan en la pestaña Admin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Los comandos y los grupos de #code se manejan en la pestaña Admin.\nVersión de la app: ${com.asuna.nexus.admin.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

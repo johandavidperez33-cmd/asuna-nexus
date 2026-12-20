@@ -13,8 +13,8 @@ android {
         applicationId = "com.asuna.nexus.admin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "2.0.0-alpha.1"
+        versionCode = 3
+        versionName = "2.0.3"
     }
 
     signingConfigs {
@@ -43,7 +43,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging { resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") }
     dependenciesInfo { includeInApk = false; includeInBundle = false }
 }
