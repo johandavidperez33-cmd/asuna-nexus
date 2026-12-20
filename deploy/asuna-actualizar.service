@@ -1,0 +1,6 @@
+[Unit]
+Description=Asuna Nexus: bajar cambios de GitHub
+
+[Service]
+Type=oneshot
+ExecStart=/opt/asuna-nexus/deploy/actualizar.sh
