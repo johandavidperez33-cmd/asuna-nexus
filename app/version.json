@@ -1,7 +1,7 @@
 {
- "codigo": 19,
- "nombre": "2.0.19",
- "notas": "Protección de grupos: anti links, spam, imágenes, videos y más",
+ "codigo": 20,
+ "nombre": "2.0.20",
+ "notas": "Nuevo diseño: inicio en mosaico y botones grandes",
  "apk": "https://asunabot.com/app/asuna-nexus-admin.apk",
- "sha256": "d164594468ef1d6410b8ad6ee663dd1d0ccc761b9ef8f32c4bf4eeb55cbb2b4a"
+ "sha256": "aa5ecbc63bb96bf1047d4c2ed9785fbebe30c573833a616c14e77be640b2eff4"
 }
