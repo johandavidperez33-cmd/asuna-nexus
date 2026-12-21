@@ -330,13 +330,16 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
 @Composable
 private fun DialogoDinero(nombre: String, cerrar: () -> Unit, listo: (Long) -> Unit) {
     var cantidad by remember { mutableStateOf("") }
-    val n = cantidad.toLongOrNull() ?: 0L
+    val n = (cantidad.toLongOrNull() ?: 0L).coerceAtMost(9_007_199_254_740_991L)
     AlertDialog(onDismissRequest = cerrar, title = { Text("💵 Dinero para $nombre") },
         text = {
-            OutlinedTextField(cantidad, { cantidad = it.filter(Char::isDigit).take(12) }, label = { Text("Cantidad en $") }, singleLine = true,
+            OutlinedTextField(cantidad, { cantidad = it.filter(Char::isDigit).take(16) }, label = { Text("Cantidad en $") }, singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
         },
-        confirmButton = { TextButton({ if (n > 0) listo(n) }) { Text("Dar") } },
+        confirmButton = { Row {
+            TextButton({ listo(9_007_199_254_740_991L) }) { Text("∞ Infinito") }
+            TextButton({ if (n > 0) listo(n) }) { Text("Dar") }
+        } },
         dismissButton = { TextButton({ if (n > 0) listo(-n) }) { Text("Quitar") } })
 }
 

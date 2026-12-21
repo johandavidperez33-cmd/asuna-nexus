@@ -343,8 +343,9 @@ async function vUsuarios() {
     let buscar = '';
     // Cantidad positiva = dar, negativa = quitar
     async function darDinero(destino, nombre) {
-        const txt = prompt(`💵 Dinero para ${nombre}\nEscribe la cantidad (con - adelante para quitar):`);
-        const cantidad = Math.trunc(Number(String(txt || '').replace(/[.,$\s]/g, '')));
+        const txt = prompt(`💵 Dinero para ${nombre}\nEscribe la cantidad (con - adelante para quitar, o "max" para infinito):`);
+        const t = String(txt || '').trim().toLowerCase();
+        const cantidad = ['max', 'infinito', '∞'].includes(t) ? 'max' : Math.trunc(Number(t.replace(/[.,$\s]/g, '')));
         if (!cantidad) return;
         const r = await intentar(() => api('POST', '/v1/usuarios/' + enc(destino) + '/dinero', { cantidad }));
         if (r) { aviso('💵 Listo. Saldo: ' + dolares(r.monedas)); await cargar(); }

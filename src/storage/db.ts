@@ -209,7 +209,8 @@ export class Almacen {
     /** Suma (o resta, si es negativo) monedas sin dejar el saldo bajo cero. Devuelve el saldo o null si no alcanza. */
     sumarMonedas(jid: string, cantidad: number): number | null {
         if (!Number.isSafeInteger(cantidad)) throw new RangeError('cantidad inválida');
-        const f = this.db.prepare(`UPDATE usuarios SET monedas = monedas + ? WHERE jid = ? AND monedas + ? >= 0 RETURNING monedas`)
+        // Tope: el número más grande que se maneja sin errores (9.007.199.254.740.991). Nunca se pasa ni se vuelve raro.
+        const f = this.db.prepare(`UPDATE usuarios SET monedas = MIN(monedas + ?, ${Number.MAX_SAFE_INTEGER}) WHERE jid = ? AND monedas + ? >= 0 RETURNING monedas`)
             .get(cantidad, jid, cantidad) as { monedas: number } | undefined;
         return f ? f.monedas : null;
     }
