@@ -322,6 +322,8 @@ export class MotorMensajes {
         const disp = this.#plugins.disponible(ficha.id);
         if (!disp.ok) { void responder(`🛠️ *${prefijo}${nombre}* está ${disp.motivo} por ahora.`).catch(() => {}); return; }
 
+        let reserva: { clave: string; hasta: number } | undefined;
+        let emitido = false;
         if (ficha.enfriamientoMs && !esOwner && !subOnOff) {
             const k = `${remitente}|${ficha.id}`;
             const hasta = this.#enfriamientos.get(k) ?? 0;
@@ -330,7 +332,8 @@ export class MotorMensajes {
                 void responder(`⏳ Espera *${s} s* para usar *${prefijo}${nombre}* otra vez.`).catch(() => {});
                 return;
             }
-            this.#enfriamientos.set(k, Date.now() + ficha.enfriamientoMs, ficha.enfriamientoMs);
+            if (ficha.id === 'subbot.code') reserva = { clave: k, hasta: Date.now() + ficha.enfriamientoMs };
+            else this.#enfriamientos.set(k, Date.now() + ficha.enfriamientoMs, ficha.enfriamientoMs);
         }
 
         // Orden por conversación + límite de comandos esperando por chat
@@ -338,6 +341,7 @@ export class MotorMensajes {
         const claveCadena = ficha.timeoutMs > 15_000 ? `${chat}|${remitente}` : chat;
         const cadena = this.#cadenas.get(claveCadena) ?? { cola: Promise.resolve(), n: 0 };
         if (cadena.n >= this.#o.maxPorChat) { this.#stats.descartados++; return; }
+        if (reserva) this.#enfriamientos.set(reserva.clave, reserva.hasta, ficha.enfriamientoMs!);
         cadena.n++;
         this.#cadenas.set(claveCadena, cadena);
         this.#stats.comandos++;
@@ -397,6 +401,16 @@ export class MotorMensajes {
                     silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
+                if (reserva) {
+                    ctx.servicios = {
+                        ...this.#servicios,
+                        crearSubbot: async (telefono, titular) => {
+                            const resultado = await this.#servicios.crearSubbot(telefono, titular);
+                            emitido = true;
+                            return resultado;
+                        },
+                    };
+                }
                 // Tiempo de respuesta elegido en la app (parece más humano). Con "escribiendo…" mientras espera.
                 if (espera > 0) {
                     if (ajuste<boolean>('general.escribiendo')) void sock.sendPresenceUpdate?.('composing', chat).catch(() => {});
@@ -417,6 +431,10 @@ export class MotorMensajes {
             const texto = e instanceof TareaVencida ? '⌛ El comando tardó demasiado. Intenta otra vez.' : '😵 Algo falló con ese comando. Ya quedó anotado.';
             await responder(texto).catch(() => {});
         }).finally(() => {
+            // Las solicitudes simultáneas se bloquean, pero un rechazo no consume los dos minutos.
+            if (reserva && !emitido && this.#enfriamientos.get(reserva.clave) === reserva.hasta) {
+                this.#enfriamientos.delete(reserva.clave);
+            }
             this.#latencias.anotar(performance.now() - t0);
             if (--cadena.n === 0 && this.#cadenas.get(claveCadena) === cadena) this.#cadenas.delete(claveCadena);
         });
