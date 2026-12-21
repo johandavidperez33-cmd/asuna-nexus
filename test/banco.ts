@@ -16,11 +16,12 @@ export function banco() {
     const s = new SocketFalso();
     // En pruebas, sin GIF por defecto (no hay internet); la prueba de animaciones los prende.
     nx.ajustes.cambiar({ 'gif.activos': false });
-    const decir = async (texto: string, de = ANA, o: { menciones?: string[]; chat?: string } = {}) => {
+    const decir = async (texto: string, de = ANA, o: { menciones?: string[]; chat?: string; alt?: string } = {}) => {
         const antes = s.enviados.length;
         const chat = o.chat ?? GRUPO;
         const m: MensajeEntrante = {
-            key: { id: 'J' + ++n, remoteJid: chat, participant: chat.endsWith('@g.us') ? de : undefined, fromMe: false }, pushName: 'P',
+            key: { id: 'J' + ++n, remoteJid: chat, participant: chat.endsWith('@g.us') ? de : undefined, fromMe: false,
+                ...(o.alt ? (chat.endsWith('@g.us') ? { participantAlt: o.alt } : { remoteJidAlt: o.alt }) : {}) }, pushName: 'P',
             message: o.menciones ? { extendedTextMessage: { text: texto, contextInfo: { mentionedJid: o.menciones } } } : { conversation: texto },
             messageTimestamp: Math.floor(Date.now() / 1000),
         };

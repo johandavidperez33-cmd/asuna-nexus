@@ -28,8 +28,9 @@ export class SocketFalso implements SocketMinimo {
     async groupParticipantsUpdate(jid: string, jids: string[], accion: string): Promise<unknown> { this.grupo.push(`${accion}:${jids.join(',')}`); return []; }
     async groupSettingUpdate(jid: string, ajuste: string): Promise<void> { this.grupo.push(ajuste); }
     async groupInviteCode(): Promise<string> { return 'CodigoDePrueba123'; }
-    async groupMetadata(): Promise<{ participants: { id: string; admin?: string | null }[] }> {
-        return { participants: [{ id: 'admin@s.whatsapp.net', admin: 'admin' }, { id: 'normal@s.whatsapp.net' }] };
+    async groupMetadata(): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[] }> {
+        return { participants: [{ id: 'admin@s.whatsapp.net', admin: 'admin' }, { id: 'normal@s.whatsapp.net' },
+            { id: '111222333@lid', phoneNumber: '573000000001@s.whatsapp.net' }, { id: '444555666@lid', phoneNumber: '573000000070@s.whatsapp.net', admin: 'admin' }] };
     }
 }
 
