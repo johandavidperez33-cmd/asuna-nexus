@@ -1,3 +1,4 @@
+import { confirmar, cuenta, revocar } from './cliente/cuentas.ts';
 // Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
 // Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
 
@@ -10,7 +11,7 @@ import type { Config } from './config.ts';
 import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
-import { MotorMensajes, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { MotorMensajes, enHorario, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
 import { hacerCopia, listarCopias } from './storage/copias.ts';
 import { semanaActual, cerrarTemporada } from './plugins/lib/comun.ts';
 import { MotorMedia } from './media/engine.ts';
@@ -158,29 +159,60 @@ export class Nexus implements Nucleo {
         });
         this.sesiones.on('socket', (id, sock) => {
             const s = sock as unknown as EnvioMinimo & { ev: { on(e: string, f: (...a: any[]) => void): void } };
+            const permitido = () => {
+                if (id === 'principal') return true;
+                const c = cuenta(this.db,id);
+                if (!c) return !!this.db.db.prepare('SELECT 1 FROM subbots_previos WHERE id=?').get(id);
+                const sesion = this.db.sesion(id);
+                return !!sesion?.activa && sesion.numero===c.numero && sesion.dueno===c.dueno &&
+                    c.fase==='activa' && !c.general?.apagado && !this.ajustes.leer('subbots.pausa') &&
+                    this.sesiones.conexion(id)?.estado==='abierta' && this.sesiones.conexion(id)?.socket===sock;
+            };
             s.ev.on('messages.upsert', (u: { type: string; messages: MensajeEntrante[] }) => {
-                if (u.type !== 'notify') return;
+                if (!permitido() || u.type !== 'notify') return;
                 for (const m of u.messages) this.mensajes.recibir(id, s, m);
             });
             // Al conectar, trae los grupos reales (nombres y miembros) para que aparezcan en la app.
             // Sub-bots: escalonado para no pedirle a WhatsApp miles de listas a la vez.
             s.ev.on('connection.update', (u: { connection?: string }) => {
-                if (u.connection !== 'open') return;
+                if (u.connection !== 'open' || this.sesiones.conexion(id)?.socket!==sock) return;
+                confirmar(this.db,id,sock.user?.id);
+                if(!permitido()) return;
                 const espera = id === 'principal' ? 8_000 : 15_000 + Math.floor(Math.random() * 90_000);
-                setTimeout(() => { void this.sincronizarGrupos('sistema', id).catch(() => {}); }, espera).unref();
+                setTimeout(() => { if(permitido()) void this.sincronizarGrupos('sistema', id).catch(() => {}); }, espera).unref();
             });
             // Anti-llamadas (por bot, desde la app).
             s.ev.on('call', (l: { id: string; from: string; status: string }[]) => {
-                if (!this.mensajes.configSesion(id).antiLlamadas) return;
+                if (!permitido() || !this.mensajes.configSesion(id).antiLlamadas) return;
                 const r = sock as unknown as { rejectCall?: (id: string, de: string) => Promise<void> };
                 for (const c of l) if (c.status === 'offer') void r.rejectCall?.(c.id, c.from).catch(() => {});
             });
             s.ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
+                if(!permitido()) return;
                 for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });
             });
             s.ev.on('group-participants.update', (c: { id: string; action: string; participants?: (string | { id?: string; phoneNumber?: string })[] }) => {
+                if(!permitido()) return;
                 if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
                 if (c.action !== 'add' && c.action !== 'remove') return;
+                if (cuenta(this.db,id)) {
+                    const p=cuenta(this.db,id)?.grupos?.[c.id];
+                    const cfg=this.mensajes.configSesion(id);
+                    if(!p || p.apagado || this.ajustes.leer('subbots.pausa') || !['publico','grupos'].includes(cfg.modo)
+                        || !enHorario(cfg.horaInicio,cfg.horaFin) || this.db.grupo(c.id)?.activo===0
+                        || this.db.dato<string[]>('suboff',c.id,[]).includes(id)
+                        || (cfg.gruposPermitidos.length && !cfg.gruposPermitidos.includes(c.id))) return;
+                    const plantilla=c.action==='add'?p.entrada:p.salida;
+                    const foto=c.action==='add'?p.fotoEntrada:p.fotoSalida;
+                    if(!plantilla) return;
+                    const nombres=c.participants?.map(x=>{
+                        const jid=typeof x==='string'?x:x.phoneNumber??x.id??'';
+                        return this.db.usuario(jid)?.nombre || jid.split('@')[0];
+                    }).join(', ');
+                    const text=plantilla.replaceAll('{nombre}',()=>nombres||'participante').replaceAll('{grupo}',()=>this.db.grupo(c.id)?.nombre||'grupo');
+                    void s.sendMessage(c.id,foto?{image:Buffer.from(foto,'base64'),caption:text}:{text}).catch(()=>{});
+                    return;
+                }
                 const aj = this.db.grupo(c.id)?.ajustes ?? {};
                 const texto = c.action === 'add' ? aj.bienvenida : aj.despedida;
                 if (!texto) return;
@@ -196,6 +228,7 @@ export class Nexus implements Nucleo {
             });
         });
         this.sesiones.on('estado', (id, estado, motivo) => {
+            if (['cerrada_sesion','reemplazada','bloqueada'].includes(estado)) revocar(this.db,id);
             this.#bus.emit('evento', 'sesion', { id, estado, motivo });
             // Estados finales: quedan en el historial de incidentes (no se reintentan solos).
             if (['cerrada_sesion', 'bloqueada', 'reemplazada', 'cuarentena'].includes(estado)) {
@@ -471,6 +504,7 @@ export class Nexus implements Nucleo {
         const limpio = numero.replace(/\D/g, '');
         if (!s) throw Object.assign(new Error('Sesión no encontrada'), { name: 'Rechazo', codigo: 'no_existe' });
         if (limpio.length < 8 || limpio.length > 15) throw Object.assign(new Error('Número inválido'), { name: 'Rechazo', codigo: 'numero_invalido' });
+        if (s.tipo==='subbot' && limpio!==s.numero) throw Error('Titular incorrecto');
         this.db.auditar(actor, 'sesion.vincular', id);
         return { codigo: await this.sesiones.pedirCodigo(id, limpio) };
     }
@@ -525,6 +559,7 @@ export class Nexus implements Nucleo {
         else if (accion === 'detener') this.sesiones.detener(id, actor);
         else {
             if (id === 'principal') throw Object.assign(new Error('La sesión principal no se borra desde aquí; deténla.'), { name: 'Rechazo', codigo: 'protegida' });
+            revocar(this.db,id);
             this.sesiones.borrar(id, actor);
         }
         return true;

@@ -1,3 +1,4 @@
+import { cliente } from './cliente/api.ts';
 // Arranque de Asuna Nexus en el servidor.
 import { leerConfig, ErrorConfig } from './config.ts';
 import { crearLogger } from './core/logger.ts';
@@ -26,6 +27,7 @@ const nexus = new Nexus(cfg, fabrica, REGISTROS, log, { descargador: descargador
 const puerta = new PuertaAdmin(nexus, cfg.admin, log.child({ modulo: 'admin' }));
 
 nexus.iniciar();
+const movil=process.env.CLAVE_CLIENTE ? cliente(nexus,process.env.CLAVE_CLIENTE).listen(8788,"127.0.0.1") : undefined;
 const puerto = await puerta.escuchar();
 log.info({ host: cfg.admin.host, puerto }, 'API de administración escuchando');
 
@@ -36,6 +38,7 @@ async function apagar(senal: string): Promise<void> {
     log.info({ senal }, 'apagando en orden…');
     const forzar = setTimeout(() => process.exit(1), 15_000);
     forzar.unref();
+    movil?.close();
     await puerta.cerrar().catch(() => {});
     await nexus.apagar().catch((e: Error) => log.error({ err: e.message }, 'error al apagar'));
     process.exit(0);

@@ -168,8 +168,12 @@ export class TejidoSesiones extends EventEmitter<{
         const adm = this.admision();
         if (!adm.ok) throw new Rechazo('sin_capacidad', adm.motivo);
         let s = this.#db.sesionPorNumero(limpio);
-        if (s && (s.estado === 'abierta')) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
-        if (!s) s = this.#db.crearSesion({ id: 'sb-' + crypto.randomBytes(6).toString('hex'), tipo: 'subbot', numero: limpio, dueno });
+        if (s && (s.tipo === 'principal' || s.estado === 'abierta')) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
+        if (!s) s = this.#db.transaccion(() => {
+            const nueva = this.#db.crearSesion({ id: 'sb-' + crypto.randomBytes(6).toString('hex'), tipo: 'subbot', numero: limpio, dueno });
+            this.#db.guardarDato('cliente', nueva.id, { numero: limpio, dueno, fase: 'vinculo' });
+            return nueva;
+        });
         else this.#db.actualizarSesion(s.id, { activa: true });
         this.#db.auditar(dueno, 'subbot.crear', s.id, limpio.slice(0, -4).replace(/\d/g, '•') + limpio.slice(-4));
         const codigo = await this.pedirCodigo(s.id, limpio, esperaCodigoMs);

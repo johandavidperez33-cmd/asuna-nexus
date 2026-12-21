@@ -1,4 +1,5 @@
 import { telefonoSubbot, resolverTelefonoSubbot, type FuenteTelefono } from './telefono-subbot.ts';
+import { cuenta } from '../cliente/cuentas.ts';
 import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
 // - Deduplicación: si varios bots están en el mismo grupo, el mismo mensaje se atiende UNA sola vez.
@@ -130,6 +131,7 @@ type Escucha = { hasta: number; fn: (r: Respuesta) => Promise<boolean> | boolean
 const numeroDe = (jid: string) => jid.split('@')[0]!.split(':')[0]!.replace(/\D/g, '');
 
 export class MotorMensajes {
+    #spamCliente = new CacheLRU<string,number>({max:10000,ttlMs:10000});
     #vistos = new CacheLRU<string, true>({ max: 50_000, ttlMs: 10 * 60_000 });
     #usoUsuario = new CacheLRU<string, number[]>({ max: 20_000, ttlMs: 10_000 });
     #enfriamientos = new CacheLRU<string, number>({ max: 50_000, ttlMs: 10 * 60_000 });
@@ -203,6 +205,23 @@ export class MotorMensajes {
 
         const texto = extraerTexto(msg.message).trim();
         const esGrupoAct = chat.endsWith('@g.us');
+        const cliente=sesionId==='principal'?null:cuenta(this.#db,sesionId);
+        const general=cliente?.general, local=cliente?.grupos?.[chat];
+        if(cliente){
+            const sesion=this.#db.sesion(sesionId);
+            const config=this.configSesion(sesionId);
+            if(cliente.fase!=='activa'||!sesion?.activa||sesion.numero!==cliente.numero||sesion.dueno!==cliente.dueno||
+                general?.apagado||local?.apagado||(!esGrupoAct&&general?.privado)||ajuste<boolean>('subbots.pausa')||
+                config.modo==='pausa'||(esGrupoAct && (this.#db.grupo(chat)?.activo===0 ||
+                (config.gruposPermitidos.length && !config.gruposPermitidos.includes(chat))))) return;
+            if((general?.enlaces||local?.enlaces)&&/https?:|www[.]/i.test(texto)) return;
+            if((general?.spam||local?.spam)&&texto){
+                const k=JSON.stringify([sesionId,chat,msg.key.participant,texto.slice(0,200)]);
+                const total=(this.#spamCliente.get(k)??0)+1;
+                this.#spamCliente.set(k,total);
+                if(total>=3) return;
+            }
+        }
         if (esGrupoAct && msg.key.participant && this.#silenciados.size) {
             const k = chat + '|' + msg.key.participant;
             const hasta = this.#silenciados.get(k);
@@ -247,6 +266,8 @@ export class MotorMensajes {
         const subOnOff = ficha?.id === 'subbot.code' && /^(off|on|apagar|prender|encender|stop|start|apagado)$/i.test(args[0] ?? '');
         if (propio && (!ficha || (ficha.id === 'subbot.code' && !subOnOff))) return;
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
+        if(general?.categorias?.includes(ficha.categoria)||local?.categorias?.includes(ficha.categoria)) return;
+        if(ficha.id==='subbot.code' && sesionId!=='principal' && !subOnOff) return;
         const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && !subOnOff && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
@@ -381,6 +402,11 @@ export class MotorMensajes {
                     if (ajuste<boolean>('general.escribiendo')) void sock.sendPresenceUpdate?.('composing', chat).catch(() => {});
                     await new Promise<void>((ok) => { const t = setTimeout(ok, espera); senal.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); });
                     if (senal.aborted) return;
+                }
+                if (cliente) {
+                    const vigente=cuenta(this.#db,sesionId);
+                    if(vigente?.fase!=='activa'||vigente.sal!==cliente.sal||vigente.general?.apagado||
+                        vigente.grupos?.[chat]?.apagado||ajuste<boolean>('subbots.pausa')) return;
                 }
                 await this.#plugins.ejecutar(ficha.id, ctx);
             },

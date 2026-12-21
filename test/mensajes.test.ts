@@ -95,6 +95,9 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
     await esperar(80);
     const t = textos(s);
     assert.ok(t.includes('ABCD1234'), 'el código va solo en un mensaje, fácil de copiar');
+    for (const e of s.enviados) {
+        if (JSON.stringify(e.contenido).includes('ABCD1234')) assert.equal(e.jid,'573000000012@s.whatsapp.net');
+    }
     const boton = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { nativeFlow: { buttons: { type: string; code: string }[] } };
     assert.deepEqual(boton.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
     const lista = nx.listarSesiones({}) as { items: { tipo: string; numero: string }[] };
@@ -130,5 +133,41 @@ test('#code solo en grupos elegidos: fuera de ellos no da código', async () => 
     nx.mensajes.recibir('principal', s, msg('#code', '573000000013@s.whatsapp.net'));
     await esperar(80);
     assert.match(textos(s).join('\n'), /no se pueden crear sub-bots/);
+    await nx.apagar();
+});
+
+test('si falla el privado, ni el botón ni el código ni el error llegan al grupo',async()=>{
+    const nx=new Nexus(configPrueba(dirTemporal()),async()=>{
+        const s=new SocketFalso();setTimeout(()=>s.pedirQr(),5);return s;
+    },REGISTROS,log);
+    const sock=new SocketFalso();
+    const enviar=sock.sendMessage.bind(sock);
+    let privados=0;
+    sock.sendMessage=async(jid,contenido)=>{
+        if(jid.endsWith('@s.whatsapp.net')){privados++;throw Error('ABCD1234');}
+        return enviar(jid,contenido);
+    };
+    nx.mensajes.recibir('principal',sock,msg('#serbot'));
+    await esperar(120);
+    assert.equal(privados,2);
+    assert.doesNotMatch(JSON.stringify(sock.enviados),/ABCD1234|Dispositivos vinculados|cta_copy/);
+    await nx.apagar();
+});
+
+test('subbot pendiente permanece bloqueado después de reiniciar y principal sigue funcionando',async()=>{
+    const dir=dirTemporal(), cfg=configPrueba(dir);
+    const crear=()=>new Nexus(cfg,async()=>new SocketFalso(),REGISTROS,log);
+    let nx=crear();
+    const sesion={id:'sb-test',tipo:'subbot' as const,numero:'573000000014',dueno:'titular'};
+    nx.db.crearSesion(sesion);
+    nx.db.guardarDato('cliente',sesion.id,{...sesion,fase:'pendiente'});
+    await nx.apagar();
+    nx=crear();
+    const sub=new SocketFalso(),principal=new SocketFalso();
+    nx.mensajes.recibir(sesion.id,sub,msg('#ping'));
+    nx.mensajes.recibir('principal',principal,msg('#ping'));
+    await esperar(100);
+    assert.equal(sub.enviados.length,0);
+    assert.ok(principal.enviados.length);
     await nx.apagar();
 });

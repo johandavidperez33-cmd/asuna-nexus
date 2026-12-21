@@ -5,7 +5,7 @@ import { dirTemporal } from './falso.ts';
 
 test('migraciones, usuarios y monedas que nunca quedan negativas', () => {
     const db = new Almacen(dirTemporal());
-    assert.equal(db.version, 5);
+    assert.equal(db.version, 6);
     db.tocarUsuario('1@s.whatsapp.net', 'Ana');
     db.tocarUsuario('1@s.whatsapp.net', '');
     const u = db.usuario('1@s.whatsapp.net')!;

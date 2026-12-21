@@ -103,6 +103,12 @@ const MIGRACIONES: string[] = [
     DROP TABLE usuarios;
     ALTER TABLE usuarios_nueva RENAME TO usuarios;
     CREATE INDEX usuarios_visto ON usuarios(visto);`,
+    // v6: conservar subbots anteriores sin exigirles un registro nuevo.
+    `CREATE TABLE subbots_previos (id TEXT PRIMARY KEY REFERENCES sesiones(id) ON DELETE CASCADE) STRICT;
+    INSERT INTO subbots_previos SELECT id FROM sesiones WHERE tipo='subbot';
+    CREATE TRIGGER limpiar_cliente AFTER DELETE ON sesiones BEGIN
+        DELETE FROM datos WHERE ambito='cliente' AND clave=OLD.id;
+    END;`,
 ];
 
 export interface Dispositivo {
