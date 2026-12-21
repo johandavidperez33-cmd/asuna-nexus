@@ -9,6 +9,7 @@ let banner: Buffer | null | undefined;
 /** Secciones del menú principal: número → emoji, nombre, descripción y categorías que agrupa. */
 const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: boolean }[] = [
     { e: '👑', n: 'Owner', d: 'Control', cats: ['Owner'], owner: true },
+    { e: '🛡️', n: 'Admins', d: 'Manda el grupo', cats: ['Admins del grupo'] },
     { e: '🤖', n: 'Sub-Bots', d: 'Tus bots', cats: ['Sub-bots'] },
     { e: '💰', n: 'Economía', d: 'Banco y casino', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
     { e: '🎮', n: 'Juegos', d: 'Diversión', cats: ['Juegos de grupo', 'Piedra, papel o tijera', 'Diversión'] },

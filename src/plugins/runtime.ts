@@ -53,6 +53,18 @@ export interface Contexto {
     dejarDeEscuchar(clave: string): void;
     /** Borra los mensajes de esa persona en este grupo durante `ms` (el bot debe ser admin). 0 = liberar. */
     silenciar(jid: string, ms: number): void;
+    /** Acciones de admin en el grupo (el BOT debe ser admin). */
+    grupo: {
+        participantes(jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<void>;
+        ajuste(a: 'announcement' | 'not_announcement' | 'locked' | 'unlocked'): Promise<void>;
+        nombre(t: string): Promise<void>;
+        descripcion(t: string): Promise<void>;
+        link(): Promise<string | null>;
+        nuevoLink(): Promise<string | null>;
+        salir(): Promise<void>;
+        borrar(id: string, participante: string): Promise<void>;
+        olvidarAdmins(): void;
+    };
     /** Servicios del núcleo que algunos plugins necesitan (estado del sistema, sub-bots). */
     servicios: Servicios;
 }
@@ -72,6 +84,21 @@ export interface Servicios {
     crearSubbot(numero: string, dueno: string): Promise<{ codigo: string; sesionId: string }>;
     listarPlugins(): FichaPlugin[];
     media: import('../media/engine.ts').MotorMedia;
+    /** Solo para comandos de Owner y de dueños de sub-bot. */
+    control: Control;
+}
+
+export interface Control {
+    sesiones(): { id: string; tipo: string; numero: string; estado: string; dueno: string }[];
+    accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
+    configSesion(id: string, cambios: Record<string, unknown>, actor: string): { ok: boolean; error?: string };
+    verConfig(id: string): Record<string, unknown> | null;
+    grupoActivo(jid: string, activo: boolean, actor: string): void;
+    gruposDeBot(sesionId: string): { jid: string; nombre: string }[];
+    bloquear(jid: string, activo: boolean, actor: string): boolean;
+    darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null;
+    activarPlugin(id: string, activo: boolean, actor: string): boolean;
+    ajuste(id: string, valor: unknown, actor: string): { ok: boolean; error?: string };
 }
 
 export interface FichaPlugin {

@@ -74,6 +74,9 @@ export class Nexus implements Nucleo {
     #actividad = new Map<string, { n: number; ultimo: number }>();
     #relojMantenimiento: NodeJS.Timeout | undefined;
 
+    /** Bienvenidas ya mandadas (si hay varios bots en el grupo, saluda uno solo). */
+    #saludados = new Set<string>();
+
     constructor(cfg: Config, fabrica: FabricaSocket, registros: Registro[], log: Logger, extra: { media?: MotorMedia; descargador?: Descargador } = {}) {
         this.#cfg = cfg;
         this.#log = log;
@@ -104,6 +107,23 @@ export class Nexus implements Nucleo {
             crearSubbot: (numero, dueno) => this.crearSubbot(numero, dueno),
             listarPlugins: () => this.plugins.fichas(),
             media: this.media,
+            control: {
+                sesiones: () => this.db.listarSesiones({ limite: 200 }).items.map((s) => ({
+                    id: s.id, tipo: s.tipo, numero: s.numero, dueno: s.dueno, estado: this.sesiones.conexion(s.id)?.estado ?? s.estado,
+                })),
+                accionSesion: (id, accion, actor) => this.accionSesion(id, accion, actor),
+                configSesion: (id, c, actor) => { const r = this.cambiarConfigSesion(id, c, actor); return r.ok ? { ok: true } : { ok: false, error: r.error }; },
+                verConfig: (id) => this.verConfigSesion(id),
+                grupoActivo: (jid, activo, actor) => { this.db.guardarGrupo(jid, { activo }); this.db.auditar(actor, activo ? 'grupo.activar' : 'grupo.apagar', jid); },
+                gruposDeBot: (id) => this.gruposDeBot(id) ?? [],
+                bloquear: (jid, activo, actor) => {
+                    if (!this.db.usuario(jid)) this.db.tocarUsuario(jid, '');
+                    return this.cambiarUsuario(jid, { activo }, actor);
+                },
+                darDinero: (d, n, actor) => this.darDinero(d, n, actor),
+                activarPlugin: (id, activo, actor) => this.activarPlugin(id, activo, actor),
+                ajuste: (id, valor, actor) => { const r = this.cambiarAjustes({ [id]: valor }, actor); return r.ok ? { ok: true } : { ok: false, error: String((r as { error?: unknown }).error ?? 'No se pudo') }; },
+            },
         };
         this.mensajes = new MotorMensajes(
             { prefijos: cfg.prefijos, owners: cfg.owners, maxPorUsuario: 8, maxPorChat: 10, maxAntiguedadS: 120 },
@@ -158,8 +178,21 @@ export class Nexus implements Nucleo {
             s.ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
                 for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });
             });
-            s.ev.on('group-participants.update', (c: { id: string; action: string }) => {
+            s.ev.on('group-participants.update', (c: { id: string; action: string; participants?: (string | { id?: string; phoneNumber?: string })[] }) => {
                 if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
+                if (c.action !== 'add' && c.action !== 'remove') return;
+                const aj = this.db.grupo(c.id)?.ajustes ?? {};
+                const texto = c.action === 'add' ? aj.bienvenida : aj.despedida;
+                if (!texto) return;
+                const jids = (c.participants ?? []).map((p) => (typeof p === 'string' ? p : p.phoneNumber ?? p.id ?? '')).filter(Boolean);
+                const clave = `bv|${c.id}|${c.action}|${jids.join(',')}`;
+                if (!jids.length || this.#saludados.has(clave)) return;
+                this.#saludados.add(clave);
+                setTimeout(() => this.#saludados.delete(clave), 60_000).unref();
+                const nombre = this.db.grupo(c.id)?.nombre || 'el grupo';
+                const base = typeof texto === 'string' ? texto : c.action === 'add' ? '🌸 ¡Bienvenido/a {usuario} a *{grupo}*! Escribe *#menu* para ver mis comandos.' : '👋 {usuario} se fue del grupo. ¡Suerte!';
+                const t = base.replace(/\{grupo\}/g, nombre).replace(/\{usuario\}/g, jids.map((j) => '@' + j.split('@')[0]!.split(':')[0]).join(', '));
+                void (sock as unknown as { sendMessage: (j: string, m: Record<string, unknown>) => Promise<unknown> }).sendMessage(c.id, { text: t, mentions: jids }).catch(() => {});
             });
         });
         this.sesiones.on('estado', (id, estado, motivo) => {

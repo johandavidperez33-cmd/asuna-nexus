@@ -23,6 +23,8 @@ export interface MensajeEntrante {
     messageTimestamp?: number | { toNumber(): number } | null;
 }
 
+const arrobaDe = (jid: string) => '@' + jid.split('@')[0]!.split(':')[0];
+
 export interface EnvioMinimo {
     sendMessage(jid: string, contenido: Record<string, unknown>, opciones?: Record<string, unknown>): Promise<unknown>;
     signalRepository?: FuenteTelefono['signalRepository'];
@@ -31,6 +33,13 @@ export interface EnvioMinimo {
     user?: { id: string } | undefined;
     readMessages?(keys: unknown[]): Promise<void>;
     sendPresenceUpdate?(tipo: 'composing' | 'paused' | 'available', jid?: string): Promise<void>;
+    groupParticipantsUpdate?(jid: string, jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<unknown>;
+    groupSettingUpdate?(jid: string, ajuste: 'announcement' | 'not_announcement' | 'locked' | 'unlocked'): Promise<void>;
+    groupUpdateSubject?(jid: string, nombre: string): Promise<void>;
+    groupUpdateDescription?(jid: string, descripcion?: string): Promise<void>;
+    groupInviteCode?(jid: string): Promise<string | undefined>;
+    groupRevokeInvite?(jid: string): Promise<string | undefined>;
+    groupLeave?(jid: string): Promise<void>;
 }
 
 /** Descarga el contenido de un mensaje con medio. Se inyecta (Baileys en producción, falso en pruebas). */
@@ -200,6 +209,21 @@ export class MotorMensajes {
             if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
             if (hasta) this.#silenciados.delete(k);
         }
+        if (!propio && esGrupoAct && msg.key.participant && /chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/i.test(texto)) {
+            const modo = this.#db.grupo(chat)?.ajustes.antilink;
+            const k = `al|${chat}|${msg.key.id ?? ''}`;
+            if (modo && !this.#vistos.has(k)) {
+                this.#vistos.set(k, true);
+                const autor = msg.key.participant;
+                void (async () => {
+                    if (this.#o.owners.includes(numeroDe(autor)) || await this.#esAdmin(sock, chat, autor)) return;
+                    await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
+                    if (modo === 'kick') await sock.groupParticipantsUpdate?.(chat, [autor], 'remove').catch(() => {});
+                    await sock.sendMessage(chat, { text: `🔗 ${arrobaDe(autor)} aquí no se mandan links de otros grupos${modo === 'kick' ? ' (fuera 🚪)' : ''}.`, mentions: [autor] }).catch(() => {});
+                })();
+                return;
+            }
+        }
         if (!propio && esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
@@ -231,7 +255,9 @@ export class MotorMensajes {
             const owner = this.#o.owners.includes(numeroDe(quien));
             const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
             if (!owner) {
-                if (cfg.modo === 'pausa' || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
+                // Con el sub-bot apagado, su dueño todavía puede prenderlo (#prenderbot / #mibot)
+                const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info');
+                if ((cfg.modo === 'pausa' && !prender) || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
                 if (cfg.modo === 'privado' && !dueno) return;
                 if (cfg.modo === 'grupos' && !esGrupoAct) return;
                 if (cfg.modo === 'chats' && esGrupoAct) return;
@@ -259,7 +285,7 @@ export class MotorMensajes {
         const usuario = this.#db.usuario(remitente);
         if (usuario && !usuario.activo && !esOwner) return;
         const grupo = esGrupo ? this.#db.grupo(chat) : undefined;
-        if (grupo && !grupo.activo && !esOwner) return;
+        if (grupo && !grupo.activo && !esOwner && ficha.id !== 'admin.bot') return;
         if (esGrupo && !grupo) this.#db.tocarGrupo(chat); // primera vez: aparece en la lista de la app
 
         const responder = async (t: string, menciones: string[] = []) => {
@@ -332,6 +358,17 @@ export class MotorMensajes {
                         const m = this.#escuchas.get(chat) ?? new Map<string, Escucha>();
                         m.set(k, { hasta: Date.now() + ms, fn });
                         this.#escuchas.set(chat, m);
+                    },
+                    grupo: {
+                        participantes: async (jids, accion) => { if (!sock.groupParticipantsUpdate) throw new Error('sin soporte'); await sock.groupParticipantsUpdate(chat, jids, accion); },
+                        ajuste: async (a) => { await sock.groupSettingUpdate?.(chat, a); },
+                        nombre: async (t) => { await sock.groupUpdateSubject?.(chat, t); },
+                        descripcion: async (t) => { await sock.groupUpdateDescription?.(chat, t); },
+                        link: async () => (await sock.groupInviteCode?.(chat)) ?? null,
+                        nuevoLink: async () => (await sock.groupRevokeInvite?.(chat)) ?? null,
+                        salir: async () => { await sock.groupLeave?.(chat); },
+                        borrar: async (id, participante) => { await sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: false, id, participant: participante } }); },
+                        olvidarAdmins: () => this.olvidarAdmins(chat),
                     },
                     silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },

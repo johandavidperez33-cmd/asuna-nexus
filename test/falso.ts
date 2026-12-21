@@ -23,6 +23,11 @@ export class SocketFalso implements SocketMinimo {
         this.enviados.push({ jid, contenido });
         return {};
     }
+    /** Acciones de admin que el bot hizo en grupos (sacar, cerrar…). */
+    grupo: string[] = [];
+    async groupParticipantsUpdate(jid: string, jids: string[], accion: string): Promise<unknown> { this.grupo.push(`${accion}:${jids.join(',')}`); return []; }
+    async groupSettingUpdate(jid: string, ajuste: string): Promise<void> { this.grupo.push(ajuste); }
+    async groupInviteCode(): Promise<string> { return 'CodigoDePrueba123'; }
     async groupMetadata(): Promise<{ participants: { id: string; admin?: string | null }[] }> {
         return { participants: [{ id: 'admin@s.whatsapp.net', admin: 'admin' }, { id: 'normal@s.whatsapp.net' }] };
     }

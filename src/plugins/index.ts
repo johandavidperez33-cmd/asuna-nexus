@@ -33,15 +33,68 @@ const ia = () => import('./builtin/ia.ts');
 const internet = () => import('./builtin/internet.ts');
 const imagenes = () => import('./builtin/imagenes.ts');
 const red = () => import('./builtin/red.ts');
+const admin = () => import('./builtin/admin.ts');
 import { SFW, NSFW } from './lib/gifs.ts';
 
 const TODOS: Registro[] = [
+    ...paquete('Admins del grupo', admin, [
+        ['admin.kick', ['kick', 'sacar', 'echar'], 'Saca a alguien del grupo.', 'kick @usuario', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.add', ['add', 'agregar'], 'Agrega un número al grupo.', 'add 573001234567', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.promote', ['promote', 'daradmin'], 'Hace admin a alguien.', 'promote @usuario', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.demote', ['demote', 'quitaradmin'], 'Le quita el admin a alguien.', 'demote @usuario', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.abrir', ['abrir', 'open'], 'Abre el grupo: todos escriben.', 'abrir', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.cerrar', ['cerrar', 'close'], 'Cierra el grupo: solo admins escriben.', 'cerrar', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.nombre', ['setname', 'nombregrupo'], 'Cambia el nombre del grupo.', 'setname [nombre]', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.desc', ['setdesc', 'descripcion'], 'Cambia la descripción del grupo.', 'setdesc [texto]', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.link', ['link', 'enlace'], 'Link de invitación del grupo.', 'link', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.revoke', ['revoke', 'nuevolink'], 'Anula el link y crea uno nuevo.', 'revoke', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.todos', ['todos', 'tagall'], 'Menciona a todos con una lista.', 'todos [mensaje]', { permiso: 'admin', grupo: true, espera: 30_000 }],
+        ['admin.hidetag', ['hidetag', 'aviso', 'n'], 'Avisa a todos sin mostrar la lista.', 'hidetag [mensaje]', { permiso: 'admin', grupo: true, espera: 30_000 }],
+        ['admin.del', ['del', 'borrar'], 'Borra el mensaje que respondas.', 'del (respondiendo)', { permiso: 'admin', grupo: true }],
+        ['admin.warn', ['warn', 'advertir'], 'Advertencia; a la 3ª sale del grupo.', 'warn @usuario', { permiso: 'admin', grupo: true, ms: 20_000 }],
+        ['admin.unwarn', ['unwarn', 'quitaradv'], 'Quita una advertencia.', 'unwarn @usuario', { permiso: 'admin', grupo: true }],
+        ['admin.advertencias', ['advertencias'], 'Lista de advertencias del grupo.', 'advertencias', { permiso: 'admin', grupo: true }],
+        ['admin.mute', ['mute', 'silenciar'], 'Borra lo que escriba alguien por unos minutos.', 'mute @usuario [min]', { permiso: 'admin', grupo: true }],
+        ['admin.unmute', ['unmute'], 'Quita el silencio.', 'unmute @usuario', { permiso: 'admin', grupo: true }],
+        ['admin.antilink', ['antilink'], 'Borra links de otros grupos (kick = además lo saca).', 'antilink on/off/kick', { permiso: 'admin', grupo: true }],
+        ['admin.bienvenida', ['bienvenida', 'welcome'], 'Saludo a los que entran.', 'bienvenida on/off/[texto]', { permiso: 'admin', grupo: true }],
+        ['admin.despedida', ['despedida'], 'Mensaje cuando alguien sale.', 'despedida on/off/[texto]', { permiso: 'admin', grupo: true }],
+        ['admin.bot', ['bot'], 'Apaga o prende el bot en este grupo.', 'bot off / bot on', { permiso: 'admin', grupo: true }],
+        ['admin.admins', ['admins'], 'Llama a los admins del grupo.', 'admins [motivo]', { grupo: true, espera: 60_000 }],
+    ]),
+    ...paquete('Owner', admin, [
+        ['owner.subbots', ['subbots', 'bots'], 'Lista de sub-bots con su estado.', 'subbots', { permiso: 'owner' }],
+        ['owner.apagarsub', ['apagarsub'], 'Apaga un sub-bot (o todos).', 'apagarsub [nº|todos]', { permiso: 'owner', ms: 60_000 }],
+        ['owner.prendersub', ['prendersub'], 'Prende un sub-bot.', 'prendersub [nº]', { permiso: 'owner', ms: 60_000 }],
+        ['owner.borrarsub', ['borrarsub'], 'Borra un sub-bot.', 'borrarsub [nº] confirmar', { permiso: 'owner', ms: 60_000 }],
+        ['owner.reiniciar', ['reiniciar'], 'Reinicia este bot o un sub-bot.', 'reiniciar [nº]', { permiso: 'owner', ms: 60_000 }],
+        ['owner.pausasubs', ['pausasubs'], 'Pausa o activa TODOS los sub-bots.', 'pausasubs on/off', { permiso: 'owner' }],
+        ['owner.modo', ['modo'], 'Cómo camina este bot.', 'modo publico/privado/grupos/chats/pausa', { permiso: 'owner' }],
+        ['owner.prefijo', ['prefijo'], 'Cambia el prefijo de este bot.', 'prefijo [símbolo]', { permiso: 'owner' }],
+        ['owner.bloquear', ['bloquear', 'block'], 'Alguien ya no puede usar el bot.', 'bloquear @usuario', { permiso: 'owner' }],
+        ['owner.desbloquear', ['desbloquear', 'unblock'], 'Vuelve a dejar usar el bot.', 'desbloquear @usuario', { permiso: 'owner' }],
+        ['owner.addmoney', ['addmoney'], 'Le da dinero a alguien (max = infinito).', 'addmoney @usuario [cantidad|max]', { permiso: 'owner' }],
+        ['owner.quitar', ['quitar'], 'Le quita dinero a alguien.', 'quitar @usuario [cantidad]', { permiso: 'owner' }],
+        ['owner.bc', ['bc', 'difundir'], 'Mensaje a todos los grupos de este bot.', 'bc [mensaje]', { permiso: 'owner', ms: 15 * 60_000, prio: 4 }],
+        ['owner.salir', ['salir', 'leave'], 'El bot se sale de este grupo.', 'salir', { permiso: 'owner', grupo: true }],
+        ['owner.apagarcmd', ['apagarcmd'], 'Apaga un comando para todos.', 'apagarcmd [comando]', { permiso: 'owner' }],
+        ['owner.prendercmd', ['prendercmd'], 'Prende un comando apagado.', 'prendercmd [comando]', { permiso: 'owner' }],
+        ['owner.grupos', ['grupos'], 'Grupos donde está este bot.', 'grupos', { permiso: 'owner' }],
+    ]),
+    ...paquete('Sub-bots', admin, [
+        ['sub.apagar', ['apagarbot', 'offbot'], 'Dueños: apaga TU sub-bot en todos lados.', 'apagarbot'],
+        ['sub.prender', ['prenderbot', 'onbot'], 'Dueños: prende TU sub-bot.', 'prenderbot'],
+        ['sub.modo', ['modobot'], 'Dueños: a quién responde tu sub-bot.', 'modobot publico/privado/grupos/chats'],
+        ['sub.prefijo', ['prefijobot'], 'Dueños: prefijo de tu sub-bot.', 'prefijobot [símbolo]'],
+        ['sub.info', ['mibot'], 'Dueños: estado y opciones de tu sub-bot.', 'mibot'],
+        ['sub.desvincular', ['desvincular'], 'Dueños: desconecta tu sub-bot para siempre.', 'desvincular confirmar', { ms: 30_000 }],
+    ]),
     {
         ficha: { id: 'ping', version: '1.0.0', nombres: ['ping'], descripcion: 'Mide cuánto tarda el bot en responder.', uso: 'ping', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 3_000 },
         cargar: () => import('./builtin/ping.ts'),
     },
     {
-        ficha: { id: 'menu', version: '1.0.0', nombres: ['menu', 'menú', 'help', 'ayuda', ...Array.from({ length: 12 }, (_, i) => String(i + 1)), ...Array.from({ length: 9 }, (_, i) => '0' + (i + 1))], descripcion: 'Muestra los comandos.', uso: 'menu', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 5_000 },
+        ficha: { id: 'menu', version: '1.0.0', nombres: ['menu', 'menú', 'help', 'ayuda', ...Array.from({ length: 13 }, (_, i) => String(i + 1)), ...Array.from({ length: 9 }, (_, i) => '0' + (i + 1))], descripcion: 'Muestra los comandos.', uso: 'menu', categoria: 'Utilidades', permiso: 'todos', timeoutMs: 5_000, prioridad: 2, enfriamientoMs: 5_000 },
         cargar: () => import('./builtin/menu.ts'),
     },
     {

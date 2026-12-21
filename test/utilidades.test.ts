@@ -317,9 +317,9 @@ test('menú: abre la sección por número, por #número o por nombre', async () 
     const { nx, decir } = banco();
     try {
         await decir('#menu', '573000000140@s.whatsapp.net');
-        assert.match(String(await decir('3', '573000000141@s.whatsapp.net')), /JUEGOS/);
+        assert.match(String(await decir('4', '573000000141@s.whatsapp.net')), /JUEGOS/);
         assert.match(String(await decir('juegos', '573000000142@s.whatsapp.net')), /JUEGOS/);
-        assert.match(String(await decir('#7', '573000000143@s.whatsapp.net')), /STICKERS/);
+        assert.match(String(await decir('#8', '573000000143@s.whatsapp.net')), /STICKERS/);
         assert.match(String(await decir('#menu internet', '573000000144@s.whatsapp.net')), /INTERNET/);
     } finally { await nx.apagar(); }
 });
