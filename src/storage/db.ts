@@ -9,7 +9,7 @@ import { leerProteccion } from '../messages/proteccion.ts';
 import { cambiarIdentidad, fusionarJuego } from './fusion.ts';
 
 /** Lo que se guarda por sub-bot y se va con él. */
-const DATOS_DE_SESION = "'cliente', 'dispositivoCliente', 'cfgsesion', 'gruposbot', 'reenvioCliente'";
+const DATOS_DE_SESION = "'cliente', 'dispositivoCliente', 'cfgsesion', 'gruposbot', 'reenvioCliente', 'envioApp'";
 
 // Migraciones versionadas: nunca se edita una ya publicada, solo se agregan nuevas al final.
 const MIGRACIONES: string[] = [

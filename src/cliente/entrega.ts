@@ -98,6 +98,44 @@ export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, priva
     }
 }
 
+const actualizacion = `📲 *Asuna Nexus · Hay una app nueva para tu bot*
+
+1. Si tienes la app anterior, *desinstálala primero* (solo esta vez).
+2. Descarga Asuna.apk de este chat, ábrelo y toca *Instalar*.
+3. ¿Ya tenías cuenta? Entra con tu número y tu PIN. ¿No tenías? Toca *Crear cuenta*; el código llega a este mismo chat.
+
+🤖 Tu bot sigue funcionando igual y no pierdes nada.
+🍎 En iPhone usa https://asunabot.com/cliente/
+🔐 Nunca compartas tu PIN ni tus códigos.`;
+
+/**
+ * App nueva para sub-bots que ya funcionan: el Owner los pone en la cola (datos 'envioApp') y sale uno por turno,
+ * cada uno a su propio chat. Los anteriores al registro reciben además su cuenta, ya activa, para poder entrar.
+ */
+export async function enviarApp(auth: Cuentas, apk: Buffer | null, privado: Privado, titular: (id: string) => string | undefined): Promise<void> {
+    if (!apk) return;
+    const ahora = Date.now();
+    for (const { clave: id, valor } of auth.db.datosDe<{ veces?: number; siguiente?: number }>('envioApp')) {
+        const s = auth.db.sesion(id), veces = (valor.veces ?? 0) + 1;
+        if (!s?.activa || s.tipo !== 'subbot' || !s.numero || veces > 3) { auth.db.borrarDato('envioApp', id); continue; }
+        const jid = titular(id);
+        if (!jid || (valor.siguiente ?? 0) > ahora) continue;
+        // La cuenta solo se crea si el WhatsApp conectado es el del número registrado.
+        if (!cuenta(auth.db, id) && new RegExp('^' + s.numero + '(:[0-9]+)?@s[.]whatsapp[.]net$').test(jid)) {
+            auth.db.guardarDato('cliente', id, { numero: s.numero, dueno: s.dueno, fase: 'activa' });
+        }
+        auth.db.guardarDato('envioApp', id, { veces, siguiente: ahora + 600_000 });
+        try {
+            await privado(s.numero, { document: apk, fileName: 'Asuna.apk', mimetype: MIME_APK, caption: actualizacion });
+            auth.db.borrarDato('envioApp', id);
+            auth.db.auditar('sistema', 'cliente.app', id);
+        } catch {
+            auth.db.incidente('aviso', 'cliente.envio', `Falló la app nueva, intento ${veces} de 3`);
+        }
+        return;
+    }
+}
+
 export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, privado: Privado, esperaMs = 5_000) {
     // Al conectar el sub-bot se espera un momento (WhatsApp termina de sincronizar) y se envía. SQLite mantiene
     // los pendientes si se desconecta o se reinicia el servidor.
@@ -114,6 +152,7 @@ export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, pri
                 if (id !== undefined) nuevos.delete(id);
                 await entregarPendiente(auth, apk, privado, id, abierta);
             } while (!cerrado && nuevos.size);
+            if (!cerrado) await enviarApp(auth, apk, privado, (id) => abierta(id) ? (n.sesiones.conexion(id)?.socket as { user?: { id?: string } } | undefined)?.user?.id : undefined);
         } finally {
             ocupado = false;
         }

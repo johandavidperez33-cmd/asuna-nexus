@@ -5,8 +5,8 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cliente } from '../src/cliente/api.ts';
-import { cuenta } from '../src/cliente/cuentas.ts';
-import { pedirReenvio } from '../src/cliente/entrega.ts';
+import { Cuentas, cuenta } from '../src/cliente/cuentas.ts';
+import { enviarApp, pedirReenvio } from '../src/cliente/entrega.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { Nexus } from '../src/nexus.ts';
 import { REGISTROS } from '../src/plugins/index.ts';
@@ -206,4 +206,33 @@ test('al encender se quitan los restos de sub-bots que ya no existen', async t =
     assert.equal(nx.db.sesion(cerrado), undefined);
     assert.deepEqual(nx.db.datosDe('gruposbot').map(d => d.clave), [vivo]);
     assert.deepEqual(nx.db.dato('cfgsesion', '*subbots', []), ['a']);
+});
+
+test('app nueva a sub-bots que ya funcionan: una vez a su propio chat, y los antiguos pueden crear cuenta', async t => {
+    const { nx, sockets, principal, ping, apks } = await montar(t);
+    for (const [id, num] of [['sb-previo', numero], ['sb-otro', '573000000031']] as const) {
+        nx.db.crearSesion({ id, tipo: 'subbot', numero: num, dueno: 'titular' });
+        nx.db.db.prepare('INSERT INTO subbots_previos VALUES (?)').run(id);
+        nx.db.guardarDato('envioApp', id, {});
+    }
+    await nx.sesiones.reiniciar('sb-previo', 'prueba');
+    const s = sockets.get('sb-previo')!; s.user = { id: numero + ':3@s.whatsapp.net' }; s.abrir(); await esperar(20);
+    const auth = new Cuentas(nx.db, 'a'.repeat(32));
+    let falla = true;
+    const privado = async (num: string, m: Record<string, unknown>) => { if (falla) throw Error('red'); await s.sendMessage(num + '@s.whatsapp.net', m); };
+    const titular = (id: string) => id === 'sb-previo' ? s.user!.id : undefined;
+    await enviarApp(auth, APK, privado, titular);
+    assert.deepEqual([apks().length, nx.db.dato<any>('envioApp', 'sb-previo', null).veces], [0, 1], 'falló: queda en la cola');
+    falla = false; nx.db.guardarDato('envioApp', 'sb-previo', { veces: 1 });
+    await enviarApp(auth, APK, privado, titular);
+    await enviarApp(auth, APK, privado, titular);
+    assert.equal(apks().length, 1, 'una sola vez');
+    assert.equal(apks()[0]!.jid, jid);
+    assert.deepEqual(nx.db.datosDe('envioApp').map(d => d.clave), ['sb-otro'], 'el desconectado espera');
+    assert.equal(cuenta(nx.db, 'sb-previo')?.fase, 'activa');
+    assert.ok(await ping(s) > 0, 'sigue respondiendo');
+    let codigo = '';
+    const r = await auth.iniciar(numero, '0001', true, async (_n, texto) => { codigo = texto.match(/\d{6}/)![0]; }) as { solicitud: string };
+    assert.equal(auth.verificar(numero, r.solicitud, codigo)?.activa, true, 'crea su cuenta y entra');
+    assert.equal(principal.enviados.length, 0);
 });
