@@ -193,7 +193,7 @@ test('#code permite corregir el grupo y reintentar tras fallo, pero limita códi
         assert.match(textos(s).at(-1)!, /no se pueden crear/);
         nx.db.guardarGrupo('120363000000000001@g.us', { ajustes: { code: true } });
         await pedir();
-        assert.match(textos(s).at(-1)!, /WhatsApp no respondió/);
+        assert.match(textos(s).at(-1)!, /conexión sigue pendiente/);
         await pedir();
         assert.equal(textos(s).at(-1), 'ABCD1234');
         await pedir();
@@ -219,5 +219,50 @@ test('#code reemplaza la conexión fallida al volver a pedir el código', async 
         }
         assert.equal(conexiones, 2);
         assert.equal(textos(chat).at(-1), 'ABCD1234');
+    } finally { await nx.apagar(); }
+});
+
+test('#code espera la conexión lenta más allá de 20 s y deja margen para entregar', async (t) => {
+    const socket = new SocketFalso();
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => socket, REGISTROS, log);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const resultado = nx.crearSubbot('573000000012', '573000000012@s.whatsapp.net');
+        await new Promise<void>(resolve => setImmediate(resolve));
+        t.mock.timers.tick(25_000);
+        socket.pedirQr();
+        assert.equal((await resultado).codigo, 'ABCD1234');
+        assert.ok(REGISTROS.find(r => r.ficha.id === 'subbot.code')!.ficha.timeoutMs > 75_000);
+    } finally { t.mock.timers.reset(); await nx.apagar(); }
+});
+
+test('#code distingue una sesión abierta y un cierre definitivo de una espera agotada', async () => {
+    for (const codigo of [0, 403, 440, 401, 500]) {
+        const socket = new SocketFalso();
+        const nx = new Nexus(configPrueba(dirTemporal()), async () => socket, REGISTROS, log);
+        try {
+            const resultado = nx.sesiones.crearSubbot('573000000012', '573000000012@s.whatsapp.net', 100);
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (codigo === 403 || codigo === 440) socket.pedirQr();
+            if (codigo) socket.cerrar(codigo);
+            else socket.abrir();
+            await assert.rejects(resultado, { codigo: codigo ? 'no_disponible' : 'ya_vinculado' });
+        } finally { await nx.apagar(); }
+    }
+});
+
+test('#code conserva la solicitud durante una reconexión y utiliza el socket nuevo', async () => {
+    const sockets: SocketFalso[] = [];
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const socket = new SocketFalso();
+        sockets.push(socket);
+        setTimeout(() => sockets.length === 1 ? socket.cerrar(515) : socket.pedirQr(), 5);
+        return socket;
+    }, REGISTROS, log);
+    try {
+        const resultado = await nx.sesiones.crearSubbot('573000000012', '573000000012@s.whatsapp.net', 1000);
+        assert.equal(resultado.codigo, 'ABCD1234');
+        assert.equal(sockets.length, 2);
+        assert.equal(sockets[0]!.terminado, true);
     } finally { await nx.apagar(); }
 });
