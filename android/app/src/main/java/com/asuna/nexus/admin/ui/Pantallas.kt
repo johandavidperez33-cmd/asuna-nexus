@@ -2,8 +2,6 @@ package com.asuna.nexus.admin.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
@@ -235,23 +233,37 @@ private fun JSONObject.suma(): Int = keys().asSequence().sumOf { optInt(it) }
 @Composable
 private fun Encabezado(titulo: String, ui: EstadoUi, subtitulo: String = "") = Cabecera(titulo, subtitulo, ui.enVivo)
 
-/** Cuadro del mosaico: se toca entero. `fuerte` = relleno de color, para lo más importante. */
+/** Anillo de estado: se llena según `parte` (0 a 1). */
 @Composable
-private fun Cuadro(modifier: Modifier, fuerte: Boolean = false, alTocar: () -> Unit, contenido: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val forma = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
-    val fondo = if (fuerte) Brush.linearGradient(listOf(Violeta, Uva)) else Brush.linearGradient(listOf(Carbon, Carbon))
-    Column(modifier.clip(forma).background(fondo).border(1.dp, (if (fuerte) Lila else MaterialTheme.colorScheme.outline).copy(alpha = 0.35f), forma)
-        .clickable(onClick = alTocar).padding(16.dp), content = contenido)
+private fun Anillo(parte: Float, valor: String, texto: String, color: Color, modifier: Modifier, alTocar: () -> Unit) {
+    val lleno by androidx.compose.animation.core.animateFloatAsState(parte.coerceIn(0f, 1f), androidx.compose.animation.core.tween(700), label = texto)
+    val pista = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    Column(modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).clickable(onClick = alTocar).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(5.dp)) {
+                val trazo = androidx.compose.ui.graphics.drawscope.Stroke(9.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawArc(pista, 0f, 360f, false, style = trazo)
+                if (lleno > 0f) drawArc(color, -90f, 360f * lleno, false, style = trazo)
+            }
+            Text(valor, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(texto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+    }
 }
 
+/** Un renglón de una categoría: icono, nombre, dato corto y flecha. Todos iguales y alineados. */
 @Composable
-private fun CuadroDato(icono: String, valor: String, texto: String, modifier: Modifier, alTocar: () -> Unit) = Cuadro(modifier, alTocar = alTocar) {
-    Text(icono, fontSize = 20.sp)
-    Text(valor, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    Text(texto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Renglon(icono: String, texto: String, dato: String = "", primero: Boolean = false, alTocar: () -> Unit) {
+    if (!primero) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+    Row(Modifier.fillMaxWidth().clickable(onClick = alTocar).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(icono, fontSize = 20.sp, modifier = Modifier.width(38.dp))
+        Text(texto, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text("›", fontSize = 22.sp, color = Lila, modifier = Modifier.padding(start = 10.dp))
+    }
 }
 
-/** Inicio: arriba lo que hay que saber (mosaico) y abajo, donde llega el pulgar, lo que se hace más. */
+/** Inicio: tres anillos con el estado y debajo todo por categorías, siempre en el mismo lugar. */
 @Composable
 private fun Inicio(ui: EstadoUi, estado: EstadoApp, ir: (Int, Int) -> Unit, nuevoBot: () -> Unit) {
     LaunchedEffect(Unit) { if (ui.grupos.isEmpty()) estado.cargarGrupos() }
@@ -262,62 +274,52 @@ private fun Inicio(ui: EstadoUi, estado: EstadoApp, ir: (Int, Int) -> Unit, nuev
     val msj = r.o("mensajes")
     val usu = r.o("usuarios")
     val malos = ses.optInt("cuarentena") + ses.optInt("bloqueada") + ses.optInt("cerrada_sesion")
-    val volviendo = ses.optInt("reconectando") + ses.optInt("conectando")
     val presion = rec.optString("presion")
-    val hora = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val bots = ses.suma()
+    val enLinea = ses.optInt("abierta")
+    val protegidos = remember(ui.grupos) { ui.grupos.count { g -> g.optJSONObject("proteccion")?.let { p -> PROTECCION.any { it.first != "expulsar" && p.optBoolean(it.first) } } == true } }
+    val total = rec.optDouble("sistemaTotalMB", 0.0)
+    val memoria = if (total > 0) ((total - rec.optDouble("sistemaLibreMB", 0.0)) / total).toFloat() else 0f
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Encabezado(
-                when { ui.resumen == null -> "Cargando…"; presion == "critica" -> "Servidor al límite"; malos > 0 -> "Hay algo por revisar"; presion == "alta" -> "Servidor ocupado"; else -> "Todo marcha bien" },
-                ui, when { hora < 12 -> "Buenos días"; hora < 19 -> "Buenas tardes"; else -> "Buenas noches" })
+            Encabezado("Asuna Nexus", ui, when { ui.resumen == null -> "Cargando…"; presion == "critica" -> "Servidor al límite"; malos > 0 -> "Hay algo por revisar"; presion == "alta" -> "Servidor ocupado"; else -> "Todo marcha bien" })
         }
         item {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cuadro(Modifier.weight(1f).fillMaxHeight(), fuerte = true, alTocar = { ir(1, -1) }) {
-                    Text("🤖", fontSize = 26.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text("${ses.optInt("abierta")}", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("bots en línea", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    if (volviendo > 0) Text("$volviendo reconectando", style = MaterialTheme.typography.bodySmall, color = Color.White)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CuadroDato("👥", "${ui.grupos.size}${if (ui.grupos.size >= 200) "+" else ""}", "grupos", Modifier.fillMaxWidth()) { ir(2, -1) }
-                    CuadroDato("👤", "${usu.optInt("registrados")}", "usuarios · ${usu.optInt("activos24h")} hoy", Modifier.fillMaxWidth()) { ir(4, 2) }
+            Tarjeta {
+                Row(Modifier.fillMaxWidth()) {
+                    Anillo(if (bots > 0) enLinea.toFloat() / bots else 0f, "$enLinea/$bots", "Bots en línea", if (malos > 0) Ambar else Verde, Modifier.weight(1f)) { ir(1, -1) }
+                    Anillo(if (ui.grupos.isNotEmpty()) protegidos.toFloat() / ui.grupos.size else 0f, "$protegidos/${ui.grupos.size}", "Protegidos", Lila, Modifier.weight(1f)) { ir(2, -1) }
+                    Anillo(memoria, "${(memoria * 100).toInt()}%", "Memoria", when (presion) { "critica" -> Rojo; "alta" -> Ambar; else -> Violeta }, Modifier.weight(1f)) { ir(4, 3) }
                 }
             }
         }
         if (malos > 0) item {
-            Cuadro(Modifier.fillMaxWidth(), alTocar = { ir(1, -1) }) {
-                Text("⚠️ $malos bot${if (malos == 1) "" else "s"} con problemas", fontWeight = FontWeight.SemiBold, color = Ambar)
-                Text("Toca para verlos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Tarjeta("Por revisar") { Renglon("⚠️", "$malos bot${if (malos == 1) "" else "s"} con problemas", "Ver", true) { ir(1, -1) } }
+        }
+        item {
+            Tarjeta("Bots") {
+                Renglon("🤖", "Mis bots", "$enLinea en línea", true) { ir(1, -1) }
+                Renglon("🔗", "Vincular un bot") { nuevoBot() }
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf(
-                    listOf(Triple("🛡️", "Protección", 2 to -1), Triple("📜", "Comandos", 4 to 0)),
-                    listOf(Triple("💵", "Dinero y Owners", 4 to 2), Triple("💾", "Copias", 4 to 1)),
-                ).forEach { fila ->
-                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        fila.forEach { (icono, texto, destino) ->
-                            Cuadro(Modifier.weight(1f).fillMaxHeight(), alTocar = { ir(destino.first, destino.second) }) {
-                                Text(icono, fontSize = 24.sp)
-                                Text(texto, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                }
-                Button(nuevoBot, Modifier.fillMaxWidth().heightIn(min = 58.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
-                    Text("＋ Vincular un bot", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                }
+            Tarjeta("Comunidad") {
+                Renglon("🛡️", "Grupos y protección", "${ui.grupos.size}", true) { ir(2, -1) }
+                Renglon("👤", "Usuarios, dinero y Owners", "${usu.optInt("registrados")}") { ir(4, 2) }
             }
         }
-        if (ui.alertas.isNotEmpty()) item {
-            Tarjeta("Avisos recientes") { ui.alertas.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
+        item {
+            Tarjeta("Configuración") {
+                Renglon("🎛️", "Ajustes del bot", "", true) { ir(3, -1) }
+                Renglon("📜", "Comandos") { ir(4, 0) }
+            }
         }
         item {
-            val up = r.optLong("uptimeS")
-            TextButton({ detalles = !detalles }, Modifier.fillMaxWidth()) { Text("🖥️ Servidor: encendido hace ${up / 3600} h ${(up % 3600) / 60} min" + if (detalles) "  ▲" else "  ▼") }
+            Tarjeta("Sistema") {
+                Renglon("💾", "Copias y accesos", "", true) { ir(4, 1) }
+                Renglon("🖥️", "Servidor", rec.optInt("cpu").let { "CPU $it %" }) { ir(4, 3) }
+                Renglon("📊", if (detalles) "Ocultar detalles" else "Ver detalles") { detalles = !detalles }
+            }
         }
         if (detalles) {
             item {
@@ -341,6 +343,9 @@ private fun Inicio(ui: EstadoUi, estado: EstadoApp, ir: (Int, Int) -> Unit, nuev
                         Dato("$esperando", "en cola", modifier = Modifier.weight(1f))
                     }
                 }
+            }
+            if (ui.alertas.isNotEmpty()) item {
+                Tarjeta("Avisos recientes") { ui.alertas.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
             }
         }
     }
@@ -842,28 +847,18 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
     }
 }
 
-private val SECCIONES_MAS = listOf(
-    Triple("📜", "Comandos", "Encender o apagar cada uno"), Triple("🛠️", "Administración", "Copias, incidentes y accesos"),
-    Triple("👤", "Usuarios", "Owners, dinero y bloqueos"), Triple("🖥️", "Servidor", "Recursos y número principal"),
-)
-
-/** "Más": cuadros grandes; al tocar uno se abre su sección. */
+/** "Más": las secciones restantes, agrupadas igual que en Inicio. */
 @Composable
 private fun Mas(ui: EstadoUi, estado: EstadoApp, seccion: Int, abrir: (Int) -> Unit) {
     if (seccion < 0) {
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Encabezado("Más", ui, "Todo lo demás") }
-            items(SECCIONES_MAS.indices.toList()) { i ->
-                val (icono, titulo, ayuda) = SECCIONES_MAS[i]
-                Cuadro(Modifier.fillMaxWidth(), alTocar = { abrir(i) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(icono, fontSize = 28.sp)
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(titulo, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text(ayuda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("›", fontSize = 24.sp, color = Lila)
-                    }
+            item { Tarjeta("Comunidad") { Renglon("👤", "Usuarios, dinero y Owners", "", true) { abrir(2) } } }
+            item { Tarjeta("Configuración") { Renglon("📜", "Comandos", "", true) { abrir(0) } } }
+            item {
+                Tarjeta("Sistema") {
+                    Renglon("💾", "Copias y accesos", "", true) { abrir(1) }
+                    Renglon("🖥️", "Servidor") { abrir(3) }
                 }
             }
         }

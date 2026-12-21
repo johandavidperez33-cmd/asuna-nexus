@@ -236,7 +236,7 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val d = pedir("GET", "/v1/dispositivos").lista("lista")
         val rc = pedir("GET", "/v1/recursos")
         val inc = pedir("GET", "/v1/incidentes?limite=30").lista("items")
-        val g = pedir("GET", "/v1/grupos?limite=50").lista("items")
+        val g = gruposPrincipal()
         val c = pedir("GET", "/v1/copias").lista("items")
         _ui.update { it.copy(plugins = p, auditoria = a, dispositivos = d, recursos = rc, incidentes = inc, grupos = g, copias = c) }
     }
@@ -252,10 +252,16 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("code", code) else it }) }
         avisar(if (code) "🤖 #code permitido en ese grupo" else "🤖 #code quitado de ese grupo")
     }
-    fun cargarGrupos() = tarea { _ui.update { it.copy(grupos = pedir("GET", "/v1/grupos?limite=200").lista("items")) } }
+    /** Solo los grupos donde está el bot principal (el servidor también guarda los de los sub-bots). Si aún no se han traído, todos. */
+    private suspend fun Api.gruposPrincipal(): List<JSONObject> {
+        val suyos = pedir("GET", "/v1/sesiones/principal/grupos").lista("items").map { it.optString("jid") }.toSet()
+        val todos = pedir("GET", "/v1/grupos?limite=200").lista("items")
+        return if (suyos.isEmpty()) todos else todos.filter { it.optString("jid") in suyos }
+    }
+    fun cargarGrupos() = tarea { _ui.update { it.copy(grupos = gruposPrincipal()) } }
     fun sincronizarGrupos() = tarea {
         val n = pedir("POST", "/v1/grupos/sincronizar", JSONObject()).optInt("grupos")
-        _ui.update { it.copy(grupos = pedir("GET", "/v1/grupos?limite=200").lista("items")) }
+        _ui.update { it.copy(grupos = gruposPrincipal()) }
         avisar("👥 $n grupos traídos de WhatsApp")
     }
     fun mas18EnGrupo(jid: String, si: Boolean) = tarea {
