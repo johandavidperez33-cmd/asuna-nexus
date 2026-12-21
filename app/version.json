@@ -1,7 +1,7 @@
 {
- "codigo": 17,
- "nombre": "2.0.17",
- "notas": "Sub-bots con su nombre",
- "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk",
- "sha256": "d1790e46732316f79bb160dd65341b862ab47d487135cb0ede84d9068158c785"
+ "codigo": 18,
+ "nombre": "2.0.18",
+ "notas": "Elige quién es Owner desde Usuarios",
+ "apk": "https://asunabot.com/app/asuna-nexus-admin.apk",
+ "sha256": "6aee509ae63162a265d8e92128ec0c591d89aeaa91aa77e34535a67fe4bd0213"
 }
