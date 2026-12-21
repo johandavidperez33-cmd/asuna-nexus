@@ -115,14 +115,29 @@ export class TejidoSesiones extends EventEmitter<{
         if (this.#pendientes.length) this.#programarArranque();
     }
 
-    async #arrancar(id: string): Promise<void> {
+    async #arrancar(id: string, vincular = false): Promise<void> {
         const s = this.#db.sesion(id);
         if (!s || !s.activa) return;
+        if (s.tipo === 'subbot' && s.estado === 'cerrada_sesion' && !vincular) return;
         if (!this.#db.tomarArriendo(id, this.#o.nodoId, this.#o.arriendoMs)) {
             this.#log.info({ sesion: id }, 'otra instancia tiene esta sesión: no la abro');
             return;
         }
         let c = this.#conexiones.get(id);
+        // Solo un cierre confirmado por WhatsApp (401) invalida estas credenciales.
+        if (s.tipo === 'subbot' && s.estado === 'cerrada_sesion' && (!c || c.estado === 'cerrada_sesion' || c.estado === 'detenida')) {
+            try {
+                const base = path.join(this.#db.dirSesiones, id + '.db');
+                const archivos = ['-wal', '-shm', ''].filter(ext => fs.existsSync(base + ext));
+                if (archivos.length) {
+                    const respaldo = fs.mkdtempSync(base + '.revocada-');
+                    for (const ext of archivos) fs.renameSync(base + ext, path.join(respaldo, 'auth.db' + ext));
+                }
+            } catch (error) {
+                this.#db.soltarArriendo(id, this.#o.nodoId);
+                throw error;
+            }
+        }
         if (!c) {
             c = new ConexionSesion(id, this.#fabrica, this.#o.conexion);
             c.on('estado', (a, _de, motivo) => {
@@ -168,7 +183,10 @@ export class TejidoSesiones extends EventEmitter<{
         const adm = this.admision();
         if (!adm.ok) throw new Rechazo('sin_capacidad', adm.motivo);
         let s = this.#db.sesionPorNumero(limpio);
-        if (s && (s.tipo === 'principal' || s.estado === 'abierta')) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
+        if (s && (s.tipo === 'principal' || this.#conexiones.get(s.id)?.estado === 'abierta')) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
+        if (s && (s.estado === 'bloqueada' || s.estado === 'reemplazada')) {
+            throw new Rechazo('no_disponible', 'Sesión bloqueada o reemplazada. Revisa su estado en el panel.');
+        }
         if (!s) s = this.#db.transaccion(() => {
             const nueva = this.#db.crearSesion({ id: 'sb-' + crypto.randomBytes(6).toString('hex'), tipo: 'subbot', numero: limpio, dueno });
             this.#db.guardarDato('cliente', nueva.id, { numero: limpio, dueno, fase: 'vinculo' });
@@ -187,24 +205,33 @@ export class TejidoSesiones extends EventEmitter<{
             throw new Rechazo('no_disponible', 'Sesión bloqueada o reemplazada. Revisa su estado en el panel.');
         }
         if (!anterior || anterior.estado === 'detenida' || anterior.estado === 'cerrada_sesion' || anterior.estado === 'cuarentena') {
-            await this.#arrancar(id);
+            await this.#arrancar(id, true);
         }
         const c = this.#conexiones.get(id);
         if (!c) throw new Rechazo('no_disponible', 'Otra instancia maneja esta sesión.');
-        // La conexión dispone de 60 s y puede reconectar antes de recibir el primer QR.
-        await new Promise<void>((resolver) => {
-            const terminar = () => {
-                clearTimeout(fin);
-                c.off('estado', mirar);
-                resolver();
-            };
-            const mirar = (estado: EstadoConexion) => {
-                if (estado === 'esperando_vinculo' || estado === 'abierta' || ESTADOS_FINALES.has(estado)) terminar();
-            };
-            const fin = setTimeout(terminar, esperaMs);
-            c.on('estado', mirar);
-            mirar(c.estado);
-        });
+        const limite = Date.now() + esperaMs;
+        const esperar = async () => {
+            // La conexión dispone de 60 s y puede reconectar antes de recibir el primer QR.
+            await new Promise<void>((resolver) => {
+                const terminar = () => {
+                    clearTimeout(fin);
+                    c.off('estado', mirar);
+                    resolver();
+                };
+                const mirar = (estado: EstadoConexion) => {
+                    if (estado === 'esperando_vinculo' || estado === 'abierta' || ESTADOS_FINALES.has(estado)) terminar();
+                };
+                const fin = setTimeout(terminar, Math.max(0, limite - Date.now()));
+                c.on('estado', mirar);
+                mirar(c.estado);
+            });
+        };
+        await esperar();
+        // Puede llegar el 401 mientras se comprueba una sesión guardada como abierta.
+        if (this.#conexiones.get(id)?.estado === 'cerrada_sesion' && this.#db.sesion(id)?.tipo === 'subbot' && Date.now() < limite && !this.#apagando) {
+            await this.#arrancar(id, true);
+            await esperar();
+        }
         if (c.estado === 'abierta') throw new Rechazo('ya_vinculado', 'Esta sesión ya está vinculada.');
         if (ESTADOS_FINALES.has(c.estado)) throw new Rechazo('no_disponible', 'La sesión se cerró antes de vincular. Revisa su estado en el panel.');
         if (c.estado !== 'esperando_vinculo') {
@@ -258,7 +285,7 @@ export class TejidoSesiones extends EventEmitter<{
         clearTimeout(this.#relojArranque);
         clearInterval(this.#relojArriendo);
         for (const [id, c] of this.#conexiones) {
-            c.detener('apagado del servidor');
+            if (c.estado !== 'cerrada_sesion') c.detener('apagado del servidor');
             this.#db.soltarArriendo(id, this.#o.nodoId);
         }
     }
