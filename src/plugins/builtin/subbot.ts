@@ -19,11 +19,23 @@ async function apagarPrender(ctx: Contexto, prender: boolean): Promise<void> {
             ? `🤖 No tienes sub-bot propio. Para apagar los de otros: *${ctx.prefijo}subbots* y luego *${ctx.prefijo}apagarsub [nº]*.`
             : `🤖 No encontré un sub-bot tuyo. Créalo con *${ctx.prefijo}code*.`);
     }
-    for (const s of mios) ctx.servicios.control.configSesion(s.id, { modo: prender ? 'publico' : 'pausa' }, `dueno:${ctx.numero}`);
     const lista = mios.map((s) => '+' + (s.numero || s.id.replace(/\D/g, ''))).join(', ');
-    await ctx.responder(prender
-        ? `✅ Tu sub-bot (${lista}) está *encendido*.`
-        : `😴 Tu sub-bot (${lista}) está *apagado*: no responde a nadie. Préndelo con *${ctx.prefijo}subbot on*.`);
+    const ids = mios.map((s) => s.id);
+    // En un grupo: solo en ESE grupo. En privado (o con "todo"): en todos lados.
+    const todo = !ctx.esGrupo || ['todo', 'todos', 'global'].includes((ctx.args[1] ?? '').toLowerCase());
+    if (prender) {
+        // Prender deshace las dos cosas: la pausa total y el apagado en este grupo
+        for (const id of ids) ctx.servicios.control.configSesion(id, { modo: 'publico' }, `dueno:${ctx.numero}`);
+        if (ctx.esGrupo) ctx.db.cambiarDato<string[], void>('suboff', ctx.chat, [], (l) => { for (const id of ids) { const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); } });
+        return ctx.responder(`✅ Tu sub-bot (${lista}) está *encendido*.`);
+    }
+    if (todo) {
+        for (const id of ids) ctx.servicios.control.configSesion(id, { modo: 'pausa' }, `dueno:${ctx.numero}`);
+        return ctx.responder(`😴 Tu sub-bot (${lista}) está *apagado en todos lados*. Préndelo con *${ctx.prefijo}subbot on*.`);
+    }
+    ctx.db.cambiarDato<string[], void>('suboff', ctx.chat, [], (l) => { for (const id of ids) if (!l.includes(id)) l.push(id); });
+    return ctx.responder(`😴 Tu sub-bot (${lista}) ya no responde *en este grupo*. En los demás sigue normal.\n`
+        + `Préndelo aquí con *${ctx.prefijo}subbot on*. Para apagarlo en todos lados: *${ctx.prefijo}subbot off todo*.`);
 }
 
 export async function ejecutar(ctx: Contexto): Promise<void> {

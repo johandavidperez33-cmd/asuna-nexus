@@ -249,7 +249,7 @@ export class MotorMensajes {
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
         const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
-        if (esGrupoAct && ficha.id !== 'util.sub' && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
+        if (esGrupoAct && ficha.id !== 'util.sub' && !subOnOff && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
         // no puede, otro bot del grupo lo atiende.
         {

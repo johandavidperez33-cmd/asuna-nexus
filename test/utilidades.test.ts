@@ -79,7 +79,14 @@ test('#subbot off / on: el dueño apaga y prende SU sub-bot (aunque conteste el 
     try {
         const dueno = U(40);
         nx.db.crearSesion({ id: 'sb-prueba1', tipo: 'subbot', numero: '573000000777', dueno });
-        assert.match(await decir('#subbot off', dueno), /\+573000000777.*apagado/);
+        // En un grupo: solo se apaga en ese grupo
+        assert.match(await decir('#subbot off', dueno), /\+573000000777.*en este grupo/);
+        assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'publico', 'en los demás grupos sigue');
+        assert.deepEqual(nx.db.dato('suboff', '120363000000000123@g.us', []), ['sb-prueba1']);
+        assert.match(await decir('#subbot on', dueno), /encendido/);
+        assert.deepEqual(nx.db.dato('suboff', '120363000000000123@g.us', []), []);
+        // "todo": en todos lados; #subbot on lo deshace
+        assert.match(await decir('#subbot off todo', dueno), /todos lados/);
         assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'pausa');
         assert.match(await decir('#subbot on', dueno), /encendido/);
         assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'publico');
