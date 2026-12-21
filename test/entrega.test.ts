@@ -236,3 +236,31 @@ test('app nueva a sub-bots que ya funcionan: una vez a su propio chat, y los ant
     assert.equal(auth.verificar(numero, r.solicitud, codigo)?.activa, true, 'crea su cuenta y entra');
     assert.equal(principal.enviados.length, 0);
 });
+
+test('olvidé mi PIN: código al propio chat, cierra lo anterior y desbloquea; sin el código no cambia nada', async t => {
+    const { nx, vincular, sockets } = await montar(t);
+    const { id } = await vincular();
+    const auth = new Cuentas(nx.db, 'a'.repeat(32));
+    let codigo = '', envios = 0;
+    const enviar = async (_n: string, texto: string) => { codigo = texto.match(/\d{6}/)![0]; envios++; };
+    const pedir = async (pin: string, olvido: boolean) => {
+        const c = cuenta(nx.db, id)!; c.envios = []; nx.db.guardarDato('cliente', id, c);
+        return (await auth.iniciar(numero, pin, true, enviar, olvido) as { solicitud: string }).solicitud;
+    };
+    await pedir('9999', true);
+    assert.equal(envios, 0, 'sin cuenta creada no hay PIN que cambiar');
+    const viejo = auth.verificar(numero, await pedir('0001', false), codigo)!.token;
+    assert.ok(auth.autorizar(viejo));
+    const tras = envios; await pedir('5555', false);
+    assert.equal(envios, tras, 'registrarse otra vez no cambia el PIN');
+    for (let i = 0; i < 5; i++) await auth.iniciar(numero, '7777', false, enviar);
+    assert.equal(await auth.iniciar(numero, '0001', false, enviar), null, 'bloqueada por intentos');
+    const sol = await pedir('2468', true);
+    assert.equal(auth.verificar(numero, sol, '000000'), null);
+    assert.ok(auth.autorizar(viejo), 'sin el código todo sigue igual');
+    assert.ok(auth.verificar(numero, sol, codigo)?.token);
+    assert.equal(auth.autorizar(viejo), undefined, 'se cierra lo abierto con el PIN anterior');
+    assert.equal(await auth.iniciar(numero, '0001', false, enviar), null);
+    assert.ok(await auth.iniciar(numero, '2468', false, enviar));
+    assert.ok(sockets.size);
+});

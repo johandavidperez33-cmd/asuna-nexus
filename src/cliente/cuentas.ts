@@ -10,7 +10,7 @@ export type Preferencias = {
 export interface Cuenta {
     numero: string; dueno: string; fase: 'vinculo'|'pendiente'|'activa'|'revocada';
     pin?: string; sal?: string; fallos?: number; bloqueo?: number;
-    otp?: { solicitud: string; firma: string; vence: number; intentos: number; pin: string; sal: string };
+    otp?: { solicitud: string; firma: string; vence: number; intentos: number; pin: string; sal: string; olvido?: boolean };
     envios?: number[]; entrega?: { veces: number; siguiente: number; lista?: boolean };
     general?: Preferencias; grupos?: Record<string, Preferencias>;
 }
@@ -64,20 +64,21 @@ export class Cuentas {
             !['pendiente','activa'].includes(c.fase)) return null;
         return c;
     }
-    async iniciar(numero:string,pin:string,registro:boolean,enviar:(numero:string,texto:string)=>Promise<void>) {
+    async iniciar(numero:string,pin:string,registro:boolean,enviar:(numero:string,texto:string)=>Promise<void>,olvido=false) {
         const solicitud=azar(), s=this.db.sesionPorNumero(numero), id=s?.id ?? '';
         const antes=this.resolver(id), ahora=Date.now();
-        const sal=antes?.sal ?? azar();
+        // PIN olvidado: sal nueva, así se cierran las sesiones abiertas con el PIN anterior.
+        const sal=olvido?azar():antes?.sal ?? azar();
         const hash=(await derivar(this.firma(pin),sal,32) as Buffer).toString('hex');
         const codigo=String(randomInt(100000,1000000));
         const resultado=this.db.transaccion(()=>{
             const c=this.resolver(id);
-            if(!c || c.numero!==numero || c.sal!==antes?.sal || (c.bloqueo??0)>ahora) return;
+            if(!c || c.numero!==numero || c.sal!==antes?.sal || (!olvido && (c.bloqueo??0)>ahora)) return;
             if(registro) {
                 const envios=(c.envios??[]).filter(t=>t>ahora-3600000);
-                if(c.pin || envios.length>=3 || (envios.at(-1)??0)>ahora-60000) return;
+                if((olvido?!c.pin:!!c.pin) || envios.length>=3 || (envios.at(-1)??0)>ahora-60000) return;
                 c.envios=[...envios,ahora];
-                c.otp={solicitud,firma:this.firma(id+numero+solicitud+codigo),vence:ahora+300000,intentos:5,pin:hash,sal};
+                c.otp={solicitud,firma:this.firma(id+numero+solicitud+codigo),vence:ahora+300000,intentos:5,pin:hash,sal,...(olvido?{olvido}:{})};
                 this.db.guardarDato('cliente',id,c);
                 return 'enviar';
             }
@@ -96,7 +97,7 @@ export class Cuentas {
         if(registro) {
             if(resultado==='enviar') {
                 try {
-                    await enviar(numero,'💜 Asuna Nexus · Código de registro '+codigo+' · Válido 5 minutos. No lo compartas.');
+                    await enviar(numero,olvido?'🔐 Asuna Nexus · Código para cambiar tu PIN: '+codigo+' · Válido 5 minutos. Si no lo pediste tú, ignóralo y no lo compartas.':'💜 Asuna Nexus · Código de registro '+codigo+' · Válido 5 minutos. No lo compartas.');
                     console.info('registro_otp: envío aceptado');
                 } catch {
                     console.warn('registro_otp: fallo al enviar por WhatsApp');
@@ -118,11 +119,11 @@ export class Cuentas {
     verificar(numero:string,solicitud:string,codigo:string) {
         return this.db.transaccion(()=>{
             const id=this.db.sesionPorNumero(numero)?.id??'', c=this.resolver(id), o=c?.otp;
-            if(!c || c.pin || !o || o.solicitud!==solicitud || o.vence<=Date.now() || o.intentos<=0) return null;
+            if(!c || !o || !!c.pin!==!!o.olvido || o.solicitud!==solicitud || o.vence<=Date.now() || o.intentos<=0) return null;
             if(!timingSafeEqual(Buffer.from(o.firma),Buffer.from(this.firma(id+numero+solicitud+codigo)))) {
                 o.intentos--; this.db.guardarDato('cliente',id,c); return null;
             }
-            c.pin=o.pin;c.sal=o.sal;delete c.otp;
+            c.pin=o.pin;c.sal=o.sal;delete c.otp;delete c.bloqueo;c.fallos=0;
             this.db.guardarDato('cliente',id,c);
             return this.emitir(id,o.sal);
         });

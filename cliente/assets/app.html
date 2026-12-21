@@ -124,11 +124,12 @@ function startPage(title,html){
  scrollTo(0,0)
 }
 const campoNumero='<label for=country>País o territorio</label><button type=button id=country aria-haspopup=dialog><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2><circle cx=10 cy=10 r=7 /><path d="M15 15L22 22"/></svg><span id=chosen>Buscar país</span>⌄</button><dialog id=picker aria-label="Elegir país"><div class=number><input type=search id=query placeholder="Nombre o prefijo" aria-label="Buscar país"><button id=close aria-label="Cerrar">×</button></div><div id=results></div></dialog><form><label for=phone>Número de WhatsApp</label><div class=number><b id=prefix>+</b><input id=phone type=tel autocomplete=tel-national placeholder="Número nacional" required maxlength=24></div>'
-function cuenta(login=false){
+function cuenta(login=false,olvido=false){
  turno++
- startPage(login?'Inicia sesión':'Crea tu cuenta',(login?'':'<b>01 / 03　Registro</b>')+'<p>Usa el número vinculado a tu subbot. Nunca compartas tu PIN.</p>'+campoNumero+'<label for="pass">PIN de 4 dígitos</label><input id="pass" type=password autocomplete="'+(login?'current':'new')+'-password" required inputmode=numeric pattern="[0-9]{4}" minlength=4 maxlength=4 placeholder="••••"><label>Mostrar PIN<input type=checkbox id=show></label><label>Recordar este dispositivo 30 días<input id=recordar type=checkbox checked></label><small>Desmarca esta opción en teléfonos compartidos.</small><output></output><button class=primary>'+(login?'Entrar':'Crear cuenta')+'</button></form>')
+ startPage(olvido?'Cambia tu PIN':login?'Inicia sesión':'Crea tu cuenta',(login||olvido?'':'<b>01 / 03　Registro</b>')+'<p>'+(olvido?'Escribe tu número y un PIN nuevo. Te llega un código a tu propio chat de WhatsApp (el que tienes contigo) para confirmar que eres tú.':'Usa el número vinculado a tu subbot. Nunca compartas tu PIN.')+'</p>'+campoNumero+'<label for="pass">PIN de 4 dígitos</label><input id="pass" type=password autocomplete="'+(login?'current':'new')+'-password" required inputmode=numeric pattern="[0-9]{4}" minlength=4 maxlength=4 placeholder="••••"><label>Mostrar PIN<input type=checkbox id=show></label><label>Recordar este dispositivo 30 días<input id=recordar type=checkbox checked></label><small>Desmarca esta opción en teléfonos compartidos.</small><output></output><button class=primary>'+(olvido?'Cambiar mi PIN':login?'Entrar':'Crear cuenta')+'</button></form>')
  chooseCountry()
  q('#show').onchange=e=>q('#pass').type=e.target.checked?'text':'password'
+ if(login)boton('Olvidé mi PIN',()=>cuenta(false,true))
  boton(login?'Crear cuenta':'Ya tengo cuenta',()=>cuenta(!login))
  boton('Vincular un número nuevo',()=>vincular())
  q('form').onsubmit=e=>{
@@ -138,9 +139,9 @@ function cuenta(login=false){
   recordar=q('#recordar').checked
   const numero=p.number,pin=q('#pass').value
   tarea(async()=>{
-   const r=await api(login?'login':'registro',{numero,pin})
+   const r=await api(login?'login':olvido?'olvide':'registro',{numero,pin})
    if(login)return entrar(r)
-   verificar(numero,r.solicitud)
+   verificar(numero,r.solicitud,olvido)
   })
  }
 }
@@ -205,10 +206,10 @@ function esperarCodigo(ticket){
  }
  mirar()
 }
-function verificar(numero,solicitud){
+function verificar(numero,solicitud,olvido=false){
  startPage('Confirma tu número','<p>Si tu solicitud es válida, recibirás en tu propio chat de WhatsApp (el que tienes contigo) un código válido durante cinco minutos.</p><form><label>Código de seis dígitos<input inputmode=numeric required pattern="[0-9]{6}" maxlength=6></label><button class=primary>Confirmar</button></form>')
  q('form').onsubmit=e=>{e.preventDefault();tarea(async()=>entrar(await api('verificar',{numero,solicitud,codigo:q('input').value})))}
- boton('Volver y solicitar otro código',()=>cuenta())
+ boton('Volver y solicitar otro código',()=>cuenta(false,olvido))
 }
 function aviso(t){const el=q('#toast');el.textContent=t;el.style.display='block';el.style.opacity=1;setTimeout(()=>el.style.display='none',4000)}
 let ocupado=false

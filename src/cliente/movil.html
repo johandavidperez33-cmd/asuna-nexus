@@ -28,6 +28,8 @@ input[type=checkbox]{display:inline;width:20px;height:20px;vertical-align:middle
 <button value="login">Iniciar sesión</button>
 <p>¿Primera vez? Elige un PIN arriba y solicita tu código por WhatsApp.</p>
 <button class="alt" value="registro">Registrarme</button>
+<button class="alt" value="olvide">Olvidé mi PIN</button>
+<small>Si lo olvidaste, escribe arriba un PIN nuevo y toca «Olvidé mi PIN»: te llega un código a tu propio chat.</small>
 <p>¿Tu número todavía no es bot? <a href="/vincular">Vincúlalo aquí</a>.</p>
 </form>
 <form id="verificar" hidden method="post">
@@ -126,7 +128,7 @@ el('inicio').onsubmit=ejecutar(async accion=>{
   if(!/^\+[1-9]\d{7,14}$/.test(numero))return 'Incluye el código de país y el número completo.'
   const r=await api(accion||'login',{numero,pin:el('pin').value})
   el('pin').value=''
-  if(accion==='registro'){solicitud=r.solicitud;mostrar('verificar')}
+  if(accion==='registro'||accion==='olvide'){solicitud=r.solicitud;mostrar('verificar')}
   else await entrar(r)
 })
 el('verificar').onsubmit=ejecutar(async()=>{

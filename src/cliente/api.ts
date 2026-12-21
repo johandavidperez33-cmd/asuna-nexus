@@ -87,6 +87,12 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
             });
             res.end(pagina);return;
         }
+        // La app pregunta aquí si hay una versión más nueva que la suya.
+        if(req.method==='GET' && req.url==='/cliente/version.json') {
+            const codigo=Number(process.env.APK_CLIENTE_VERSION);
+            res.writeHead(apk&&codigo>0?200:404,{'Content-Type':'application/json','X-Content-Type-Options':'nosniff'});
+            return res.end(apk&&codigo>0?JSON.stringify({codigo,sha256:process.env.SHA256_CLIENTE}):'null');
+        }
         if(apk && req.method==='GET' && req.url==='/cliente/Asuna.apk') {
             res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive'});res.end(apk);return;
         }
@@ -153,14 +159,14 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
                 }
                 return enviar(r);
             }
-            if(['registro','login','verificar'].includes(accion)){
+            if(['registro','login','verificar','olvide'].includes(accion)){
                 if(typeof numero!=='string'||!/^\+[1-9]\d{7,14}$/.test(numero)) throw Error();
                 if(accion==='verificar'){
                     if(typeof solicitud!=='string'||typeof codigo!=='string'||!/^\d{6}$/.test(codigo))throw Error();
                     return autenticar(auth.verificar(numero.slice(1),solicitud,codigo));
                 }
                 if(typeof pin!=='string'||!/^\d{4}$/.test(pin)) throw Error();
-                return autenticar(await auth.iniciar(numero.slice(1),pin,accion==='registro',(num,text)=>privado(num,{text})));
+                return autenticar(await auth.iniciar(numero.slice(1),pin,accion!=='login',(num,text)=>privado(num,{text}),accion==='olvide'));
             }
             const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{32}|[a-f0-9]{64})$/)?.[1]??'';
             const autorizar=()=>{
