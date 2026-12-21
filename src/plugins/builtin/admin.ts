@@ -137,6 +137,18 @@ async function deGrupo(ctx: Contexto): Promise<void> {
             ctx.servicios.control.grupoActivo(ctx.chat, a, `admin:${ctx.numero}`);
             return ctx.responder(a ? '✅ Vuelvo a responder en este grupo.' : `😴 Ya no respondo en este grupo. Un admin me prende con *${P(ctx)}bot on*.`);
         }
+        case '18on': case '18off': {
+            const si = c === '18on';
+            ctx.db.guardarGrupo(ctx.chat, { ajustes: { '18': si } });
+            return ctx.responder(si
+                ? `🔞 *+18 activado* en este grupo.\nCada persona debe confirmar una vez que es mayor de edad con *${P(ctx)}mayor18*. Apágalo con *${P(ctx)}18off*.`
+                : '🔞 *+18 apagado* en este grupo.');
+        }
+        case 'mayor18': {
+            if (ctx.args[0]?.toLowerCase() === 'no') { ctx.db.guardarDato('mayor18', ctx.remitente, false); return ctx.responder('🔞 Listo, ya no verás contenido +18.'); }
+            ctx.db.guardarDato('mayor18', ctx.remitente, true);
+            return ctx.responder('🔞 Confirmaste que eres *mayor de 18 años*. Puedes usar los +18 en grupos que los tengan activos.\n_Para quitarlo: *' + P(ctx) + 'mayor18 no*_');
+        }
         case 'admins': {
             const l = await ctx.admins();
             return ctx.responder(`🛡️ *Admins del grupo*${arg ? `\n\n📣 ${arg}` : ''}\n\n${l.map((j) => '• ' + arroba(j)).join('\n')}`, l);

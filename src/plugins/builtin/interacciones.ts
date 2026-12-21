@@ -4,7 +4,7 @@
 
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
-import { arroba, anotar, traer, traerJson } from '../lib/comun.ts';
+import { arroba, anotar, bloqueo18, traer, traerJson } from '../lib/comun.ts';
 import { SFW, NSFW, type Fila } from '../lib/gifs.ts';
 
 const TABLA = new Map<string, { f: Fila; nsfw: boolean }>([...SFW.map((f) => [f[0], { f, nsfw: false }] as const), ...NSFW.map((f) => [f[0], { f, nsfw: true }] as const)]);
@@ -24,7 +24,7 @@ const WAIFU = new Set(['hug', 'kiss', 'slap', 'pat', 'bite', 'cuddle', 'kick', '
 
 function fuentesGif(comando: string, cat: string, nsfw: boolean, senal: AbortSignal): (() => Promise<string | undefined>)[] {
     const purr = async () => (await traerJson<{ link?: string }>(`https://api.purrbot.site/v2/img/${nsfw ? 'nsfw' : 'sfw'}/${cat}/gif`, senal)).link;
-    if (nsfw) return [purr];
+    if (nsfw) return cat === 'blowjob' ? [purr, async () => (await traerJson<{ url?: string }>('https://api.waifu.pics/nsfw/blowjob', senal)).url] : [purr, purr];
     const n = NEKOS[comando];
     const lista: (() => Promise<string | undefined>)[] = [];
     if (n) lista.push(async () => (await traerJson<{ results?: { url?: string }[] }>(`https://nekos.best/api/v2/${n}`, senal)).results?.[0]?.url);
@@ -38,8 +38,8 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const e = TABLA.get(ctx.comando);
     if (!e) return;
     if (e.nsfw) {
-        if (!ctx.esGrupo) return ctx.responder('🔞 Los comandos +18 solo funcionan en grupos con *#18on*.');
-        if (!ctx.db.grupo(ctx.chat)?.ajustes['18']) return ctx.responder('🔞 Este grupo tiene los +18 apagados. Un admin los activa con *#18on*.');
+        const no = bloqueo18(ctx);
+        if (no) return ctx.responder(no);
     }
     const [, cat, conOtro, solo] = e.f;
     const b = ctx.menciones[0] ?? (ctx.citado?.remitente || null);
