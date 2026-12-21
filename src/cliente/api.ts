@@ -42,16 +42,28 @@ export function cliente(n:Nexus,clave:string,env: NodeJS.ProcessEnv = process.en
         const enviado = await conectado(n, 'principal').sendMessage(numero + '@s.whatsapp.net', body);
         if (!enviado) throw Error('WhatsApp no confirmó el envío');
     };
+    // La confirmación de WhatsApp dispara el envío. SQLite mantiene los
+    // pendientes si el principal está desconectado o se reinicia el servidor.
+    const nuevos = new Set<string>();
     let ocupado = false;
-    const reloj = setInterval(async () => {
+    async function procesar() {
         if (ocupado || n.sesiones.conexion('principal')?.estado !== 'abierta') return;
         ocupado = true;
         try {
-            await entregarPendiente(auth, apk, privado);
+            do {
+                const id = nuevos.values().next().value;
+                if (id !== undefined) nuevos.delete(id);
+                await entregarPendiente(auth, apk, privado, id);
+            } while (nuevos.size && n.sesiones.conexion('principal')?.estado === 'abierta');
         } finally {
             ocupado = false;
         }
-    }, 30_000);
+    }
+    const cancelar = n.alVincularCliente(id => {
+        nuevos.add(id);
+        void procesar();
+    });
+    const reloj = setInterval(procesar, 30_000);
     reloj.unref();
     const limites=new Map<string,number>();
     const limpiar=setInterval(()=>limites.clear(),60000);
@@ -156,6 +168,6 @@ export function cliente(n:Nexus,clave:string,env: NodeJS.ProcessEnv = process.en
         } catch {res.writeHead(400);enviar(null);}
         finally {ocupados--;}
     });
-    server.on('close',()=>{clearInterval(reloj);clearInterval(limpiar);});
+    server.on('close',()=>{cancelar();nuevos.clear();clearInterval(reloj);clearInterval(limpiar);});
     return server;
 }

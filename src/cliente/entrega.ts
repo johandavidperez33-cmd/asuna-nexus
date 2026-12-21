@@ -44,9 +44,10 @@ type Privado = (numero: string, mensaje: Record<string, unknown>) => Promise<voi
 
 // Un aviso web nunca consume intentos del documento. Al habilitar el APK se
 // reanuda la entrega a las cuentas que aún no han completado la activación.
-export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado) {
+export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado, recienVinculado?: string) {
     const ahora = Date.now();
-    for (const { id } of auth.db.sesionesActivas()) {
+    const sesiones = recienVinculado ? [{ id: recienVinculado }] : auth.db.sesionesActivas();
+    for (const { id } of sesiones) {
         const c = auth.resolver(id);
         if (c?.fase !== 'pendiente' || c.entrega?.lista) continue;
         const documento = apk && (c.entrega?.veces ?? 0) < 3 && (c.entrega?.siguiente ?? 0) <= ahora;

@@ -8,6 +8,7 @@ import { Cuentas, confirmar, cuenta, revocar } from '../src/cliente/cuentas.ts';
 import { cargarApk, entregarPendiente, MIME_APK } from '../src/cliente/entrega.ts';
 import { Almacen } from '../src/storage/db.ts';
 import { Nexus } from '../src/nexus.ts';
+import { REGISTROS } from '../src/plugins/index.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { SocketFalso, configPrueba, dirTemporal } from './falso.ts';
 
@@ -139,4 +140,47 @@ test('el principal espera la conexión y envía el documento solo al WhatsApp pr
     assert.equal(principal.enviados[0]?.jid, jid);
     assert.deepEqual(principal.enviados[0]?.contenido.document, apk);
     assert.equal(cuenta(nx.db, id)?.entrega?.lista, true);
+});
+
+test('#code en grupo: el APK va al privado únicamente al terminar de vincularse, sin esperar al reloj', async t => {
+    const dir = dirTemporal();
+    const principal = new SocketFalso();
+    const sub = new SocketFalso();
+    const nx = new Nexus(configPrueba(dir), async () => {
+        setTimeout(() => sub.pedirQr(), 5);
+        return sub;
+    }, REGISTROS, crearLogger('silent'));
+    const conexion = nx.sesiones.conexion.bind(nx.sesiones);
+    t.mock.method(nx.sesiones, 'conexion', (nombre: string) =>
+        nombre === 'principal' ? { estado: 'abierta', socket: principal } : conexion(nombre));
+    const archivo = dir + '/Asuna.apk';
+    writeFileSync(archivo, apk);
+    const server = cliente(nx, clave, {
+        APK_CLIENTE: archivo, SHA256_CLIENTE: createHash('sha256').update(apk).digest('hex'), PILOTO_VALIDADO: 'si',
+    });
+    t.after(async () => { server.close(); await nx.apagar(); });
+    const grupo = '120363000000000001@g.us';
+    nx.db.guardarGrupo(grupo, { ajustes: { code: true } });
+    nx.mensajes.recibir('principal', principal, {
+        key: { id: 'solicitud', remoteJid: grupo, participant: jid, fromMe: false },
+        message: { conversation: '#code' }, messageTimestamp: Math.floor(Date.now() / 1000),
+    });
+    const codigo = () => principal.enviados.some(e => e.jid === grupo && e.contenido.text === 'ABCD1234');
+    for (let i = 0; i < 100 && !codigo(); i++) await new Promise(ok => setTimeout(ok, 10));
+    assert.ok(codigo());
+    const documentos = () => principal.enviados.filter(e => e.contenido.document);
+    assert.equal(documentos().length, 0);
+    const sesion = nx.db.sesionPorNumero(numero)!;
+    assert.equal(cuenta(nx.db, sesion.id)?.fase, 'vinculo');
+    sub.user = { id: numero + ':2@s.whatsapp.net' };
+    sub.abrir();
+    assert.equal(cuenta(nx.db, sesion.id)?.fase, 'pendiente');
+    assert.equal(documentos().length, 1);
+    assert.equal(documentos()[0]?.jid, jid);
+    assert.deepEqual(documentos()[0]?.contenido.document, apk);
+    assert.equal(documentos()[0]?.contenido.fileName, 'Asuna.apk');
+    await new Promise<void>(ok => setImmediate(ok));
+    assert.equal(cuenta(nx.db, sesion.id)?.entrega?.lista, true);
+    sub.abrir();
+    assert.equal(documentos().length, 1);
 });

@@ -24,7 +24,10 @@ export function confirmar(db: Almacen,id:string,jid?:string) {
     if (!c) return;
     if (!s || s.numero !== c.numero || s.dueno !== c.dueno ||
         !new RegExp('^'+c.numero+'(:[0-9]+)?@s[.]whatsapp[.]net$').test(jid ?? '')) return revocar(db,id);
-    if (c.fase==='vinculo' || c.fase==='revocada') db.guardarDato('cliente',id,{...c,fase:'pendiente'});
+    if (c.fase==='vinculo' || c.fase==='revocada') {
+        db.guardarDato('cliente',id,{...c,fase:'pendiente'});
+        return true;
+    }
 }
 const azar = () => randomBytes(32).toString('hex');
 const derivar = promisify(scrypt);

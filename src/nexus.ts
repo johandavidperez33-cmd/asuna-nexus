@@ -176,7 +176,7 @@ export class Nexus implements Nucleo {
             // Sub-bots: escalonado para no pedirle a WhatsApp miles de listas a la vez.
             s.ev.on('connection.update', (u: { connection?: string }) => {
                 if (u.connection !== 'open' || this.sesiones.conexion(id)?.socket!==sock) return;
-                confirmar(this.db,id,sock.user?.id);
+                if (confirmar(this.db, id, sock.user?.id)) this.#bus.emit('cliente.vinculado', id);
                 if(!permitido()) return;
                 const espera = id === 'principal' ? 8_000 : 15_000 + Math.floor(Math.random() * 90_000);
                 setTimeout(() => { if(permitido()) void this.sincronizarGrupos('sistema', id).catch(() => {}); }, espera).unref();
@@ -710,6 +710,11 @@ export class Nexus implements Nucleo {
         const ok = this.db.revocarDispositivo(id);
         if (ok) this.db.auditar(actor, 'dispositivo.revocar', id);
         return ok;
+    }
+
+    alVincularCliente(fn: (id: string) => void): () => void {
+        this.#bus.on('cliente.vinculado', fn);
+        return () => { this.#bus.off('cliente.vinculado', fn); };
     }
 
     suscribir(fn: (evento: string, datos: unknown) => void): () => void {
