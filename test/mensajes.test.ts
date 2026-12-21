@@ -91,12 +91,13 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
         const s = new SocketFalso(); sockets.push(s); setTimeout(() => s.pedirQr(), 5); return s;
     }, REGISTROS, log);
     const s = new SocketFalso();
+    nx.db.guardarGrupo('120363000000000001@g.us',{ajustes:{code:true}});
     nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
     await esperar(80);
     const t = textos(s);
     assert.ok(t.includes('ABCD1234'), 'el código va solo en un mensaje, fácil de copiar');
     for (const e of s.enviados) {
-        if (JSON.stringify(e.contenido).includes('ABCD1234')) assert.equal(e.jid,'573000000012@s.whatsapp.net');
+        if (JSON.stringify(e.contenido).includes('ABCD1234')) assert.equal(e.jid,'120363000000000001@g.us');
     }
     const boton = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { nativeFlow: { buttons: { type: string; code: string }[] } };
     assert.deepEqual(boton.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
@@ -136,21 +137,24 @@ test('#code solo en grupos elegidos: fuera de ellos no da código', async () => 
     await nx.apagar();
 });
 
-test('si falla el privado, ni el botón ni el código ni el error llegan al grupo',async()=>{
+test('si falla el botón, #serbot entrega el texto en el mismo grupo autorizado',async()=>{
     const nx=new Nexus(configPrueba(dirTemporal()),async()=>{
         const s=new SocketFalso();setTimeout(()=>s.pedirQr(),5);return s;
     },REGISTROS,log);
     const sock=new SocketFalso();
     const enviar=sock.sendMessage.bind(sock);
-    let privados=0;
+    const grupo='120363000000000001@g.us';
+    nx.db.guardarGrupo(grupo,{ajustes:{code:true}});
+    nx.ajustes.cambiar({'subbots.soloGrupos':true});
     sock.sendMessage=async(jid,contenido)=>{
-        if(jid.endsWith('@s.whatsapp.net')){privados++;throw Error('ABCD1234');}
+        if(contenido.interactive) throw Error('Sin botón');
         return enviar(jid,contenido);
     };
     nx.mensajes.recibir('principal',sock,msg('#serbot'));
     await esperar(120);
-    assert.equal(privados,2);
-    assert.doesNotMatch(JSON.stringify(sock.enviados),/ABCD1234|Dispositivos vinculados|cta_copy/);
+    assert.ok(sock.enviados.every(e=>e.jid===grupo));
+    assert.ok(textos(sock).includes('ABCD1234'));
+    assert.match(textos(sock).join(' '),/Dispositivos vinculados/);
     await nx.apagar();
 });
 

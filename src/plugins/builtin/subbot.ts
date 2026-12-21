@@ -42,20 +42,24 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const op = (ctx.args[0] ?? '').toLowerCase();
     if (APAGAR.includes(op)) return apagarPrender(ctx, false);
     if (PRENDER.includes(op)) return apagarPrender(ctx, true);
-    // Si el Owner lo pidió desde la app, #code solo funciona en los grupos marcados con 🤖.
-    if (ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
-        const permitido = ctx.esGrupo && ctx.db.grupo(ctx.chat)?.ajustes.code === true;
-        if (!permitido) return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Pídelo en el grupo oficial del bot.');
+    // Solo el administrador puede habilitar la entrega visible en un grupo.
+    const habilitado = () => {
+        const grupo = ctx.db.grupo(ctx.chat);
+        return grupo?.activo === 1 && grupo.ajustes.code === true;
+    };
+    if (ctx.esGrupo ? !habilitado() : ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
+        return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Usa el grupo oficial habilitado con 🤖.');
     }
     if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
 
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder(ctx.esGrupo && !ajuste<boolean>('subbots.soloGrupos')
-        ? 'WhatsApp no mostró tu teléfono. Prueba #code en privado con el bot. Evita publicar tu número en el grupo.'
-        : 'No pude verificar tu teléfono. Pide ayuda al administrador por privado.');
+    if (!numero) return ctx.responder('WhatsApp no permitió verificar tu cuenta. No publiques tu número. Pide al administrador que revise la vinculación.');
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
-    const privado = (contenido: Record<string, unknown>) => ctx.enviarA(numero + '@s.whatsapp.net', contenido);
+    const entregar = async (contenido: Record<string, unknown>) => {
+        if (ctx.esGrupo && !habilitado()) throw new Error('Grupo deshabilitado');
+        await ctx.enviar(contenido);
+    };
     await ctx.reaccionar('⏳');
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
@@ -68,15 +72,17 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
             '│ 5️⃣ Pega el código y listo ✅\n' +
             '╰──── ⏳ vence en 1 min ────╯';
         try {
-            await privado({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+            await entregar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
         } catch {
-            await privado({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
+            await entregar({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
         }
         // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
-        await privado({ text: codigo });
-        if (ctx.esGrupo) await ctx.responder('Revisa tu chat privado con el bot oficial.');
+        await entregar({ text: codigo });
         await ctx.reaccionar('✅');
-    } catch {
-        await ctx.responder('No se pudo completar la solicitud. Inténtalo por privado.');
+    } catch (error) {
+        const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
+        if (motivo === 'ya_vinculado') return ctx.responder('Tu cuenta ya está vinculada.');
+        if (motivo === 'sin_capacidad') return ctx.responder('El bot no tiene capacidad para otra vinculación en este momento.');
+        await ctx.responder('No se pudo completar la vinculación. Espera dos minutos y vuelve a intentarlo aquí.');
     }
 }
