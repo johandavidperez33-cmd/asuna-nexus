@@ -207,7 +207,7 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val r = pedir("POST", "/v1/usuarios/" + URLEncoder.encode(destino, "UTF-8") + "/dinero", JSONObject().put("cantidad", cantidad))
         val jid = r.optString("jid"); val saldo = r.optLong("monedas")
         _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("monedas", saldo) else it })) }
-        avisar("💵 Listo. Saldo: $" + "%,d".format(java.util.Locale("es", "CO"), saldo))
+        avisar("💵 Listo. Saldo: " + if (saldo >= 9_007_199_254_740_991L) "$∞ (infinito)" else "$" + "%,d".format(java.util.Locale("es", "CO"), saldo))
     }
 
     fun cambiarUsuario(jid: String, activo: Boolean) = tarea {

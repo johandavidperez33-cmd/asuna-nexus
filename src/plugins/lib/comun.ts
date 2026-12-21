@@ -6,7 +6,7 @@ import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 import type { Almacen } from '../../storage/db.ts';
 
-export const dinero = (n: number) => `$${Math.floor(n).toLocaleString('es-CO')}`;
+export const dinero = (n: number) => (n >= Number.MAX_SAFE_INTEGER ? '$∞' : `$${Math.floor(n).toLocaleString('es-CO')}`);
 export const azar = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 export const elegir = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 export const prob = (p: number) => Math.random() < p;

@@ -338,7 +338,7 @@ async function vComandos() {
     dibujar();
 }
 
-const dolares = (n) => '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO');
+const dolares = (n) => (Number(n) >= Number.MAX_SAFE_INTEGER ? '$∞' : '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO'));
 async function vUsuarios() {
     let buscar = '';
     // Cantidad positiva = dar, negativa = quitar

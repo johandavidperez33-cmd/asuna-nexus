@@ -206,11 +206,19 @@ export class Almacen {
         return this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(jid) as Usuario | undefined;
     }
 
+    /** Pone el saldo exacto (solo el Owner desde la app, p. ej. para quitarle el infinito a alguien). */
+    fijarMonedas(jid: string, monedas: number): void {
+        this.db.prepare('UPDATE usuarios SET monedas = ? WHERE jid = ?').run(Math.max(0, Math.min(monedas, Number.MAX_SAFE_INTEGER)), jid);
+    }
+
     /** Suma (o resta, si es negativo) monedas sin dejar el saldo bajo cero. Devuelve el saldo o null si no alcanza. */
     sumarMonedas(jid: string, cantidad: number): number | null {
         if (!Number.isSafeInteger(cantidad)) throw new RangeError('cantidad inválida');
         // Tope: el número más grande que se maneja sin errores (9.007.199.254.740.991). Nunca se pasa ni se vuelve raro.
-        const f = this.db.prepare(`UPDATE usuarios SET monedas = MIN(monedas + ?, ${Number.MAX_SAFE_INTEGER}) WHERE jid = ? AND monedas + ? >= 0 RETURNING monedas`)
+        // Saldo en el tope = dinero INFINITO: nunca baja ni sube (gastar o perder no le quita nada).
+        const tope = Number.MAX_SAFE_INTEGER;
+        const f = this.db.prepare(`UPDATE usuarios SET monedas = CASE WHEN monedas >= ${tope} THEN ${tope} ELSE MIN(monedas + ?, ${tope}) END
+            WHERE jid = ? AND (monedas >= ${tope} OR monedas + ? >= 0) RETURNING monedas`)
             .get(cantidad, jid, cantidad) as { monedas: number } | undefined;
         return f ? f.monedas : null;
     }

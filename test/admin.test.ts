@@ -170,6 +170,10 @@ test('API: dar y quitar dinero a un usuario o a un número nuevo', async (t) => 
     // Infinito: llega al tope y no se pasa aunque se dé más
     assert.equal((await dar('573000000077@s.whatsapp.net', 'max')).json.monedas, Number.MAX_SAFE_INTEGER);
     assert.equal((await dar('573000000077@s.whatsapp.net', 999_999_999_999)).json.monedas, Number.MAX_SAFE_INTEGER);
+    // Infinito de verdad: gastar no le quita nada
+    assert.equal(nx.db.sumarMonedas('573000000077@s.whatsapp.net', -5_000_000_000), Number.MAX_SAFE_INTEGER);
+    // El Owner sí puede quitarle desde la app
+    assert.equal((await dar('573000000077@s.whatsapp.net', -1)).json.monedas, Number.MAX_SAFE_INTEGER - 1);
     assert.equal((await pedir('/v1/usuarios/573000000077/dinero', { metodo: 'POST', cuerpo: { cantidad: 5 } })).estado, 401, 'pide token');
 });
 

@@ -317,7 +317,7 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
                     Text(u.optString("nombre").ifBlank { "Sin nombre" }, fontWeight = FontWeight.SemiBold)
                     Text("${u.optString("jid").substringBefore("@")} · ${u.optString("rol")} · ${u.optInt("mensajes")} comandos",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("$${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
+                    Text(if (u.optLong("monedas") >= 9_007_199_254_740_991L) "$∞" else "$${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton({ dar = u.optString("jid") to u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") } }) { Text("💵") }
                 Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
