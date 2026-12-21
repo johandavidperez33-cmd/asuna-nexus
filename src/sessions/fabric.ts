@@ -200,7 +200,17 @@ export class TejidoSesiones extends EventEmitter<{
             c.on('estado', mirar);
         });
         if (!listo) throw new Rechazo('sin_socket', c.estado === 'abierta' ? 'Esta sesión ya está vinculada.' : 'WhatsApp no respondió a tiempo. Intenta otra vez.');
-        return c.pedirCodigoVinculo(numero);
+        const socket = c.socket;
+        try {
+            return await c.pedirCodigoVinculo(numero);
+        } catch (error) {
+            // El próximo intento abrirá un socket nuevo sin borrar credenciales ni cortar una reconexión.
+            if (c.estado === 'esperando_vinculo' && c.socket === socket) {
+                c.detener('falló la solicitud del código');
+                this.#db.soltarArriendo(id, this.#o.nodoId);
+            }
+            throw error;
+        }
     }
 
     async reiniciar(id: string, actor: string): Promise<void> {
