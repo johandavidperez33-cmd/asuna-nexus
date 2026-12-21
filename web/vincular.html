@@ -3,36 +3,79 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#07040c">
-<meta name="description" content="Vincula tu número y ten tu propio bot de WhatsApp con Asuna Nexus.">
-<title>Asuna Nexus · Vincula tu bot</title>
+<meta name="theme-color" content="#08040f">
+<meta name="description" content="Convierte tu número en un bot de WhatsApp con música, stickers, juegos y control de grupos. Vincúlalo gratis desde esta página.">
+<meta property="og:title" content="Asuna Nexus · Tu propio bot de WhatsApp">
+<meta property="og:description" content="Vincula tu número en un minuto, sin entrar a ningún grupo.">
+<meta property="og:image" content="https://asunabot.com/vincular.jpg">
+<title>Asuna Nexus · Tu propio bot de WhatsApp</title>
 <link rel="stylesheet" href="/vincular.css">
 </head>
 <body>
-<main>
-<header>
-<img src="/vincular.jpg" alt="Asuna Nexus">
-<h1>Tu propio bot de WhatsApp</h1>
-<p>Vincula tu número en un minuto. No tienes que escribirlo ni crear una clave aquí.</p>
+<header class="barra">
+<a class="marca" href="/">
+<svg viewBox="0 0 48 34" aria-hidden="true"><path d="M4 8l9 9L24 3l11 14 9-9-5 20H9z"/><path d="M10 32h28"/></svg>
+Asuna Nexus</a>
+<a class="entrar" href="/cliente/">Mi bot</a>
 </header>
 
-<ol class="pasos" aria-label="Pasos"><li>Confirmar</li><li>Código</li><li>Listo</li></ol>
+<main>
+<div class="portada">
+<div class="lema">
+<img src="/vincular.jpg" width="1182" height="470" alt="Asuna Nexus, bot multifuncional">
+<h1>Tu número, convertido en bot</h1>
+<p>Música, stickers, juegos y control de grupos en tu propio WhatsApp. Lo vinculas aquí mismo, sin entrar a ningún grupo.</p>
+</div>
 
+<div class="panel" id="vincular">
+<ol class="pasos" aria-label="Pasos"><li>Confirmar</li><li>Código</li><li>Listo</li></ol>
 <section id="vista" aria-live="polite">
-<h2>Paso 1: confirma tu número</h2>
-<p>Se abrirá WhatsApp con un mensaje ya escrito. Solo toca <strong>enviar</strong> y vuelve a esta página.</p>
-<button class="principal" id="empezar">Empezar</button>
+<h2>Vincula tu número</h2>
+<p>Se abrirá WhatsApp con un mensaje ya escrito. Solo toca enviar y vuelve a esta página.</p>
+<button class="principal" id="empezar">Vincular mi número</button>
 <noscript><p>Activa JavaScript en tu navegador para vincular tu bot.</p></noscript>
 </section>
+</div>
+</div>
 
-<nav>
-<a href="/cliente/">Ya tengo mi bot vinculado</a>
-</nav>
-<footer>
-<p>Usa el teléfono y el número que quieres convertir en bot. Puedes desvincularlo cuando quieras desde WhatsApp, en <em>Dispositivos vinculados</em>.</p>
-<p>Nunca compartas tu código. Asuna Nexus no es un producto de WhatsApp ni de Meta; usar bots puede hacer que WhatsApp limite tu número.</p>
-</footer>
+<section class="demo" aria-labelledby="t-demo">
+<div>
+<h2 id="t-demo">Escribe un comando y responde</h2>
+<p>Funciona en tus grupos y en tus chats. Con <b>#menu</b> ves los más de 300 comandos, ordenados por categorías.</p>
+</div>
+<div class="chat" aria-label="Ejemplo de conversación">
+<p class="yo">#play Provenza</p>
+<div class="bot cancion"><i aria-hidden="true"></i><span><b>Provenza</b><small>Audio listo para escuchar</small></span></div>
+<p class="yo">#cofre</p>
+<p class="bot">🎁 Abriste tu cofre. Las monedas ya están en tu cuenta.</p>
+<p class="yo">#antilink on</p>
+<p class="bot">🛡️ Listo: borro los links y advierto a quien los mande.</p>
+</div>
+</section>
+
+<section aria-labelledby="t-hace">
+<h2 id="t-hace">Lo que trae tu bot</h2>
+<ul class="hace">
+<li class="ancha"><b>Música y videos</b><span>Pide una canción por su nombre y llega en audio. También descarga de TikTok y YouTube.</span><code>#play</code></li>
+<li><b>Stickers</b><span>De una foto, un video o un texto.</span><code>#s</code></li>
+<li><b>Grupos en orden</b><span>Bienvenidas, advertencias y bloqueo de links y spam.</span><code>#antilink</code></li>
+<li><b>Economía</b><span>Trabaja, invierte y sube de rango. Tu dinero es el mismo en todos los grupos.</span><code>#balance</code></li>
+<li><b>Juegos</b><span>Trivia, ajedrez, mafia, ahorcado y duelos.</span><code>#trivia</code></li>
+<li class="ancha"><b>Colecciones</b><span>Atrapa Pokémon, invoca guerreros y reclama personajes de anime.</span><code>#pokemon</code></li>
+</ul>
+</section>
+
+<section class="dudas" aria-labelledby="t-dudas">
+<h2 id="t-dudas">Antes de empezar</h2>
+<details><summary>¿Qué número debo usar?</summary><p>El que quieras convertir en bot. Envía el mensaje desde ese mismo WhatsApp: así confirmamos que es tuyo. Si puedes, usa un número que no sea el principal.</p></details>
+<details><summary>¿Empieza a responder enseguida?</summary><p>No. Después de vincularlo, tú lo activas desde la app o desde Mi bot. Hasta entonces no le responde a nadie.</p></details>
+<details><summary>¿Cómo lo quito?</summary><p>En WhatsApp, entra a Dispositivos vinculados y cierra la sesión del bot. Se borra de nuestro servidor.</p></details>
+<details><summary>¿Tiene algún riesgo?</summary><p>WhatsApp puede limitar o bloquear números que usan bots. Asuna Nexus no pertenece a WhatsApp ni a Meta.</p></details>
+</section>
+
+<a class="boton principal final" href="#vincular">Vincular mi número</a>
 </main>
+<footer>Asuna Nexus. Nunca compartas tu código de vinculación con nadie.</footer>
 <script src="/vincular.js" defer></script>
 </body>
 </html>

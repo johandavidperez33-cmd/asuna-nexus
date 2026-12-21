@@ -11,7 +11,7 @@ function h(tag, props, ...hijos) {
     return e;
 }
 function paso(n) { pasos.forEach((li, i) => { li.className = i < n ? 'hecho' : i === n ? 'ahora' : ''; }); }
-function pintar(id, n, ...hijos) { if (pintado === id) return; pintado = id; paso(n); vista.replaceChildren(...hijos); }
+function pintar(id, n, ...hijos) { if (pintado === id) return; pintado = id; paso(n); vista.replaceChildren(...hijos.filter((x) => x != null)); }
 async function api(accion, ticket) {
     const r = await fetch('/cliente/vincular', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion, ticket }) });
     const d = await r.json().catch(() => null);
@@ -26,10 +26,10 @@ async function copiar(boton, texto) {
 function inicio(aviso) {
     clearTimeout(reloj); guardar(null);
     pintar('inicio' + Math.random(), 0,
-        h('h2', {}, 'Paso 1: confirma tu número'),
+        h('h2', {}, 'Vincula tu número'),
         aviso ? h('p', { clase: 'mensaje' }, aviso) : null,
         h('p', {}, 'Se abrirá WhatsApp con un mensaje ya escrito. Solo toca enviar y vuelve a esta página.'),
-        h('button', { clase: 'principal', onclick: empezar }, 'Empezar'));
+        h('button', { clase: 'principal', onclick: empezar }, 'Vincular mi número'));
 }
 async function empezar(ev) {
     ev.target.disabled = true;
@@ -37,20 +37,20 @@ async function empezar(ev) {
 }
 function esperando() {
     pintar('esperando', 0,
-        h('h2', {}, 'Paso 1: confirma tu número'),
+        h('h2', {}, 'Envía el mensaje'),
         h('p', {}, 'Abre WhatsApp con el número que quieres vincular y envía el mensaje sin cambiarlo.'),
         h('a', { clase: 'boton principal', href: turno.enlace, target: '_blank', rel: 'noopener noreferrer' }, 'Abrir WhatsApp y enviar'),
         h('p', { clase: 'espera' }, 'Esperando tu mensaje…'),
-        h('p', {}, `¿Estás en un computador? Desde tu teléfono envía esto al +${turno.bot}:`),
-        h('div', { clase: 'mensaje' }, turno.texto),
+        h('details', {}, h('summary', {}, '¿Estás en un computador?'),
+            h('p', {}, `Desde tu teléfono, envía este mensaje al +${turno.bot}:`), h('div', { clase: 'mensaje' }, turno.texto)),
         h('button', { onclick: () => inicio() }, 'Empezar de nuevo'));
 }
 function codigo(e) {
-    const c = e.codigo.length === 8 ? e.codigo.slice(0, 4) + '-' + e.codigo.slice(4) : e.codigo;
     const vencido = !e.segundos;
-    pintar('codigo' + c + vencido, 1,
-        h('h2', {}, 'Paso 2: pon este código en WhatsApp'),
-        vencido ? null : h('div', { clase: 'codigo' }, c),
+    pintar('codigo' + e.codigo + vencido, 1,
+        h('h2', {}, vencido ? 'El código venció' : 'Pon este código en WhatsApp'),
+        vencido ? null : h('div', { clase: 'codigo', role: 'text', ariaLabel: 'Código ' + e.codigo.split('').join(' ') }, ...[...e.codigo].map((x) => h('span', {}, x))),
+        vencido ? null : h('progress', { id: 'barra', max: 60, value: e.segundos }),
         h('p', { clase: 'reloj', id: 'reloj' }),
         vencido ? null : h('button', { clase: 'principal', onclick: (ev) => copiar(ev.target, e.codigo) }, 'Copiar código'),
         vencido && e.otro ? h('button', { clase: 'principal', onclick: otro }, 'Pedir otro código') : null,
@@ -59,17 +59,18 @@ function codigo(e) {
             h('li', {}, 'Abre WhatsApp y entra a Dispositivos vinculados (en Android, menú ⋮; en iPhone, Configuración).'),
             h('li', {}, 'Toca Vincular un dispositivo.'),
             h('li', {}, 'Toca Vincular con número de teléfono y pega el código.')));
-    document.getElementById('reloj').textContent = vencido ? 'El código venció. Si ya lo pusiste, espera unos segundos.' : `Vence en ${e.segundos} segundos`;
+    document.getElementById('reloj').textContent = vencido ? 'Si ya lo pusiste en WhatsApp, espera unos segundos.' : `Vence en ${e.segundos} segundos`;
+    const barra = document.getElementById('barra');
+    if (barra) barra.value = e.segundos;
 }
 async function otro(ev) { ev.target.disabled = true; try { await api('otro', turno.ticket); } catch { /* el estado lo explica */ } mirar(); }
 function listo() {
     clearTimeout(reloj); guardar(null);
     pintar('listo', 2,
-        h('h2', { clase: 'bien' }, '✅ Tu número quedó vinculado'),
+        h('h2', { clase: 'bien' }, 'Tu número quedó vinculado'),
         h('p', {}, 'Falta activarlo. Hasta que lo hagas, tu bot no le responde a nadie.'),
         h('a', { clase: 'boton principal', href: '/cliente/' }, 'Activar mi bot'),
-        h('p', { clase: 'espera' }, 'También te mandamos la app y las instrucciones a tu WhatsApp.'));
-    vista.lastElementChild.className = '';
+        h('p', { clase: 'reloj' }, 'También te mandamos la app y las instrucciones a tu WhatsApp.'));
 }
 
 async function mirar() {
