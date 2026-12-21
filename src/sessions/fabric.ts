@@ -11,7 +11,7 @@ import { CubetaFichas } from '../core/backoff.ts';
 import type { Gobernador } from '../core/governor.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen, Sesion } from '../storage/db.ts';
-import { ConexionSesion, type EstadoConexion, type FabricaSocket, type OpcionesConexion, type SocketMinimo } from './connection.ts';
+import { ConexionSesion, ESTADOS_FINALES, type EstadoConexion, type FabricaSocket, type OpcionesConexion, type SocketMinimo } from './connection.ts';
 
 export interface OpcionesTejido {
     nodoId: string;
@@ -162,7 +162,7 @@ export class TejidoSesiones extends EventEmitter<{
     }
 
     /** Crea un sub-bot nuevo para `numero` y devuelve el código de vinculación. */
-    async crearSubbot(numero: string, dueno: string, esperaCodigoMs = 20_000): Promise<{ sesion: Sesion; codigo: string }> {
+    async crearSubbot(numero: string, dueno: string, esperaCodigoMs = 75_000): Promise<{ sesion: Sesion; codigo: string }> {
         const limpio = numero.replace(/\D/g, '');
         if (limpio.length < 8 || limpio.length > 15) throw new Rechazo('numero_invalido', 'Número inválido: usa el código de país y solo dígitos.');
         const adm = this.admision();
@@ -191,15 +191,26 @@ export class TejidoSesiones extends EventEmitter<{
         }
         const c = this.#conexiones.get(id);
         if (!c) throw new Rechazo('no_disponible', 'Otra instancia maneja esta sesión.');
-        const listo = await new Promise<boolean>((ok) => {
-            if (c.estado === 'esperando_vinculo') return ok(true);
-            const fin = setTimeout(() => { c.off('estado', mirar); ok(false); }, esperaMs);
-            const mirar = (a: EstadoConexion) => {
-                if (a === 'esperando_vinculo' || a === 'abierta') { clearTimeout(fin); c.off('estado', mirar); ok(a === 'esperando_vinculo'); }
+        // La conexión dispone de 60 s y puede reconectar antes de recibir el primer QR.
+        await new Promise<void>((resolver) => {
+            const terminar = () => {
+                clearTimeout(fin);
+                c.off('estado', mirar);
+                resolver();
             };
+            const mirar = (estado: EstadoConexion) => {
+                if (estado === 'esperando_vinculo' || estado === 'abierta' || ESTADOS_FINALES.has(estado)) terminar();
+            };
+            const fin = setTimeout(terminar, esperaMs);
             c.on('estado', mirar);
+            mirar(c.estado);
         });
-        if (!listo) throw new Rechazo('sin_socket', c.estado === 'abierta' ? 'Esta sesión ya está vinculada.' : 'WhatsApp no respondió a tiempo. Intenta otra vez.');
+        if (c.estado === 'abierta') throw new Rechazo('ya_vinculado', 'Esta sesión ya está vinculada.');
+        if (ESTADOS_FINALES.has(c.estado)) throw new Rechazo('no_disponible', 'La sesión se cerró antes de vincular. Revisa su estado en el panel.');
+        if (c.estado !== 'esperando_vinculo') {
+            this.#log.warn({ estado: c.estado, intentos: c.intentos, esperaMs }, 'vinculación sin conexión lista');
+            throw new Rechazo('sin_socket', 'La conexión aún no está lista.');
+        }
         const socket = c.socket;
         try {
             return await c.pedirCodigoVinculo(numero);
