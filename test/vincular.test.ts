@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { Turnos, turnos } from '../src/cliente/vincular.ts';
+import { resolverTelefonoSubbot, diagnosticoTelefono } from '../src/messages/telefono-subbot.ts';
 import { cliente } from '../src/cliente/api.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { Nexus } from '../src/nexus.ts';
@@ -146,4 +147,20 @@ test('#code con el número oculto: lo busca solo y da el código en el mismo gru
     await pedir('12312312312@lid', /no me dejó verlo/);
     assert.deepEqual(nx.db.contarSesiones(), antes);
     assert.doesNotMatch(JSON.stringify(s.enviados), /Cuál es tu número|asunabot/);
+});
+
+test('consulta de un LID a WhatsApp: solo vale una respuesta clara de esa persona', async () => {
+    const con = (list: Record<string, unknown>[]) => resolverTelefonoSubbot({ remoteJid: '777888999000@lid' }, { executeUSyncQuery: async () => ({ list }) });
+    assert.equal(await con([{ id: '777888999000@lid', contact: true }]), '', 'número oculto');
+    assert.equal(await con([{ id: '573000000031@s.whatsapp.net', lid: '777888999000@lid' }]), '573000000031');
+    assert.equal(await con([{ id: '573000000031@s.whatsapp.net', lid: '111888999000@lid' }]), '', 'otra persona');
+    assert.equal(await con([]), '');
+    assert.equal(await resolverTelefonoSubbot({ remoteJid: '777888999000@lid' }, { executeUSyncQuery: async () => { throw new Error('x'); } }), '');
+});
+
+test('diagnóstico de un número oculto: dice la causa y nunca muestra números ni identificadores', async () => {
+    const participants = [{ id: '1000000001@lid', phoneNumber: '573000000099@s.whatsapp.net', admin: 'admin' }, { id: '777888999000@lid', username: 'cris' }];
+    const d = await diagnosticoTelefono({ remoteJid: '9@g.us', participant: '777888999000@lid' }, { user: { id: '573000000099:3@s.whatsapp.net' }, groupMetadata: async () => ({ participants }) });
+    assert.deepEqual(d, { grupo: true, botAdmin: true, enLista: true, conUsuario: true, miembros: 2, conNumero: 1 });
+    assert.doesNotMatch(JSON.stringify(d), /\d{5}|cris/);
 });

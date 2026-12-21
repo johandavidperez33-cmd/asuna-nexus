@@ -1,4 +1,4 @@
-import { telefonoSubbot, resolverTelefonoSubbot, type FuenteTelefono } from './telefono-subbot.ts';
+import { telefonoSubbot, resolverTelefonoSubbot, diagnosticoTelefono, type FuenteTelefono } from './telefono-subbot.ts';
 import { PROTECCIONES, claveAjuste, esSpam, linkDeWhatsApp, tieneLink, tipoDe, type Proteccion, type Ritmo } from './proteccion.ts';
 import { cuentaLectura } from '../cliente/cuentas.ts';
 import { ajuste } from '../core/ajustes.ts';
@@ -901,6 +901,7 @@ export class MotorMensajes {
         const numero = await resolverTelefonoSubbot(key, sock as unknown as FuenteTelefono)
             || telefonoSubbot({ remoteJid: await this.buscarEnBots?.(lid + '@lid').catch(() => '') });
         if (numero) this.#aprender(lid, numero + '@s.whatsapp.net');
+        else this.#log.warn(await diagnosticoTelefono(key, sock as unknown as FuenteTelefono), '#code sin número: WhatsApp no lo reveló');
         return numero;
     }
 

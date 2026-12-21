@@ -1,3 +1,4 @@
+import { USyncQuery, USyncUser } from 'baileys';
 import { CacheLRU } from '../core/cache.ts';
 import { setTimeout as esperar } from 'node:timers/promises';
 
@@ -18,6 +19,7 @@ export function telefonoSubbot(key: Clave): string {
 }
 
 export type FuenteTelefono = {
+    executeUSyncQuery?(q: USyncQuery): Promise<{ list?: Record<string, unknown>[] } | undefined>;
     signalRepository?: { lidMapping?: { getPNForLID?(lid: string): Promise<string | null | undefined> } };
     groupMetadata?(jid: string): Promise<{ participants: { id: string; lid?: string; phoneNumber?: string }[] }>;
 };
@@ -57,6 +59,32 @@ async function buscarMapa(sock: FuenteTelefono, lid: string) {
     return recientes.get(sock)?.get(lid) ?? '';
 }
 
+/** Por qué no apareció un número, sin datos de la persona (para el registro). */
+export async function diagnosticoTelefono(key: Clave, sock: FuenteTelefono & { user?: { id?: string; lid?: string } }): Promise<Record<string, unknown>> {
+    if (!key.remoteJid?.endsWith('@g.us')) return { grupo: false };
+    const m = await sock.groupMetadata?.(key.remoteJid).catch(() => null);
+    if (!m) return { grupo: true, miembros: 'sin respuesta' };
+    const es = (p: Identidad, lid: string, pn = '') => (!!lid && (lidBase(p.id) === lid || lidBase(p.lid) === lid)) || (!!pn && pareja(p).numero === pn);
+    const bot = m.participants.find((p) => es(p, lidBase(sock.user?.lid), telefonoSubbot({ remoteJid: sock.user?.id })));
+    const persona = m.participants.find((p) => es(p, lidBase(key.participant)));
+    return { grupo: true, botAdmin: !!(bot as { admin?: string | null } | undefined)?.admin, enLista: !!persona, conUsuario: !!(persona as { username?: string } | undefined)?.username,
+        miembros: m.participants.length, conNumero: m.participants.filter((p) => pareja(p).numero).length };
+}
+
+/** Le pregunta a WhatsApp por ese LID. Contesta el teléfono solo si la cuenta lo deja ver; si no, ''. */
+async function consultarLid(sock: FuenteTelefono, lid: string): Promise<string> {
+    if (!sock.executeUSyncQuery) return '';
+    const jid = lid + '@lid';
+    try {
+        const q = new USyncQuery().withContactProtocol().withLIDProtocol().withUser(new USyncUser().withId(jid).withLid(jid));
+        const r = await Promise.race([sock.executeUSyncQuery(q), esperar(6_000, undefined, { ref: false })]);
+        const filas = r?.list ?? [];
+        // Se pidió una sola persona: con otra cantidad, u otro LID, no se puede saber de quién es el número.
+        if (filas.length !== 1 || (filas[0]!.lid && lidBase(String(filas[0]!.lid)) !== lid)) return '';
+        return telefonoSubbot({ remoteJid: String(filas[0]!.pn ?? '') }) || telefonoSubbot({ remoteJid: String(filas[0]!.id ?? '') });
+    } catch { return ''; }
+}
+
 export async function resolverTelefonoSubbot(key: Clave, sock: FuenteTelefono): Promise<string> {
     const directo = telefonoSubbot(key);
     if (directo) return directo;
@@ -64,7 +92,8 @@ export async function resolverTelefonoSubbot(key: Clave, sock: FuenteTelefono): 
     const lid = lidBase(grupo ? key.participant : key.remoteJid);
     if (!lid) return '';
     const local = await buscarMapa(sock, lid);
-    if (local || !grupo) return local;
+    if (local) return local;
+    if (!grupo) return consultarLid(sock, lid);
     // El alta en el grupo y el mapeo pueden llegar después de .code.
     for (const demora of [0, 1500]) {
         if (demora) {
@@ -83,5 +112,5 @@ export async function resolverTelefonoSubbot(key: Clave, sock: FuenteTelefono): 
             }
         } catch { /* Sin datos verificables, no generar un código. */ }
     }
-    return buscarMapa(sock, lid);
+    return await buscarMapa(sock, lid) || consultarLid(sock, lid);
 }
