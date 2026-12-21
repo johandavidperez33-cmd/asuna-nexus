@@ -33,6 +33,7 @@ function preferencias(p:Preferencias,categorias:string[],grupo:boolean) {
     return r;
 }
 export function cliente(n:Nexus,clave:string) {
+    const pagina=readFileSync(new URL('./movil.html',import.meta.url));
     const auth=new Cuentas(n.db,clave);
     const categorias=[...new Set(n.plugins.fichas().map(f=>f.categoria))];
     const archivo=process.env.APK_CLIENTE;
@@ -50,7 +51,23 @@ export function cliente(n:Nexus,clave:string) {
             n.db.guardarDato('cliente',s.id,{...c,entrega});
             try {
                 await privado(c.numero,{document:apk,fileName:'Asuna.apk',mimetype:'application/vnd.android.package-archive',
-                    caption:'💜 Asuna Nexus · Tu número ya está vinculado. Instala la app oficial adjunta o https://asunabot.com/cliente/Asuna.apk . Elige tu país, escribe este número, crea un PIN de cuatro dígitos, confirma el código privado y toca Activar bot. Nunca compartas PIN ni códigos. Si Android bloquea la instalación, avisa al administrador.'});
+                    caption:`💜 *Asuna Nexus · Tu número ya está vinculado*
+
+🤖 *Android*
+Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si Android bloquea la instalación, usa la versión web sin cambiar la seguridad del teléfono.
+
+🍎 *iPhone o versión web*
+Abre este enlace en Safari. No necesitas el APK.
+https://asunabot.com/cliente/
+Para tenerlo a mano, toca *Compartir → Añadir a pantalla de inicio*.
+
+🔐 *Activa tu bot*
+1. Elige *Registrarme*. Usa el número vinculado con el código de país una sola vez.
+2. Crea un PIN de 4 dígitos y solicita el código.
+3. Revisa tu WhatsApp privado. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
+4. Toca *Activar bot* y abre el panel para configurar tus grupos.
+
+¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.`});
                 const actual=auth.resolver(s.id);
                 if(actual?.entrega?.siguiente===entrega.siguiente) n.db.guardarDato('cliente',s.id,{...actual,entrega:{...entrega,lista:true}});
             } catch { /* próximo intento limitado */ }
@@ -64,6 +81,15 @@ export function cliente(n:Nexus,clave:string) {
     let ocupados=0;
     const server=createServer(async(req,res)=>{
         res.setHeader('Cache-Control','no-store');
+        if(req.method==='GET' && ['/cliente','/cliente/'].includes(req.url?.split('?')[0] ?? '')) {
+            res.writeHead(200,{
+                'Content-Type':'text/html; charset=utf-8',
+                'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                'Referrer-Policy':'no-referrer',
+                'X-Content-Type-Options':'nosniff'
+            });
+            res.end(pagina);return;
+        }
         if(apk && req.method==='GET' && req.url==='/cliente/Asuna.apk') {
             res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive'});res.end(apk);return;
         }
