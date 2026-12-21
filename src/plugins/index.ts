@@ -98,7 +98,7 @@ const TODOS: Registro[] = [
         cargar: () => import('./builtin/menu.ts'),
     },
     {
-        ficha: { id: 'subbot.code', version: '1.0.0', nombres: ['code', 'subbot', 'serbot'], descripcion: 'Vincula tu número como sub-bot (te da un código).', uso: 'code', categoria: 'Sub-bots', permiso: 'todos', timeoutMs: 30_000, prioridad: 2, enfriamientoMs: 120_000 },
+        ficha: { id: 'subbot.code', version: '1.0.0', nombres: ['code', 'subbot', 'serbot'], descripcion: 'Vincula tu número como sub-bot (te da un código).', uso: 'code', categoria: 'Sub-bots', permiso: 'todos', timeoutMs: 90_000, prioridad: 2, enfriamientoMs: 120_000 },
         cargar: () => import('./builtin/subbot.ts'),
     },
     {
