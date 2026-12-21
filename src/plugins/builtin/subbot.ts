@@ -1,7 +1,35 @@
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 
+/** Sub-bots de quien escribe: los que creó (dueño) o el que usa su mismo número. El Owner los maneja todos. */
+export function misSubbots(ctx: Contexto): { id: string; numero: string; estado: string }[] {
+    const yo = new Set([ctx.numero, ctx.remitente.split('@')[0]!.split(':')[0]!].filter(Boolean));
+    return ctx.servicios.control.sesiones().filter((s) => s.tipo === 'subbot'
+        && (yo.has(s.numero) || yo.has(s.id.replace(/\D/g, '')) || yo.has(s.dueno.split('@')[0]!.split(':')[0]!) || yo.has(s.dueno.replace(/\D/g, ''))));
+}
+
+const APAGAR = ['off', 'apagar', 'apagado', 'stop'];
+const PRENDER = ['on', 'prender', 'encender', 'start'];
+
+/** #subbot off / on: apaga o prende TU sub-bot en todos lados (el Owner: todos con #apagarsub). */
+async function apagarPrender(ctx: Contexto, prender: boolean): Promise<void> {
+    const mios = misSubbots(ctx);
+    if (!mios.length) {
+        return ctx.responder(ctx.esOwner
+            ? `🤖 No tienes sub-bot propio. Para apagar los de otros: *${ctx.prefijo}subbots* y luego *${ctx.prefijo}apagarsub [nº]*.`
+            : `🤖 No encontré un sub-bot tuyo. Créalo con *${ctx.prefijo}code*.`);
+    }
+    for (const s of mios) ctx.servicios.control.configSesion(s.id, { modo: prender ? 'publico' : 'pausa' }, `dueno:${ctx.numero}`);
+    const lista = mios.map((s) => '+' + (s.numero || s.id.replace(/\D/g, ''))).join(', ');
+    await ctx.responder(prender
+        ? `✅ Tu sub-bot (${lista}) está *encendido*.`
+        : `😴 Tu sub-bot (${lista}) está *apagado*: no responde a nadie. Préndelo con *${ctx.prefijo}subbot on*.`);
+}
+
 export async function ejecutar(ctx: Contexto): Promise<void> {
+    const op = (ctx.args[0] ?? '').toLowerCase();
+    if (APAGAR.includes(op)) return apagarPrender(ctx, false);
+    if (PRENDER.includes(op)) return apagarPrender(ctx, true);
     // Si el Owner lo pidió desde la app, #code solo funciona en los grupos marcados con 🤖.
     if (ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
         const permitido = ctx.esGrupo && ctx.db.grupo(ctx.chat)?.ajustes.code === true;

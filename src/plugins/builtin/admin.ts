@@ -254,7 +254,7 @@ async function deDueno(ctx: Contexto): Promise<void> {
     const k = ctx.servicios.control;
     const s = k.sesiones().find((x) => x.id === ctx.sesionId);
     if (!s || s.tipo !== 'subbot') return ctx.responder('🤖 Esto se usa con un *sub-bot*. Crea el tuyo con *' + P(ctx) + 'code*.');
-    const numBot = ctx.sesionId.replace(/\D/g, '');
+    const numBot = s.numero || ctx.sesionId.replace(/\D/g, '');
     const esDueno = ctx.esOwner || ctx.numero === numBot || (s.dueno && ctx.numero === s.dueno.replace(/\D/g, ''));
     if (!esDueno) return ctx.responder('🤖 Solo el *dueño* de este sub-bot puede hacer eso.');
     const actor = `dueno:${ctx.numero}`;

@@ -258,13 +258,19 @@ async function reportar(ctx: Contexto): Promise<void> {
 // ── #sub on/off ──────────────────────────────────────────────
 async function sub(ctx: Contexto): Promise<void> {
     const op = ctx.args[0]?.toLowerCase();
-    const numBot = ctx.sesionId.replace(/\D/g, '');
-    if (op !== 'on' && op !== 'off') return ctx.responder(`🤖 Uso: *${P(ctx)}sub off* o *${P(ctx)}sub on* (desde el número de tu sub-bot).`);
-    if (ctx.numero !== numBot && !ctx.esOwner) return ctx.responder('🤖 Escríbelo desde el número de *tu* sub-bot.');
+    if (op !== 'on' && op !== 'off') return ctx.responder(`🤖 Uso: *${P(ctx)}sub off* o *${P(ctx)}sub on* (apaga o prende tu sub-bot solo en este grupo).`);
+    // El sub-bot que contestó si es el de quien escribe; si no (contestó otro bot), los sub-bots de quien escribe.
+    const { misSubbots } = await import('./subbot.ts');
+    const mios = misSubbots(ctx).map((s) => s.id);
+    // El Owner, escrito a un sub-bot, apaga ese sub-bot; los demás apagan los suyos
+    const ids = ctx.esOwner && ctx.sesionId !== 'principal' ? [ctx.sesionId] : mios;
+    if (!ids.length) return ctx.responder(`🤖 No encontré un sub-bot tuyo. Créalo con *${P(ctx)}code*.`);
     ctx.db.cambiarDato<string[], void>('suboff', ctx.chat, [], (l) => {
-        const i = l.indexOf(ctx.sesionId);
-        if (op === 'off' && i < 0) l.push(ctx.sesionId);
-        if (op === 'on' && i >= 0) l.splice(i, 1);
+        for (const id of ids) {
+            const i = l.indexOf(id);
+            if (op === 'off' && i < 0) l.push(id);
+            if (op === 'on' && i >= 0) l.splice(i, 1);
+        }
     });
     await ctx.responder(op === 'off' ? '😴 Tu sub-bot ya no responde en este grupo.' : '✅ Tu sub-bot vuelve a responder en este grupo.');
 }

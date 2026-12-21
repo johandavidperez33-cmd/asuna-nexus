@@ -243,7 +243,9 @@ export class MotorMensajes {
         }
         const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
-        if (propio && (!ficha || ficha.id === 'subbot.code')) return;
+        // Desde el propio número del sub-bot sí se puede apagar/prender (#subbot off), pero no crear otro
+        const subOnOff = ficha?.id === 'subbot.code' && /^(off|on|apagar|prender|encender|stop|start|apagado)$/i.test(args[0] ?? '');
+        if (propio && (!ficha || (ficha.id === 'subbot.code' && !subOnOff))) return;
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
         const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
@@ -256,7 +258,7 @@ export class MotorMensajes {
             const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
             if (!owner) {
                 // Con el sub-bot apagado, su dueño todavía puede prenderlo (#prenderbot / #mibot)
-                const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info');
+                const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info' || subOnOff);
                 if ((cfg.modo === 'pausa' && !prender) || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
                 if (cfg.modo === 'privado' && !dueno) return;
                 if (cfg.modo === 'grupos' && !esGrupoAct) return;
@@ -298,7 +300,7 @@ export class MotorMensajes {
         const disp = this.#plugins.disponible(ficha.id);
         if (!disp.ok) { void responder(`🛠️ *${prefijo}${nombre}* está ${disp.motivo} por ahora.`).catch(() => {}); return; }
 
-        if (ficha.enfriamientoMs && !esOwner) {
+        if (ficha.enfriamientoMs && !esOwner && !subOnOff) {
             const k = `${remitente}|${ficha.id}`;
             const hasta = this.#enfriamientos.get(k) ?? 0;
             if (hasta > Date.now()) {

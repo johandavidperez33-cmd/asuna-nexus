@@ -66,12 +66,30 @@ test('utilidades sin internet: dado, elegir, buscar, notas, memoria y medidores'
 test('#sub off: el sub-bot deja de responder en ese grupo y lo atiende otro', async () => {
     const { nx, decir } = banco();
     // La sesión de prueba se llama "principal": su número no coincide, así que pide escribir desde el sub-bot.
-    assert.match(await decir('#sub off', U(8)), /tu\* sub-bot/);
+    assert.match(await decir('#sub off', U(8)), /sub-bot tuyo/);
     nx.db.guardarDato('suboff', '120363000000000123@g.us', ['principal']);
     assert.equal(await decir('#ping', U(8)), '');
     nx.db.guardarDato('suboff', '120363000000000123@g.us', []);
     assert.match(await decir('#ping', U(8)), /Pong|ms/i);
     await nx.apagar();
+});
+
+test('#subbot off / on: el dueño apaga y prende SU sub-bot (aunque conteste el bot principal)', async () => {
+    const { nx, decir } = banco();
+    try {
+        const dueno = U(40);
+        nx.db.crearSesion({ id: 'sb-prueba1', tipo: 'subbot', numero: '573000000777', dueno });
+        assert.match(await decir('#subbot off', dueno), /\+573000000777.*apagado/);
+        assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'pausa');
+        assert.match(await decir('#subbot on', dueno), /encendido/);
+        assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'publico');
+        // Otro usuario no puede apagarlo
+        assert.match(await decir('#subbot off', U(41)), /No encontré un sub-bot tuyo/);
+        assert.equal(nx.verConfigSesion('sb-prueba1')!.modo, 'publico');
+        // #sub off: solo en este grupo
+        assert.match(await decir('#sub off', dueno), /ya no responde en este grupo/);
+        assert.deepEqual(nx.db.dato('suboff', '120363000000000123@g.us', []), ['sb-prueba1']);
+    } finally { await nx.apagar(); }
 });
 
 test('IA: sin clave avisa; con clave manda la petición correcta a Claude', async (t) => {
