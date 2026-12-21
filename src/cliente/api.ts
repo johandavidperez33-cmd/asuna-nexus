@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Nexus } from '../nexus.ts';
 import { Cuentas, type Preferencias } from './cuentas.ts';
+import { dispositivo } from './dispositivo.ts';
 import { ajuste } from '../core/ajustes.ts';
 
 type Socket = {
@@ -103,21 +104,38 @@ Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si A
             if(req.url!=='/cliente/api'||req.method!=='POST'||req.headers['content-type']!=='application/json') throw Error();
             let raw='';
             for await(const chunk of req){raw+=chunk.toString('latin1');if(raw.length>400000)throw Error();}
-            const {accion,numero,pin,solicitud,codigo,grupo,datos}=JSON.parse(Buffer.from(raw,'latin1').toString());
+            const {accion,numero,pin,solicitud,codigo,grupo,datos,recordar}=JSON.parse(Buffer.from(raw,'latin1').toString());
+            const equipo=dispositivo(auth,req,res);
+            if(accion==='reanudar'){
+                const previa=equipo.leer();
+                return enviar(previa ? {token:previa.selector,activa:previa.c.fase==='activa'} : {invitado:true});
+            }
+            function autenticar(r: {token:string;activa:boolean}|{solicitud:string}|null) {
+                if(r && 'token' in r){
+                    const selector=equipo.guardar(r.token,recordar===true);
+                    if(selector) return enviar({token:selector,activa:r.activa});
+                }
+                return enviar(r);
+            }
             if(['registro','login','verificar'].includes(accion)){
                 if(typeof numero!=='string'||!/^\+[1-9]\d{7,14}$/.test(numero)) throw Error();
                 if(accion==='verificar'){
                     if(typeof solicitud!=='string'||typeof codigo!=='string'||!/^\d{6}$/.test(codigo))throw Error();
-                    return enviar(auth.verificar(numero.slice(1),solicitud,codigo));
+                    return autenticar(auth.verificar(numero.slice(1),solicitud,codigo));
                 }
                 if(typeof pin!=='string'||!/^\d{4}$/.test(pin)) throw Error();
-                return enviar(await auth.iniciar(numero.slice(1),pin,accion==='registro',(num,text)=>privado(num,{text})));
+                return autenticar(await auth.iniciar(numero.slice(1),pin,accion==='registro',(num,text)=>privado(num,{text})));
             }
-            const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]??'';
-            const a=auth.autorizar(token);
+            const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{32}|[a-f0-9]{64})$/)?.[1]??'';
+            const autorizar=()=>{
+                if(token.length!==32) return auth.autorizar(token);
+                const previa=equipo.leer();
+                return previa?.selector===token ? previa : undefined;
+            };
+            const a=autorizar();
             if(!a){res.writeHead(401);return enviar(null);}
             const {id,c}=a;
-            if(accion==='salir'){auth.tokens.delete(token);return enviar({ok:true});}
+            if(accion==='salir'){if(token.length===32) equipo.cerrar(); else auth.tokens.delete(token);return enviar({ok:true});}
             if(accion==='activar'){
                 conectado(n,id);
                 if(c.fase!=='activa'){
@@ -134,7 +152,7 @@ Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si A
             }
             const sock=conectado(n,id);
             const lista=Object.values(await sock.groupFetchAllParticipating());
-            const actual=auth.autorizar(token)?.c;
+            const actual=autorizar()?.c;
             if(actual?.fase!=='activa'||conectado(n,id)!==sock) throw Error();
             const permitidos=n.mensajes.configSesion(id).gruposPermitidos;
             const grupos=lista.filter(g=>g.id.endsWith('@g.us')&&(!permitidos.length||permitidos.includes(g.id))&&n.db.grupo(g.id)?.activo!==0)

@@ -20,7 +20,8 @@ public class Main extends Activity {
   WebSettings s=web.getSettings();
   s.setJavaScriptEnabled(true);
   web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-  CookieManager.getInstance().setAcceptCookie(false);
+  CookieManager.getInstance().setAcceptCookie(true);
+  CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
   getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
   s.setAllowFileAccess(false);
   s.setAllowContentAccess(false);
@@ -49,6 +50,10 @@ public class Main extends Activity {
    }
   });
   web.loadUrl(origin+"app.html");
+ }
+ protected void onPause(){
+  CookieManager.getInstance().flush();
+  super.onPause();
  }
  protected void onActivityResult(int request,int result,Intent data){
   super.onActivityResult(request,result,data);

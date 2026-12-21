@@ -24,6 +24,7 @@ input[type=checkbox]{display:inline;width:20px;height:20px;vertical-align:middle
 <p>Usa el número que vinculaste en WhatsApp. Incluye el código de país.</p>
 <label>Número de WhatsApp<input id="numero" type="tel" autocomplete="tel" placeholder="+57 300 000 0000" required></label>
 <label>PIN de 4 dígitos<input id="pin" type="password" pattern="[0-9]{4}" maxlength="4" inputmode="numeric" required autocomplete="off"></label>
+<label><input type="checkbox" id="recordar" checked>Recordar este dispositivo 30 días</label><small>Desmarca esta opción si compartes el teléfono.</small>
 <button value="login">Iniciar sesión</button>
 <p>¿Primera vez? Elige un PIN arriba y solicita tu código por WhatsApp.</p>
 <button class="alt" value="registro">Registrarme</button>
@@ -71,7 +72,7 @@ function limpiar(){
 async function api(accion,extra={}){
   const headers={'Content-Type':'application/json'}
   if(token) headers.Authorization='Bearer '+token
-  const res=await fetch('/cliente/api',{method:'POST',headers,body:JSON.stringify({accion,...extra})})
+  const res=await fetch('/cliente/api',{method:'POST',headers,body:JSON.stringify({accion,...extra,recordar:el('recordar').checked})})
   if(res.status===401){limpiar();throw Error('Sesión vencida. Vuelve a entrar.')}
   if(res.status===429) throw Error('Espera un minuto antes de volver a intentarlo.')
   const r=await res.json()
@@ -154,6 +155,10 @@ el('guardar').onclick=ejecutar(async()=>{
 el('reiniciar').onclick=ejecutar(async()=>{
   if(confirm('¿Reiniciar tu bot?'))return (await api('reiniciar')).ok?'Reinicio solicitado':'No se pudo reiniciar.'
 })
-el('salir').onclick=ejecutar(async()=>{try{await api('salir')}finally{limpiar()}})
+el('salir').onclick=ejecutar(async()=>{await api('salir');limpiar()})
+ejecutar(async()=>{
+  const r=await api('reanudar')
+  if(r.token)await entrar(r)
+})({preventDefault(){}})
 </script>
 </html>
