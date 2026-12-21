@@ -1,8 +1,12 @@
+import { CLAVES_PROTECCION } from '../messages/proteccion.ts';
 import { readFileSync } from 'node:fs';
 // Puerta de administración: API REST versionada (/v1) + eventos en vivo (SSE) para la app Android.
 // Sin frameworks: node:http. Respuestas JSON compactas, paginación por cursor, límite de peticiones,
 // tokens de corta duración, auditoría de cada acción que cambia algo e idempotencia en los POST.
 
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import http from 'node:http';
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
@@ -13,6 +17,13 @@ const PANEL = new Map<string, [string, Buffer]>(
         .flatMap(([f, tipo]) => { try { return [[`/owner/${f}`, [tipo, readFileSync(new URL(f, DIR_WEB))]] as [string, [string, Buffer]]]; } catch { return []; } }),
 );
 import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
+
+const DIR_APP = new URL('../../app/', import.meta.url);
+const APK = 'application/vnd.android.package-archive';
+const APP = new Map<string, [string, string]>([
+    ['/app', ['asuna-nexus-admin.apk', APK]], ['/app/asuna-nexus-admin.apk', ['asuna-nexus-admin.apk', APK]],
+    ['/app/version.json', ['version.json', 'application/json; charset=utf-8']],
+]);
 
 /** Versión del código que está corriendo (commit corto), para saber si el servidor ya se actualizó. */
 const VERSION = (() => {
@@ -44,6 +55,8 @@ export interface Nucleo {
     crearSubbot(numero: string, actor: string): Promise<{ codigo: string; sesionId: string }>;
     vincular(id: string, numero: string, actor: string): Promise<{ codigo: string }>;
     listarUsuarios(q: { cursor?: string | null; limite?: number; buscar?: string }): unknown;
+    listarOwners(): unknown[];
+    ponerOwner(destino: string, si: boolean, actor: string): { ok: true } | { ok: false; error: string; codigo?: number };
     cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean;
     darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null;
     listarPlugins(): unknown;
@@ -51,7 +64,7 @@ export interface Nucleo {
     auditoria(limite: number): unknown;
     incidentes(limite: number): unknown;
     listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean;
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean> }, actor: string): boolean;
     salirDeGrupo(jid: string, actor: string, sesionId?: string): Promise<boolean>;
     gruposDeBot(sesionId: string): unknown[] | null;
     probarIA(): Promise<unknown>;
@@ -150,6 +163,11 @@ export class PuertaAdmin {
             if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
 
             if (!this.#dentroDelLimite(this.#peticiones, ip, 60)) throw new ErrorHttp(429, 'Demasiadas peticiones');
+
+            // App de administrar: su versión y su APK son públicos (sin la clave no sirve de nada). Se leen del disco para
+            // publicar una versión nueva sin reiniciar el bot.
+            const archivoApp = metodo === 'GET' || metodo === 'HEAD' ? APP.get(ruta) : undefined;
+            if (archivoApp) return await this.#archivoApp(archivoApp, metodo === 'HEAD', res);
 
             if (metodo === 'POST' && ruta === '/v1/sesion') {
                 if (!this.#dentroDelLimite(this.#intentos, ip, 5)) throw new ErrorHttp(429, 'Demasiados intentos. Espera un minuto.');
@@ -263,6 +281,15 @@ export class PuertaAdmin {
                 const buscar = (q.get('buscar') ?? '').slice(0, 40) || undefined;
                 return responder(200, this.#n.listarUsuarios({ cursor: q.get('cursor'), limite, buscar }));
             }
+            if (metodo === 'GET' && ruta === '/v1/owners') return responder(200, { items: this.#n.listarOwners() });
+            if ((metodo === 'PUT' || metodo === 'DELETE') && (m = ruta.match(/^\/v1\/owners\/([\w.:@%+-]{3,120})$/))) {
+                // Da control total del bot: se pide confirmación explícita, igual que al borrar.
+                const que = metodo === 'PUT' ? 'dar' : 'quitar';
+                if (req.headers['x-confirmar'] !== que) throw new ErrorHttp(428, `Falta la confirmación (cabecera X-Confirmar: ${que})`);
+                const r = this.#n.ponerOwner(decodeURIComponent(m[1]!), metodo === 'PUT', actor);
+                if (!r.ok) throw new ErrorHttp(r.codigo ?? 400, r.error);
+                return responder(200, { items: this.#n.listarOwners() });
+            }
             if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@%-]{3,120})$/))) {
                 const c = await this.#leer(req);
                 const cambios: { rol?: string; activo?: boolean } = {};
@@ -310,8 +337,10 @@ export class PuertaAdmin {
                 if (c.activo !== undefined && typeof c.activo !== 'boolean') throw new ErrorHttp(400, 'activo debe ser true o false');
                 if (c.code !== undefined && typeof c.code !== 'boolean') throw new ErrorHttp(400, 'code debe ser true o false');
                 if (c.mas18 !== undefined && typeof c.mas18 !== 'boolean') throw new ErrorHttp(400, 'mas18 debe ser true o false');
-                if (c.activo === undefined && c.code === undefined && c.mas18 === undefined) throw new ErrorHttp(400, 'Manda activo, code o mas18');
-                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined, mas18: c.mas18 as boolean | undefined }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
+                const pr = c.proteccion as Record<string, boolean> | undefined;
+                if (pr !== undefined && (!pr || typeof pr !== 'object' || !Object.keys(pr).length || Object.entries(pr).some(([k, v]) => !(CLAVES_PROTECCION as string[]).includes(k) || typeof v !== 'boolean'))) throw new ErrorHttp(400, 'proteccion: ' + CLAVES_PROTECCION.join(', ') + ' con true o false');
+                if (c.activo === undefined && c.code === undefined && c.mas18 === undefined && !pr) throw new ErrorHttp(400, 'Manda activo, code, mas18 o proteccion');
+                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined, mas18: c.mas18 as boolean | undefined, proteccion: pr }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/copias') return responder(200, this.#n.copias());
@@ -334,6 +363,16 @@ export class PuertaAdmin {
             this.#log.error({ err: err.message }, 'error en la API de administración');
             return this.#json(res, 500, { error: 'Error interno' });
         }
+    }
+
+    async #archivoApp([nombre, tipo]: [string, string], soloCabeceras: boolean, res: http.ServerResponse): Promise<void> {
+        const ruta = new URL(nombre, DIR_APP);
+        const info = await stat(ruta).catch(() => null);
+        if (!info?.isFile()) throw new ErrorHttp(404, 'La app no está publicada');
+        res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': info.size, ...(nombre.endsWith('.apk') ? { 'Content-Disposition': 'attachment; filename="AsunaNexusAdmin.apk"' } : {}) });
+        if (soloCabeceras) { res.end(); return; }
+        // Si el teléfono corta la descarga, pipeline cierra el archivo.
+        await pipeline(createReadStream(ruta), res).catch(() => {});
     }
 
     #autenticar(req: http.IncomingMessage): DatosToken {

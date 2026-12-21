@@ -26,6 +26,7 @@ data class EstadoUi(
     val enVivo: Boolean = false,
     val sesiones: Lista = Lista(),
     val usuarios: Lista = Lista(),
+    val owners: List<JSONObject> = emptyList(),
     val buscar: String = "",
     val plugins: List<JSONObject> = emptyList(),
     val auditoria: List<JSONObject> = emptyList(),
@@ -210,6 +211,20 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         avisar("💵 Listo. Saldo: " + dolares(saldo))
     }
 
+    fun cargarOwners() = tarea { val r = pedir("GET", "/v1/owners").lista("items"); _ui.update { it.copy(owners = r) } }
+
+    /** Da o quita Owner a un usuario (jid) o a un número con código de país. */
+    fun ponerOwner(destino: String, si: Boolean) = tarea {
+        val r = pedir(if (si) "PUT" else "DELETE", "/v1/owners/" + URLEncoder.encode(destino, "UTF-8"), extra = mapOf("X-Confirmar" to if (si) "dar" else "quitar"))
+        val owners = r.lista("items")
+        val jids = owners.filter { !it.optBoolean("fijo") }.map { it.optString("jid") }.toSet()
+        _ui.update { s -> s.copy(owners = owners, usuarios = s.usuarios.copy(items = s.usuarios.items.map {
+            val rol = if (it.optString("jid") in jids) "owner" else if (it.optString("rol") == "owner") "usuario" else it.optString("rol")
+            JSONObject(it.toString()).put("rol", rol)
+        })) }
+        avisar(if (si) "👑 Ya es Owner" else "✅ Ya no es Owner")
+    }
+
     fun cambiarUsuario(jid: String, activo: Boolean) = tarea {
         pedir("PATCH", "/v1/usuarios/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("activo", activo))
         _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", if (activo) 1 else 0) else it })) }
@@ -246,6 +261,10 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     fun mas18EnGrupo(jid: String, si: Boolean) = tarea {
         pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("mas18", si))
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("mas18", si) else it }) }
+    }
+    fun protegerGrupo(jid: String, clave: String, si: Boolean) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("proteccion", JSONObject().put(clave, si)))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") != jid) it else JSONObject(it.toString()).also { g -> g.put("proteccion", (g.optJSONObject("proteccion") ?: JSONObject()).put(clave, si)) } }) }
     }
     fun salirDeGrupo(jid: String) = tarea {
         pedir("POST", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8") + "/salir", JSONObject(), mapOf("X-Confirmar" to "salir"))

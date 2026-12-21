@@ -28,7 +28,13 @@ export interface Config {
         concurrencia: number;
         /** Sesiones que pueden arrancar por segundo (evita tormentas de reconexión). */
         arranquesPorSegundo: number;
+        /** Reconexiones por segundo tras un corte general (por defecto 20). */
+        reconexionesPorSegundo?: number;
+        /** Máximo de sesiones en este proceso (0 = sin tope). */
+        maxSesiones?: number;
     };
+    /** 'completo' = bot principal + APIs + sub-bots. 'trabajador' = solo sub-bots. */
+    rol?: 'completo' | 'trabajador';
     nivelLog: string;
     /** Llave maestra (32 bytes) para cifrar las credenciales de WhatsApp. null = sin cifrar (solo para pruebas). */
     claveBoveda: Buffer | null;
@@ -87,13 +93,17 @@ export function leerConfig(env: NodeJS.ProcessEnv = process.env): Config {
                 reservaSistemaMB: entero(env, 'NEXUS_RESERVA_SISTEMA_MB', 256, 0, 1_048_576),
                 concurrencia: entero(env, 'NEXUS_CONCURRENCIA', 16, 1, 1024),
                 arranquesPorSegundo: entero(env, 'NEXUS_ARRANQUES_POR_SEGUNDO', 3, 1, 1000),
+                reconexionesPorSegundo: entero(env, 'NEXUS_RECONEXIONES_POR_SEGUNDO', 20, 1, 1000),
+                maxSesiones: entero(env, 'NEXUS_MAX_SESIONES', 0, 0, 1_000_000),
             },
+            rol: env.NEXUS_ROL === 'trabajador' ? 'trabajador' : 'completo',
             nivelLog: env.NEXUS_LOG ?? 'info',
             claveBoveda: leerLlaveMaestra(env.NEXUS_CLAVE_BOVEDA),
         };
     } catch (e) {
         errores.push((e as Error).message);
     }
+    if (env.NEXUS_ROL && !['completo', 'trabajador'].includes(env.NEXUS_ROL)) errores.push('NEXUS_ROL: debe ser completo o trabajador');
     if (errores.length || !config) throw new ErrorConfig('Configuración inválida:\n- ' + errores.join('\n- '));
     return config;
 }

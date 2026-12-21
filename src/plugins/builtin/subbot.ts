@@ -1,11 +1,10 @@
+import { cuenta } from '../../cliente/cuentas.ts';
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 
 /** Sub-bots de quien escribe: los que creó (dueño) o el que usa su mismo número. El Owner los maneja todos. */
 export function misSubbots(ctx: Contexto): { id: string; numero: string; estado: string }[] {
-    const yo = new Set([ctx.numero, ctx.remitente.split('@')[0]!.split(':')[0]!].filter(Boolean));
-    return ctx.servicios.control.sesiones().filter((s) => s.tipo === 'subbot'
-        && (yo.has(s.numero) || yo.has(s.id.replace(/\D/g, '')) || yo.has(s.dueno.split('@')[0]!.split(':')[0]!) || yo.has(s.dueno.replace(/\D/g, ''))));
+    return ctx.servicios.control.subbotsDe([...new Set([ctx.numero, ctx.remitente.split('@')[0]!.split(':')[0]!].filter(Boolean))]);
 }
 
 const APAGAR = ['off', 'apagar', 'apagado', 'stop'];
@@ -42,20 +41,29 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const op = (ctx.args[0] ?? '').toLowerCase();
     if (APAGAR.includes(op)) return apagarPrender(ctx, false);
     if (PRENDER.includes(op)) return apagarPrender(ctx, true);
-    // Si el Owner lo pidió desde la app, #code solo funciona en los grupos marcados con 🤖.
-    if (ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
-        const permitido = ctx.esGrupo && ctx.db.grupo(ctx.chat)?.ajustes.code === true;
-        if (!permitido) return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Pídelo en el grupo oficial del bot.');
+    // Solo el administrador puede habilitar la entrega visible en un grupo.
+    const habilitado = () => {
+        const grupo = ctx.db.grupo(ctx.chat);
+        return grupo?.activo === 1 && grupo.ajustes.code === true;
+    };
+    if (ctx.esGrupo ? !habilitado() : ajuste<boolean>('subbots.soloGrupos') && !ctx.esOwner) {
+        return ctx.responder('🤖 Aquí no se pueden crear sub-bots. Usa el grupo oficial habilitado con 🤖.');
     }
-    // Se vincula el número de quien escribe; el Owner puede indicar otro.
+    if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
+
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder(ctx.esGrupo && !ajuste<boolean>('subbots.soloGrupos')
-        ? 'WhatsApp no mostró tu teléfono. Prueba #code en privado con el bot. Evita publicar tu número en el grupo.'
-        : 'No pude verificar tu teléfono. Pide ayuda al administrador por privado.');
+    if (!numero) return ctx.responder('WhatsApp todavía no confirmó tu cuenta. No se generó ningún código.');
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
-    await ctx.reaccionar('⏳');
+    if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
+    const entregar = async (contenido: Record<string, unknown>) => {
+        if (ctx.esGrupo && !habilitado()) throw new Error('Grupo deshabilitado');
+        await ctx.enviar(contenido);
+    };
+    await ctx.reaccionar('⏳').catch(() => {});
+    let generado = false;
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
+        generado = true;
         const instrucciones =
             '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
             '│ 1️⃣ Toca *Copiar código* 👇\n' +
@@ -65,14 +73,39 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
             '│ 5️⃣ Pega el código y listo ✅\n' +
             '╰──── ⏳ vence en 1 min ────╯';
         try {
-            await ctx.enviar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+            await entregar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
         } catch {
-            await ctx.responder(instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo'));
+            await entregar({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
         }
         // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
-        await ctx.responder(codigo);
-        await ctx.reaccionar('✅');
-    } catch (e) {
-        await ctx.responder(`❌ ${(e as Error).message}`);
+        await entregar({ text: codigo });
+        await ctx.reaccionar('✅').catch(() => {});
+    } catch (error) {
+        const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
+        if (motivo === 'ya_vinculado') {
+            const sesion = ctx.db.sesionPorNumero(numero);
+            const c = sesion && cuenta(ctx.db, sesion.id);
+            if (sesion?.activa && sesion.tipo === 'subbot' && c?.fase === 'pendiente' &&
+                c.numero === numero && c.dueno === sesion.dueno && !process.env.ASUNA_PRUEBA_ID) {
+                const ahora = Date.now();
+                const ultimo = ctx.db.dato<number>('reenvioCliente', sesion.id, 0);
+                if (ahora - ultimo < 120_000) return ctx.responder('Tu cuenta ya está vinculada. Revisa el privado del bot.');
+                ctx.db.guardarDato('reenvioCliente', sesion.id, ahora);
+                try {
+                    await ctx.enviarA(numero + '@s.whatsapp.net', {
+                        text: '💜 Tu número ya está vinculado. Descarga Asuna.apk en https://asunabot.com/cliente/Asuna.apk o activa tu sub-bot en https://asunabot.com/cliente/\nNunca compartas tu PIN ni tus códigos.',
+                    });
+                } catch {
+                    return ctx.responder('Tu cuenta ya está vinculada. Puedes activarla en https://asunabot.com/cliente/');
+                }
+                return ctx.responder('Tu cuenta ya está vinculada. Revisa el enlace de activación en el privado del bot.');
+            }
+            return ctx.responder('Tu cuenta ya está vinculada.');
+        }
+        if (motivo === 'sin_capacidad') return ctx.responder('El bot no tiene capacidad para otra vinculación en este momento.');
+        if (motivo === 'sin_socket') return ctx.responder('La conexión sigue pendiente. Puedes volver a pedir #code aquí.');
+        if (motivo === 'no_disponible') return ctx.responder('La sesión no está disponible. Pide al administrador que revise su estado.');
+        if (generado) return ctx.responder('Se generó el código, pero falló el envío. Si no lo recibiste, vuelve a pedirlo en dos minutos.');
+        await ctx.responder('No se pudo generar el código. Vuelve a pedir #code aquí. Si se repite, avisa al administrador.');
     }
 }

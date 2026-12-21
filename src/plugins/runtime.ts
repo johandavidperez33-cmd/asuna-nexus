@@ -34,7 +34,8 @@ export interface Contexto {
     /** Personas mencionadas con @ en el mensaje. */
     menciones: string[];
     /** Mensaje respondido (si hay): quién lo escribió y su texto. */
-    citado: { remitente: string; texto: string; id: string } | null;
+    /** `crudo` es el autor tal como lo manda WhatsApp (puede ser LID): hace falta para borrar su mensaje. */
+    citado: { remitente: string; crudo: string; texto: string; id: string } | null;
     /** Miembros del grupo (vacío en privado). Con caché de 5 min. */
     participantes(): Promise<string[]>;
     /** Admins del grupo (vacío en privado). */
@@ -55,7 +56,10 @@ export interface Contexto {
     silenciar(jid: string, ms: number): void;
     /** Acciones de admin en el grupo (el BOT debe ser admin). */
     grupo: {
-        participantes(jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<void>;
+        /** Devuelve el código de WhatsApp de cada persona ('200' = hecho). */
+        participantes(jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<string[]>;
+        /** ¿Este bot es admin del grupo? null = no se sabe. */
+        soyAdmin(): Promise<boolean | null>;
         ajuste(a: 'announcement' | 'not_announcement' | 'locked' | 'unlocked'): Promise<void>;
         nombre(t: string): Promise<void>;
         descripcion(t: string): Promise<void>;
@@ -89,6 +93,11 @@ export interface Servicios {
 }
 
 export interface Control {
+    /** Sub-bots de una persona, por número o LID (no depende de cuántos haya en total). */
+    subbotsDe(numeros: string[]): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string }[];
+    sesion(id: string): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string } | null;
+    /** Total de sub-bots guardados. */
+    totalSubbots(): number;
     sesiones(): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string }[];
     accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
     configSesion(id: string, cambios: Record<string, unknown>, actor: string): { ok: boolean; error?: string };
@@ -204,6 +213,12 @@ export class MotorPlugins {
         if (activo) { e.cuarentenaHasta = 0; e.erroresSeguidos = 0; }
         this.#db.guardarAjuste('plugins.apagados', [...this.#porId.values()].filter((x) => !x.activo).map((x) => x.registro.ficha.id));
         return true;
+    }
+
+    /** Vuelve a leer qué comandos están apagados (otro proceso pudo cambiarlos). */
+    recargarApagados(): void {
+        const apagados = new Set(this.#db.ajuste<string[]>('plugins.apagados', []));
+        for (const [id, e] of this.#porId) e.activo = !apagados.has(id);
     }
 
     /** Ejecuta el plugin (lo carga si es la primera vez) y anota métricas. Los errores se relanzan. */

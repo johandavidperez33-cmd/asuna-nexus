@@ -31,6 +31,7 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'general.retrasoMax', seccion: '⏱️ Tiempo de respuesta', titulo: 'Espera máxima (milisegundos)', ayuda: 'El bot espera un tiempo al azar entre la mínima y la máxima. A ti (Owner) te responde al instante.', tipo: 'numero', defecto: 0, min: 0, max: 15000 },
     { id: 'general.escribiendo', seccion: '⏱️ Tiempo de respuesta', titulo: 'Mostrar "escribiendo…"', ayuda: 'Mientras espera, sale "escribiendo…" en el chat.', tipo: 'bool', defecto: true },
     // Menú
+    { id: 'general.decorado', seccion: '⚙️ General', titulo: 'Mensajes decorados', ayuda: 'Pone título y pie bonitos a las respuestas.', tipo: 'bool', defecto: true },
     { id: 'menu.banner', seccion: '📋 Menú', titulo: 'Mostrar banner', ayuda: 'La imagen de arriba del menú.', tipo: 'bool', defecto: true },
     { id: 'menu.pais', seccion: '📋 Menú', titulo: 'País', ayuda: 'Texto de la línea País.', tipo: 'texto', defecto: '🇨🇴 Colombia', largo: 40 },
     { id: 'menu.pie', seccion: '📋 Menú', titulo: 'Pie del menú', ayuda: 'Texto final del menú.', tipo: 'texto', defecto: 'Asuna Nexus 2.0', largo: 40 },
@@ -59,6 +60,7 @@ export const CATALOGO: DefAjuste[] = [
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
     { id: 'subbots.pausa', seccion: '🤖 Sub-bots', titulo: 'Pausar TODOS los sub-bots', ayuda: 'Siguen conectados pero no responden (a ti sí). El principal sigue normal.', tipo: 'bool', defecto: false },
+    { id: 'subbots.diasInactivo', seccion: '🤖 Sub-bots', titulo: 'Borrar sub-bots inactivos (días)', ayuda: 'Si un sub-bot pasa tantos días sin activarse o sin conectarse, se borra solo. El dinero de la persona no se toca. 0 = nunca.', tipo: 'numero', defecto: 10, min: 0, max: 365 },
     // GIF
     { id: 'gif.activos', seccion: '🎞️ GIF y juegos', titulo: 'GIF animados', ayuda: 'En reacciones y juegos. Apagado = solo texto (más rápido).', tipo: 'bool', defecto: true },
 ];
@@ -87,6 +89,16 @@ export class Ajustes {
         const d = POR_ID.get(id);
         if (!d) throw new Error(`Ajuste desconocido: ${id}`);
         return this.#cache.get(id) ?? d.defecto;
+    }
+
+    /** Relee la base (otro proceso pudo cambiar algo) y avisa solo si hubo cambios. */
+    recargar(): void {
+        const ids: string[] = [];
+        for (const d of CATALOGO) {
+            const v = this.#db.ajuste('cfg.' + d.id, d.defecto);
+            if (v !== this.#cache.get(d.id)) { this.#cache.set(d.id, v); ids.push(d.id); }
+        }
+        if (ids.length) for (const f of this.#oyentes) f(ids);
     }
 
     alCambiar(fn: (ids: string[]) => void): void { this.#oyentes.push(fn); }

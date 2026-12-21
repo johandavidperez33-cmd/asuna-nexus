@@ -56,8 +56,34 @@ conexiones (códigos 408, 428, 515, 503 y sin código) y llegan 200 mensajes; un
 El heap sube hasta que se llenan las cachés con tope (mensajes vistos, LID) y no sigue creciendo.
 Con WhatsApp real no está medido.
 
+### Escala hasta 120.000 (21 dic 2026, VPS de 2 núcleos / 8 GB, Node 22.24)
+
+`bench/escala.ts uno N`: **sockets falsos** en un proceso, sin WhatsApp ni red y sin límite de arranque.
+"Recuperación" = volver a abrir todas después de cortarlas a la vez.
+
+| Sesiones | Arranque | Recuperación | RSS | Abiertas al final |
+|---:|---:|---:|---:|---:|
+| 10.000 | 1,3 s | 2,1 s | 228 MB | todas |
+| 30.000 | 3,4 s | 3,1 s | 340 MB | todas |
+| 60.000 | 7,1 s | 5,6 s | 606 MB | todas |
+| 120.000 | 16,1 s | 13,3 s | 1.046 MB | todas |
+
+Con 120.000: 20.000 mensajes en 2,2 s, p50 22 ms, p95 47 ms, p99 52 ms, 0 errores; latido 3 ms; apagado 0,6 s;
+3 KB de heap por sesión. Antes de estos cambios: arranque 46,6 s, pausas de 5,1 s cada 30 s y apagado 6,4 s.
+
+`bench/escala.ts nodos 120000 4`: 4 procesos con la misma base. Se mató de golpe uno con 40.001 sesiones: las otras
+80.000 siguieron abiertas y las caídas volvieron en 51 s. 0 duplicadas, 0 errores, base íntegra, ~400-460 MB por proceso.
+
+### Sockets reales de Baileys contra un servidor local (21 dic 2026)
+
+`bench/baileys-local.ts 200 5`: 200 sockets reales, **sin iniciar sesión**, abiertos y cerrados 5 veces. Heap: ~0,35 MB por
+socket (antes ~1,12 MB). RSS: ~1,3 MB por socket, incluyendo el servidor local. Al cerrar, el heap vuelve a la base
+(33,6 → 28,1 MB) y los descriptores a 23 en las 5 rondas: sin fuga. Una sesión con chats y claves gastará más.
+
 ## NO medido todavía
 
+- **100.000 sub-bots reales.** Lo de arriba es simulado: no prueba red, cifrado, memoria con sesión iniciada ni límites de WhatsApp.
+- Varios servidores: los procesos comparten SQLite solo dentro de una misma máquina.
 - **RAM por sesión real de Baileys.** Este entorno no puede conectarse a WhatsApp (red bloqueada). Hay que
   medirlo en el VPS con sesiones reales autorizadas: `GET /v1/resumen` con 10, 50 y 100 sub-bots.
 - Pruebas largas (24 h, 72 h, 7 días): no se han corrido. No se declaran superadas.

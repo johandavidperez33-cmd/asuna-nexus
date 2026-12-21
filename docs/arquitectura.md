@@ -41,10 +41,15 @@ WhatsApp ── Baileys (1 socket por sesión) ── Tejido de sesiones ── 
 
 ## Varios servidores
 
-Cada sesión tiene un **arriendo** (`arriendos` en SQLite) con el nodo dueño y su vencimiento. Un nodo solo abre
-una sesión si toma el arriendo; lo renueva cada 20 s; si lo pierde, la cierra. Hoy la base es un archivo SQLite,
-o sea **un solo servidor**. Para repartir entre varios VPS hay que mover la base a un servicio compartido
-(PostgreSQL) — el diseño de arriendos ya está pensado para eso (ver ADR 0003).
+Cada sesión tiene un **arriendo** (`arriendos` en SQLite) con su nodo dueño. Un nodo solo abre una sesión si toma el
+arriendo; si lo pierde, la cierra. Cada nodo renueva **un solo latido** (tabla `nodos`) cada 15 s, no una fila por sesión.
+Si un nodo deja de latir 45 s, los demás recogen sus sesiones.
+
+- **Varios procesos en un servidor**: `deploy/asuna-nexus-trabajador@.service` (`NEXUS_ROL=trabajador`). Las órdenes entre
+  procesos (apagar, borrar, sincronizar) van por la tabla `ordenes`. El principal y las APIs viven solo en el proceso `completo`.
+- **Varios servidores**: SQLite no se comparte por red. Hay que mover la base a un servicio compartido (PostgreSQL, ver
+  ADR 0003) o partir los sub-bots en instalaciones separadas, cada una con su base.
+- Las partidas de juegos viven en memoria de cada proceso: dos bots del mismo grupo en procesos distintos no las comparten.
 
 ## Límites conocidos (honestos)
 

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Nexus } from '../src/nexus.ts';
 import { REGISTROS } from '../src/plugins/index.ts';
 import { crearLogger } from '../src/core/logger.ts';
@@ -190,6 +191,11 @@ test('API: incidentes, grupos y copias', async (t) => {
     assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: false }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 200);
     assert.equal(nx.db.grupo('120363000000000055@g.us')!.activo, 0);
     assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: 'no' }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 400);
+    const anti = (proteccion: unknown) => pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { proteccion }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } });
+    assert.equal((await anti({ links: true, videos: true })).estado, 200);
+    const p = (await pedir('/v1/grupos', { token })).json.items[0].proteccion;
+    assert.deepEqual([p.links, p.videos, p.imagenes], [true, true, false]);
+    for (const malo of [{ otra: true }, { links: 'si' }, {}, null]) assert.equal((await anti(malo)).estado, 400);
     const c = await pedir('/v1/copias', { metodo: 'POST', token });
     assert.equal(c.estado, 201);
     assert.equal((await pedir('/v1/copias', { token })).json.items.length, 1);
@@ -226,4 +232,31 @@ test('API: configuración de cada bot y comandos prohibidos para todos los sub-b
     assert.deepEqual(g.json.comandosOff, ['ping']);
     const pl = (await pedir('/v1/plugins', { token })).json as { lista?: { id: string; categoria: string }[] };
     assert.ok((pl.lista ?? (pl as unknown as { id: string; categoria: string }[])).some?.((p) => p.id === 'ping' && p.categoria === 'Herramientas'));
+});
+
+test('API: dar y quitar Owner; el principal no se toca, pide confirmación y queda en la auditoría', async (t) => {
+    const { nx, pedir } = await levantar(t);
+    const { token } = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json;
+    const poner = (d: string, metodo = 'PUT', conf = metodo === 'PUT' ? 'dar' : 'quitar', tk = token) => pedir('/v1/owners/' + encodeURIComponent(d), { metodo, token: tk, cabeceras: { 'X-Confirmar': conf } });
+    assert.equal((await poner('573000000088', 'PUT', 'dar', '')).estado, 401, 'sin entrar no');
+    assert.equal((await poner('573000000088', 'PUT', '')).estado, 428);
+    assert.equal((await poner('123')).estado, 400);
+    assert.equal((await poner('99999999999@lid')).estado, 404, 'un oculto que nunca escribió no');
+    const r = await poner('573000000088');
+    assert.deepEqual(r.json.items.map((o: any) => [o.numero, o.fijo]), [['573000000001', true], ['573000000088', false]]);
+    assert.equal((await poner('573000000001', 'DELETE')).estado, 409);
+    assert.equal((await poner('573000000088', 'DELETE')).json.items.length, 1);
+    assert.equal((await poner('573000000088', 'DELETE')).estado, 404);
+    assert.deepEqual(nx.db.ultimaAuditoria(10).map((a: any) => a.accion).filter((a: string) => a.startsWith('owner.')).sort(), ['owner.dar', 'owner.quitar']);
+});
+
+test('app de administrar: versión y APK públicos, el archivo coincide con su huella y nada más queda expuesto', async (t) => {
+    const { base } = await levantar(t);
+    const v = await (await fetch(base + '/app/version.json')).json() as { codigo: number; apk: string; sha256: string };
+    assert.ok(v.apk.startsWith('https://asunabot.com/app/'), 'la app solo acepta descargas de su página');
+    const r = await fetch(base + new URL(v.apk).pathname);
+    assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'), v.sha256);
+    assert.equal((await fetch(base + '/app', { method: 'HEAD' })).status, 200);
+    for (const mala of ['/app/..%2fpackage.json', '/app/firma/nexus.jks', '/app/otro.txt']) assert.notEqual((await fetch(base + mala)).status, 200, mala);
 });

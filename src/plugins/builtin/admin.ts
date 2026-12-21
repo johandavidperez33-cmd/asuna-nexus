@@ -2,6 +2,7 @@
 // Las acciones sobre el grupo (sacar, dar admin, cerrar…) necesitan que el BOT sea admin del grupo.
 
 import type { Contexto } from '../runtime.ts';
+import { decorar } from '../../messages/estilo.ts';
 import { arroba, dinero } from '../lib/comun.ts';
 
 const P = (ctx: Contexto) => ctx.prefijo;
@@ -15,14 +16,25 @@ function objetivos(ctx: Contexto): string[] {
     return num.length >= 8 ? [`${num}@s.whatsapp.net`] : [];
 }
 
-/** Mensaje claro cuando WhatsApp rechaza la acción (casi siempre: el bot no es admin). */
+const SIN_ADMIN = '⚠️ Para eso necesito ser *admin* del grupo. Dame admin e intenta otra vez.';
+const MOTIVOS: Record<string, string> = {
+    '401': 'me tiene bloqueado', '403': 'su privacidad no lo permite: mándale el link', '404': 'no está en el grupo (o no tiene WhatsApp)',
+    '406': 'WhatsApp no lo permite', '408': 'salió hace poco: mándale el link', '409': 'ya está en el grupo', '419': 'el grupo está lleno',
+};
+
+/** Hace la acción y cuenta lo que pasó de verdad (WhatsApp a veces dice "no" sin dar error). */
 async function accion(ctx: Contexto, fn: () => Promise<unknown>, ok: string, menciones: string[] = []): Promise<void> {
+    if (await ctx.grupo.soyAdmin() === false) return ctx.responder(SIN_ADMIN);
+    let r: unknown;
     try {
-        await fn();
-        await ctx.responder(ok, menciones);
+        r = await fn();
     } catch {
-        await ctx.responder('⚠️ WhatsApp no me dejó. ¿Soy *admin* del grupo?');
+        return ctx.responder('⚠️ WhatsApp no me dejó. ¿Soy *admin* del grupo?');
     }
+    const fallos = Array.isArray(r) ? r.map((c, i) => [String(c), menciones[i]] as const).filter(([c]) => c !== '200') : [];
+    if (!fallos.length) return ctx.responder(ok, menciones);
+    const detalle = fallos.map(([c, j]) => `${j ? arroba(j) + ': ' : ''}${MOTIVOS[c] ?? 'WhatsApp no me dejó'}`);
+    await ctx.responder(detalle.length === 1 ? `⚠️ No se pudo. ${detalle[0]}.` : `⚠️ *No se pudo con ${detalle.length}*\n\n${detalle.map((d) => '• ' + d).join('\n')}`, menciones);
 }
 
 const encendido = (a: string | undefined) => (a === 'on' || a === 'si' || a === 'sí' ? true : a === 'off' || a === 'no' ? false : null);
@@ -46,12 +58,12 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         case 'promote': case 'daradmin': {
             const l = objetivos(ctx);
             if (!l.length) return ctx.responder(`⭐ Uso: *${P(ctx)}promote @usuario*`);
-            return accion(ctx, async () => { await g.participantes(l, 'promote'); g.olvidarAdmins(); }, `⭐ Ahora es admin: ${l.map(arroba).join(', ')}`, l);
+            return accion(ctx, async () => { const r = await g.participantes(l, 'promote'); g.olvidarAdmins(); return r; }, `⭐ Ahora es admin: ${l.map(arroba).join(', ')}`, l);
         }
         case 'demote': case 'quitaradmin': {
             const l = objetivos(ctx);
             if (!l.length) return ctx.responder(`⬇️ Uso: *${P(ctx)}demote @usuario*`);
-            return accion(ctx, async () => { await g.participantes(l, 'demote'); g.olvidarAdmins(); }, `⬇️ Ya no es admin: ${l.map(arroba).join(', ')}`, l);
+            return accion(ctx, async () => { const r = await g.participantes(l, 'demote'); g.olvidarAdmins(); return r; }, `⬇️ Ya no es admin: ${l.map(arroba).join(', ')}`, l);
         }
         case 'abrir': case 'open': return accion(ctx, () => g.ajuste('not_announcement'), '🔓 Grupo *abierto*: todos pueden escribir.');
         case 'cerrar': case 'close': return accion(ctx, () => g.ajuste('announcement'), '🔒 Grupo *cerrado*: solo los admins escriben.');
@@ -79,7 +91,7 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         }
         case 'del': case 'borrar': {
             if (!ctx.citado?.id) return ctx.responder(`🗑️ Responde el mensaje que quieres borrar con *${P(ctx)}del*`);
-            return accion(ctx, () => g.borrar(ctx.citado!.id, ctx.citado!.remitente), '🗑️');
+            return accion(ctx, () => g.borrar(ctx.citado!.id, ctx.citado!.crudo || ctx.citado!.remitente), '🗑️');
         }
         case 'warn': case 'advertir': {
             const [j] = objetivos(ctx);
@@ -106,6 +118,7 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         case 'mute': case 'silenciar': {
             const [j] = objetivos(ctx);
             if (!j) return ctx.responder(`🔇 Uso: *${P(ctx)}mute @usuario [minutos]* (borro lo que escriba; máx. 60)`);
+            if (await g.soyAdmin() === false) return ctx.responder(SIN_ADMIN);
             const min = Math.min(60, Math.max(1, Number(ctx.args.find((a) => /^\d{1,3}$/.test(a))) || 10));
             ctx.silenciar(j, min * 60_000);
             return ctx.responder(`🔇 ${arroba(j)} silenciado *${min} min*: borro lo que escriba (necesito ser admin).`, [j]);
@@ -119,9 +132,9 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         case 'antilink': {
             const a = ctx.args[0]?.toLowerCase();
             const modo = a === 'kick' ? 'kick' : encendido(a);
-            if (modo === null) return ctx.responder(`🔗 Uso: *${P(ctx)}antilink on* (borra links de otros grupos), *${P(ctx)}antilink kick* (además saca al que lo mande) o *${P(ctx)}antilink off*`);
+            if (modo === null) return ctx.responder(`🔗 Uso: *${P(ctx)}antilink on* (prohíbe todos los links), *${P(ctx)}antilink kick* (además saca al que lo mande) o *${P(ctx)}antilink off*`);
             ctx.db.guardarGrupo(ctx.chat, { ajustes: { antilink: modo || false } });
-            return ctx.responder(modo === 'kick' ? '🔗 Antilink *con expulsión* activado.' : modo ? '🔗 Antilink activado: borro links de otros grupos.' : '🔗 Antilink apagado.');
+            return ctx.responder(modo === 'kick' ? '🔗 Antilink *con expulsión* activado.' : modo ? '🔗 Antilink activado: borro *todos* los links y advierto a quien los mande.' : '🔗 Antilink apagado.');
         }
         case 'bienvenida': case 'welcome': case 'despedida': {
             const clave = c === 'despedida' ? 'despedida' : 'bienvenida';
@@ -164,7 +177,8 @@ function buscarSesion(ctx: Contexto, q: string | undefined): string | null {
     if (/^\d{1,3}$/.test(q)) return subs[Number(q) - 1]?.id ?? null;
     if (q === 'principal') return 'principal';
     const d = q.replace(/\D/g, '');
-    return subs.find((s) => s.id === q || (d.length >= 6 && s.numero.endsWith(d.slice(-10))))?.id ?? null;
+    return subs.find((s) => s.id === q || (d.length >= 6 && s.numero.endsWith(d.slice(-10))))?.id
+        ?? ctx.servicios.control.sesion(q)?.id ?? ctx.servicios.control.subbotsDe([d])[0]?.id ?? null;
 }
 
 const ESTADOS: Record<string, string> = { abierta: '🟢', conectando: '🟡', reconectando: '🟡', esperando_vinculo: '🔗', detenida: '⏸️' };
@@ -178,14 +192,17 @@ async function deOwner(ctx: Contexto): Promise<void> {
         case 'subbots': case 'bots': {
             const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
             if (!subs.length) return ctx.responder('🤖 No hay sub-bots todavía.');
-            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · ••${(s.numero || '????').slice(-4)} · ${s.estado}`).join('\n')
+            return ctx.responder(`🤖 *Sub-bots (${k.totalSubbots()})*${k.totalSubbots() > subs.length ? ` · muestro ${subs.length}, el resto en la app` : ''}\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · ••${(s.numero || '????').slice(-4)} · ${s.estado}`).join('\n')
                 + `\n\n${P(ctx)}apagarsub [nº] · ${P(ctx)}prendersub [nº] · ${P(ctx)}borrarsub [nº]`);
         }
         case 'apagarsub': case 'prendersub': case 'borrarsub': case 'reiniciar': {
             if (c === 'apagarsub' && ctx.args[0] === 'todos') {
-                const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
-                for (const s of subs) await k.accionSesion(s.id, 'detener', actor);
-                return ctx.responder(`⏸️ Apagué *${subs.length}* sub-bots.`);
+                const ids = ctx.db.idsSubbotsActivos();
+                for (const [i, id] of ids.entries()) {
+                    await k.accionSesion(id, 'detener', actor);
+                    if (i % 100 === 99) await new Promise((r) => setImmediate(r)); // sin frenar a los demás
+                }
+                return ctx.responder(`⏸️ Apagué *${ids.length}* sub-bots.`);
             }
             const id = c === 'reiniciar' && !ctx.args[0] ? ctx.sesionId : buscarSesion(ctx, ctx.args[0]);
             if (!id) return ctx.responder(`🤖 Uso: *${P(ctx)}${c} [nº de ${P(ctx)}subbots]*`);
@@ -229,7 +246,7 @@ async function deOwner(ctx: Contexto): Promise<void> {
             let ok = 0;
             for (const g of grupos) {
                 if (ctx.senal.aborted) break;
-                try { await ctx.enviarA(g.jid, { text: `📡 *Aviso del Owner*\n\n${arg}` }); ok++; } catch { /* sigue con el resto */ }
+                try { await ctx.enviarA(g.jid, { text: decorar(`📡 *Aviso del Owner*\n\n${arg}`, 'Owner') }); ok++; } catch { /* sigue con el resto */ }
                 await new Promise((r) => setTimeout(r, 1500)); // despacio: WhatsApp castiga los envíos masivos rápidos
             }
             return ctx.responder(`📡 Llegó a *${ok}/${grupos.length}* grupos.`);
@@ -264,7 +281,7 @@ async function deOwner(ctx: Contexto): Promise<void> {
 async function deDueno(ctx: Contexto): Promise<void> {
     const c = ctx.comando;
     const k = ctx.servicios.control;
-    const s = k.sesiones().find((x) => x.id === ctx.sesionId);
+    const s = k.sesion(ctx.sesionId);
     if (!s || s.tipo !== 'subbot') return ctx.responder('🤖 Esto se usa con un *sub-bot*. Crea el tuyo con *' + P(ctx) + 'code*.');
     const numBot = s.numero || ctx.sesionId.replace(/\D/g, '');
     const esDueno = ctx.esOwner || ctx.numero === numBot || (s.dueno && ctx.numero === s.dueno.replace(/\D/g, ''));

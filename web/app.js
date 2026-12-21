@@ -260,6 +260,9 @@ async function editarComandos(id, cfg, guardarBot) {
     dibujar();
 }
 
+const PROTECCION = [['links', '🔗 Anti links (todos)'], ['spam', '🌀 Anti spam'], ['imagenes', '🖼️ Anti imágenes'], ['videos', '🎬 Anti videos'], ['stickers', '🎭 Anti stickers'],
+    ['audios', '🎙️ Anti audios'], ['documentos', '📄 Anti archivos'], ['contactos', '👤 Anti contactos'], ['expulsar', '🚪 Sacar a la 3.ª advertencia']];
+
 async function vGrupos() {
     const r = await api('GET', '/v1/grupos?limite=200');
     let lista = r.items || [];
@@ -272,6 +275,9 @@ async function vGrupos() {
             fila(crece('Bot encendido aquí'), interruptor(g.activo, (v) => cambiar(g, { activo: v }))),
             fila(crece('🤖 #code permitido'), interruptor(g.code, (v) => cambiar(g, { code: v }))),
             fila(crece('🔞 +18'), interruptor(g.mas18, (v) => cambiar(g, { mas18: v }))),
+            h('details', {}, h('summary', { estilo: 'cursor:pointer;font-weight:600;padding:8px 0' }, '🛡️ Protección del grupo'),
+                h('div', { clase: 'suave' }, 'Borra lo prohibido y manda una advertencia. No aplica a los admins. El bot debe ser admin del grupo.'),
+                PROTECCION.map(([k, t]) => fila(crece(t), interruptor(g.proteccion?.[k], async (v) => { if (await cambiar(g, { proteccion: { [k]: v } })) g.proteccion = { ...g.proteccion, [k]: v }; })))),
             h('button', { clase: 'btn peligro', onclick: async () => {
                 if (!confirmar(`¿El bot principal sale de "${g.nombre}"?`)) return;
                 await intentar(() => api('POST', `/v1/grupos/${enc(g.jid)}/salir`, {}, { 'x-confirmar': 'salir' }), '👋 Salió');
@@ -353,23 +359,43 @@ async function vUsuarios() {
     }
     const numero = h('input', { type: 'tel', placeholder: 'Número con código (57…)', estilo: 'max-width:240px' });
     const cuerpo = h('div', { clase: 'tarjeta' });
+    const listaOwners = h('div', {});
+    const nuevoOwner = h('input', { type: 'tel', placeholder: 'Número con código (57…)', estilo: 'max-width:240px' });
+    async function ponerOwner(destino, nombre, si) {
+        if (!confirmar(si ? `👑 ¿Hacer Owner a ${nombre}?\n\nTendrá control total del bot: apagar y borrar sub-bots, dinero infinito y todos los comandos.` : `¿Quitarle Owner a ${nombre}?`)) return;
+        const r = await intentar(() => api(si ? 'PUT' : 'DELETE', '/v1/owners/' + enc(destino), undefined, { 'x-confirmar': si ? 'dar' : 'quitar' }), si ? '👑 Ya es Owner' : '✅ Ya no es Owner');
+        if (!r) return;
+        nuevoOwner.value = '';
+        pintarOwners(r.items);
+        await intentar(cargar);
+    }
+    function pintarOwners(items) {
+        listaOwners.replaceChildren(...items.map((o) => fila(
+            crece('👑 ' + (o.nombre || (o.numero ? '+' + o.numero : 'Sin nombre')), (o.numero ? '+' + o.numero : 'número oculto') + (o.fijo ? ' · principal' : o.activo ? '' : ' · bloqueado')),
+            o.fijo ? null : h('button', { clase: 'btn peligro', onclick: () => ponerOwner(o.jid, o.nombre || o.numero || 'esta persona', false) }, 'Quitar'))));
+    }
     async function cargar() {
         const r = await api('GET', '/v1/usuarios?limite=100' + (buscar ? '&buscar=' + enc(buscar) : ''));
         cuerpo.replaceChildren(...(r.items || []).map((u) => fila(
             crece(u.nombre || u.jid, `${u.jid} · ${u.rol || 'usuario'} · ${dolares(u.monedas)}`),
+            u.rol === 'owner' ? null : h('button', { clase: 'btn borde', title: 'Hacer Owner', onclick: () => ponerOwner(u.jid, u.nombre || u.jid, true) }, '👑'),
             h('button', { clase: 'btn borde', title: 'Dar o quitar dinero', onclick: () => darDinero(u.jid, u.nombre || u.jid) }, '💵'),
             interruptor(u.activo !== 0 && u.activo !== false, (v) => intentar(() => api('PATCH', '/v1/usuarios/' + enc(u.jid), { activo: v }), v ? '✅ Activado' : '🚫 Bloqueado')))));
         if (!cuerpo.children.length) cuerpo.append(h('div', { clase: 'suave' }, 'Sin resultados.'));
     }
     let t;
-    $main.replaceChildren(cabecera('Usuarios', 'Buscar, bloquear y dar dinero'),
+    $main.replaceChildren(cabecera('Usuarios', 'Buscar, bloquear, dar dinero y elegir Owners'),
+        tarjeta('👑 Owners del bot', listaOwners, fila(nuevoOwner, h('button', { clase: 'btn', onclick: () => {
+            const n = nuevoOwner.value.replace(/\D/g, '');
+            if (n.length >= 8) ponerOwner(n, '+' + n, true); else aviso('⚠️ Escribe el número con código de país');
+        } }, 'Hacer Owner'))),
         tarjeta('💵 Dar dinero a cualquier número', fila(numero, h('button', { clase: 'btn', onclick: () => {
             const n = numero.value.replace(/\D/g, '');
             if (n.length >= 8) darDinero(n, '+' + n); else aviso('⚠️ Escribe el número con código de país');
         } }, 'Dar'))),
         h('input', { type: 'text', clase: 'buscar', placeholder: '🔎 Nombre o número', estilo: 'max-width:360px', oninput: (e) => { buscar = e.target.value.trim(); clearTimeout(t); t = setTimeout(cargar, 300); } }),
         cuerpo);
-    await cargar();
+    await Promise.all([cargar(), api('GET', '/v1/owners').then((r) => pintarOwners(r.items))]);
 }
 
 async function vSeguridad() {

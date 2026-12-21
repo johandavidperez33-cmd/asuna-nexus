@@ -1,3 +1,5 @@
+import { CLAVES_PROTECCION, claveAjuste } from './messages/proteccion.ts';
+import { confirmar, cuenta, cuentaLectura, revocar } from './cliente/cuentas.ts';
 // Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
 // Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
 
@@ -10,14 +12,14 @@ import type { Config } from './config.ts';
 import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
-import { MotorMensajes, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
+import { MotorMensajes, enHorario, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
 import { hacerCopia, listarCopias } from './storage/copias.ts';
 import { semanaActual, cerrarTemporada } from './plugins/lib/comun.ts';
 import { MotorMedia } from './media/engine.ts';
 import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
 import type { FabricaSocket } from './sessions/connection.ts';
 import { TejidoSesiones } from './sessions/fabric.ts';
-import { Almacen, type Usuario } from './storage/db.ts';
+import { Almacen, type Usuario, type Sesion } from './storage/db.ts';
 import type { Nucleo } from './admin/gateway.ts';
 
 export type Perfil = 'ahorro' | 'equilibrado' | 'alto' | 'adaptativo';
@@ -73,6 +75,11 @@ export class Nexus implements Nucleo {
     /** grupo|jid → mensajes desde el último volcado (máx. 50.000 claves; se vuelca cada minuto). */
     #actividad = new Map<string, { n: number; ultimo: number }>();
     #relojMantenimiento: NodeJS.Timeout | undefined;
+    #relojNodo: NodeJS.Timeout | undefined;
+    #versionConfig = 0;
+    /** Sesiones que deben traer sus grupos → desde cuándo. Una sola fila: máximo 5 por segundo a WhatsApp. */
+    #porSincronizar = new Map<string, number>();
+    #relojGrupos: NodeJS.Timeout | undefined;
 
     /** Bienvenidas ya mandadas (si hay varios bots en el grupo, saluda uno solo). */
     #saludados = new Set<string>();
@@ -102,22 +109,26 @@ export class Nexus implements Nucleo {
         this.#perfil = this.db.ajuste<Perfil>('recursos.perfil', 'adaptativo');
         this.#aplicarPerfil();
 
+        const ficha = (s: Sesion) => ({
+            id: s.id, tipo: s.tipo, numero: s.numero, dueno: s.dueno, nombre: this.nombreSesion(s), estado: this.sesiones.conexion(s.id)?.estado ?? s.estado,
+        });
         const servicios: Servicios = {
             estadoSistema: () => this.estadoSistema(),
             crearSubbot: (numero, dueno) => this.crearSubbot(numero, dueno),
             listarPlugins: () => this.plugins.fichas(),
             media: this.media,
             control: {
-                sesiones: () => this.db.listarSesiones({ limite: 200 }).items.map((s) => ({
-                    id: s.id, tipo: s.tipo, numero: s.numero, dueno: s.dueno, nombre: this.nombreSesion(s), estado: this.sesiones.conexion(s.id)?.estado ?? s.estado,
-                })),
+                sesiones: () => this.db.listarSesiones({ limite: 200 }).items.map(ficha),
+                sesion: (id) => { const x = this.db.sesion(id); return x ? ficha(x) : null; },
+                subbotsDe: (numeros) => this.db.subbotsDe(numeros).map(ficha),
+                totalSubbots: () => this.db.contarSesiones().reduce((n, f) => n + (f.tipo === 'subbot' ? f.n : 0), 0),
                 accionSesion: (id, accion, actor) => this.accionSesion(id, accion, actor),
                 configSesion: (id, c, actor) => { const r = this.cambiarConfigSesion(id, c, actor); return r.ok ? { ok: true } : { ok: false, error: r.error }; },
                 verConfig: (id) => this.verConfigSesion(id),
                 grupoActivo: (jid, activo, actor) => { this.db.guardarGrupo(jid, { activo }); this.db.auditar(actor, activo ? 'grupo.activar' : 'grupo.apagar', jid); },
                 gruposDeBot: (id) => this.gruposDeBot(id) ?? [],
                 bloquear: (jid, activo, actor) => {
-                    if (!this.db.usuario(jid)) this.db.tocarUsuario(jid, '');
+                    if (!this.db.usuario(jid)) this.db.asegurarUsuario(jid);
                     return this.cambiarUsuario(jid, { activo }, actor);
                 },
                 darDinero: (d, n, actor) => this.darDinero(d, n, actor),
@@ -143,6 +154,7 @@ export class Nexus implements Nucleo {
         };
         aplicarAjustes();
         this.ajustes.alCambiar(aplicarAjustes);
+        this.#versionConfig = this.db.versionConfig();
         this.mensajes.alActividad = (g, j) => {
             const k = g + '|' + j;
             const a = this.#actividad.get(k);
@@ -153,40 +165,79 @@ export class Nexus implements Nucleo {
         this.sesiones = new TejidoSesiones(this.db, fabrica, this.gob, log.child({ modulo: 'sesiones' }), {
             nodoId: cfg.nodoId,
             arranquesPorSegundo: cfg.recursos.arranquesPorSegundo,
-            arriendoMs: 60_000,
+            arriendoMs: 45_000, // latido cada 15 s: otro nodo retoma lo de uno caído en 1 minuto como mucho
+            rol: cfg.rol,
+            maxSesiones: cfg.recursos.maxSesiones,
+            reconexionesPorSegundo: cfg.recursos.reconexionesPorSegundo,
             conexion: { baseMs: 2_000, maxMs: 5 * 60_000, maxFallos: 12, timeoutConexionMs: 60_000 },
         });
         this.sesiones.on('socket', (id, sock) => {
-            const s = sock as unknown as EnvioMinimo & { ev: { on(e: string, f: (...a: any[]) => void): void } };
-            s.ev.on('messages.upsert', (u: { type: string; messages: MensajeEntrante[] }) => {
-                if (u.type !== 'notify') return;
+            const crudo = sock as unknown as EnvioMinimo & { ev: { on(e: string, f: (...a: any[]) => void): void } };
+            // Aislamiento: un error al atender un evento de una sesión se anota y no llega a las demás ni al proceso.
+            const s = crudo;
+            const ev = { on: (e: string, f: (...a: any[]) => void) => crudo.ev.on(e, (...a: any[]) => {
+                try { f(...a); } catch (err) { this.#log.error({ sesion: id, evento: e, err: (err as Error).message }, 'falló un evento de la sesión'); }
+            }) };
+            const permitido = () => {
+                if (id === 'principal') return true;
+                const c = cuentaLectura(this.db,id);
+                if (!c) return !!this.db.db.prepare('SELECT 1 FROM subbots_previos WHERE id=?').get(id);
+                const sesion = this.db.sesion(id);
+                return !!sesion?.activa && sesion.numero===c.numero && sesion.dueno===c.dueno &&
+                    c.fase==='activa' && !c.general?.apagado && !this.ajustes.leer('subbots.pausa') &&
+                    this.sesiones.conexion(id)?.estado==='abierta' && this.sesiones.conexion(id)?.socket===sock;
+            };
+            ev.on('messages.upsert', (u: { type: string; messages: MensajeEntrante[] }) => {
+                if (!permitido() || u.type !== 'notify') return;
                 for (const m of u.messages) this.mensajes.recibir(id, s, m);
             });
             // Al conectar, trae los grupos reales (nombres y miembros) para que aparezcan en la app.
             // Sub-bots: escalonado para no pedirle a WhatsApp miles de listas a la vez.
-            s.ev.on('connection.update', (u: { connection?: string }) => {
-                if (u.connection !== 'open') return;
-                const espera = id === 'principal' ? 8_000 : 15_000 + Math.floor(Math.random() * 90_000);
-                setTimeout(() => { void this.sincronizarGrupos('sistema', id).catch(() => {}); }, espera).unref();
+            ev.on('connection.update', (u: { connection?: string }) => {
+                if (u.connection !== 'open' || this.sesiones.conexion(id)?.socket!==sock) return;
+                confirmar(this.db,id,sock.user?.id);
+                void this.mensajes.reconocerOwners(sock as unknown as EnvioMinimo);
+                if(!permitido()) return;
+                this.#porSincronizar.set(id, Date.now() + (id === 'principal' ? 8_000 : 15_000));
             });
             // Anti-llamadas (por bot, desde la app).
-            s.ev.on('call', (l: { id: string; from: string; status: string }[]) => {
-                if (!this.mensajes.configSesion(id).antiLlamadas) return;
+            ev.on('call', (l: { id: string; from: string; status: string }[]) => {
+                if (!permitido() || !this.mensajes.configSesion(id).antiLlamadas) return;
                 const r = sock as unknown as { rejectCall?: (id: string, de: string) => Promise<void> };
                 for (const c of l) if (c.status === 'offer') void r.rejectCall?.(c.id, c.from).catch(() => {});
             });
-            s.ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
+            ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
+                if(!permitido()) return;
                 for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });
             });
-            s.ev.on('group-participants.update', (c: { id: string; action: string; participants?: (string | { id?: string; phoneNumber?: string })[] }) => {
+            ev.on('group-participants.update', (c: { id: string; action: string; participants?: (string | { id?: string; phoneNumber?: string })[] }) => {
+                if(!permitido()) return;
                 if (c.action === 'promote' || c.action === 'demote') this.mensajes.olvidarAdmins(c.id);
                 if (c.action !== 'add' && c.action !== 'remove') return;
+                if (cuenta(this.db,id)) {
+                    const p=cuenta(this.db,id)?.grupos?.[c.id];
+                    const cfg=this.mensajes.configSesion(id);
+                    if(!p || p.apagado || this.ajustes.leer('subbots.pausa') || !['publico','grupos'].includes(cfg.modo)
+                        || !enHorario(cfg.horaInicio,cfg.horaFin) || this.db.grupo(c.id)?.activo===0
+                        || this.db.dato<string[]>('suboff',c.id,[]).includes(id)
+                        || (cfg.gruposPermitidos.length && !cfg.gruposPermitidos.includes(c.id))) return;
+                    const plantilla=c.action==='add'?p.entrada:p.salida;
+                    const foto=c.action==='add'?p.fotoEntrada:p.fotoSalida;
+                    if(!plantilla) return;
+                    const nombres=c.participants?.map(x=>{
+                        const jid=typeof x==='string'?x:x.phoneNumber??x.id??'';
+                        return this.db.usuario(jid)?.nombre || jid.split('@')[0];
+                    }).join(', ');
+                    const text=plantilla.replaceAll('{nombre}',()=>nombres||'participante').replaceAll('{grupo}',()=>this.db.grupo(c.id)?.nombre||'grupo');
+                    void s.sendMessage(c.id,foto?{image:Buffer.from(foto,'base64'),caption:text}:{text}).catch(()=>{});
+                    return;
+                }
                 const aj = this.db.grupo(c.id)?.ajustes ?? {};
                 const texto = c.action === 'add' ? aj.bienvenida : aj.despedida;
                 if (!texto) return;
                 const jids = (c.participants ?? []).map((p) => (typeof p === 'string' ? p : p.phoneNumber ?? p.id ?? '')).filter(Boolean);
                 const clave = `bv|${c.id}|${c.action}|${jids.join(',')}`;
-                if (!jids.length || this.#saludados.has(clave)) return;
+                if (!jids.length || this.#saludados.has(clave) || !this.db.marcarProcesado(`${clave}|${Math.floor(Date.now() / 60_000)}`)) return;
                 this.#saludados.add(clave);
                 setTimeout(() => this.#saludados.delete(clave), 60_000).unref();
                 const nombre = this.db.grupo(c.id)?.nombre || 'el grupo';
@@ -198,7 +249,16 @@ export class Nexus implements Nucleo {
             });
         });
         this.sesiones.on('estado', (id, estado, motivo) => {
+            if (['cerrada_sesion','reemplazada','bloqueada'].includes(estado)) revocar(this.db,id);
             this.#bus.emit('evento', 'sesion', { id, estado, motivo });
+            // Desvinculado desde el teléfono: se borra apenas termina este aviso. Si falla, lo reintenta el mantenimiento.
+            if (estado === 'cerrada_sesion') setImmediate(() => {
+                try {
+                    if (!this.sesiones.limpiarDesvinculado(id)) return;
+                    this.mensajes.olvidarConfigSesion();
+                    this.#bus.emit('evento', 'sesion', { id, estado, motivo: 'borrada' });
+                } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude borrar el sub-bot desvinculado: se reintenta'); }
+            });
             // Estados finales: quedan en el historial de incidentes (no se reintentan solos).
             if (['cerrada_sesion', 'bloqueada', 'reemplazada', 'cuarentena'].includes(estado)) {
                 this.#incidente(estado === 'cerrada_sesion' ? 'aviso' : 'grave', `sesion.${estado}`, `${id}${motivo ? ': ' + motivo : ''}`);
@@ -211,8 +271,13 @@ export class Nexus implements Nucleo {
         this.gob.iniciar();
         this.#asegurarPrincipal();
         this.sesiones.iniciarTodas();
+        try { this.sesiones.limpiarRestos(); } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude limpiar restos'); }
         this.#relojMantenimiento = setInterval(() => this.#mantenimiento(), 60_000);
         this.#relojMantenimiento.unref();
+        this.#relojNodo = setInterval(() => { this.revisarNodo().catch((e: Error) => this.#log.error({ err: e.message }, 'falló la revisión entre nodos')); }, 2_000);
+        this.#relojNodo.unref();
+        this.#relojGrupos = setInterval(() => this.#sincronizarSiguiente(), 200);
+        this.#relojGrupos.unref();
         this.#listo = true;
         this.#log.info({ nodo: this.#cfg.nodoId, perfil: this.#perfil }, 'Asuna Nexus encendido');
     }
@@ -220,6 +285,8 @@ export class Nexus implements Nucleo {
     async apagar(): Promise<void> {
         this.#listo = false;
         clearInterval(this.#relojMantenimiento);
+        clearInterval(this.#relojNodo);
+        clearInterval(this.#relojGrupos);
         this.sesiones.apagar();
         this.#volcarContadores();
         this.gob.detener();
@@ -227,10 +294,49 @@ export class Nexus implements Nucleo {
     }
 
     #asegurarPrincipal(): void {
+        if (this.#cfg.rol === 'trabajador') return;
         const num = this.#cfg.numeroPrincipal;
         if (!this.db.sesion('principal')) {
             this.db.crearSesion({ id: 'principal', tipo: 'principal', numero: num, dueno: 'owner' });
         }
+    }
+
+    /** Trabajo entre procesos: configuración cambiada por otro nodo y órdenes para las sesiones de este. */
+    async revisarNodo(): Promise<void> {
+        const v = this.db.versionConfig();
+        if (v !== this.#versionConfig) {
+            this.#versionConfig = v;
+            this.ajustes.recargar();
+            this.plugins.recargarApagados();
+            this.mensajes.olvidarConfigSesion();
+            this.mensajes.recargarOwners();
+        }
+        for (const o of this.db.tomarOrdenes(this.#cfg.nodoId)) {
+            try {
+                if (o.accion === 'sincronizar') await this.sincronizarGrupos(o.actor, o.sesion);
+                else if (o.accion === 'salir') await this.salirDeGrupo(o.detalle, o.actor, o.sesion);
+                else await this.accionSesion(o.sesion, o.accion as 'reiniciar', o.actor);
+            } catch (e) { this.#log.warn({ sesion: o.sesion, accion: o.accion, err: (e as Error).message }, 'no pude cumplir una orden de otro nodo'); }
+        }
+    }
+
+    #sincronizarSiguiente(): void {
+        const primero = this.#porSincronizar.entries().next().value;
+        if (!primero || primero[1] > Date.now()) return;
+        const id = primero[0];
+        this.#porSincronizar.delete(id);
+        if (this.sesiones.conexion(id)?.estado !== 'abierta') return; // al reconectar vuelve a la fila
+        this.sincronizarGrupos('sistema', id).catch((e: Error) => this.#log.debug({ sesion: id, err: e.message }, 'no pude traer los grupos'));
+    }
+
+    #configCambio(): void { this.#versionConfig = this.db.subirVersionConfig(); }
+
+    /** Si la sesión vive en otro proceso, le deja la orden a él. Devuelve false si le toca a este. */
+    #delegar(id: string, accion: string, actor: string, detalle = ''): boolean {
+        const nodo = this.sesiones.nodoRemoto(id);
+        if (!nodo) return false;
+        this.db.ordenar(nodo, id, accion, actor, detalle);
+        return true;
     }
 
     // ── Reacción a la presión de recursos ─────────────────────────
@@ -346,6 +452,7 @@ export class Nexus implements Nucleo {
         }
         this.db.guardarDato('cfgsesion', id, nuevo);
         this.mensajes.olvidarConfigSesion(id);
+        this.#configCambio();
         this.db.auditar(actor, 'sesion.config', id, Object.keys(c).join(','));
         return { ok: true };
     }
@@ -357,6 +464,7 @@ export class Nexus implements Nucleo {
         if (!l) return { ok: false, error: 'comandosOff debe ser una lista de comandos que existan' };
         this.db.guardarDato('cfgsesion', '*subbots', l);
         this.mensajes.olvidarConfigSesion();
+        this.#configCambio();
         this.db.auditar(actor, 'subbots.comandos', String(l.length));
         return { ok: true };
     }
@@ -380,6 +488,7 @@ export class Nexus implements Nucleo {
             if (p) c = { ...c, 'ia.proveedor': p };
         }
         const r = this.ajustes.cambiar(c);
+        if (r.ok) this.#configCambio();
         // En la auditoría va qué se cambió, nunca el valor de una clave.
         if (r.ok && r.ids.length) this.db.auditar(actor, 'ajustes', r.ids.join(','));
         return r;
@@ -404,8 +513,21 @@ export class Nexus implements Nucleo {
                 this.db.limpiarIncidentes(30);
                 this.db.limpiarProcesados(6 * 3_600_000);
                 this.#vigilarPlugins();
+                this.sesiones.limpiarDesvinculados();
+                await this.borrarInactivos();
             },
         }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
+    }
+
+    /** Borra los sub-bots que llevan demasiados días sin activarse o sin conectarse. */
+    async borrarInactivos(ahora = Date.now()): Promise<number> {
+        const dias = this.ajustes.leer('subbots.diasInactivo') as number;
+        let n = 0;
+        for (const id of this.db.subbotsInactivos(dias, ahora)) {
+            try { if (await this.accionSesion(id, 'borrar', 'inactivo')) n++; } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude borrar un sub-bot inactivo: se reintenta'); }
+        }
+        if (n) this.#incidente('info', 'subbot.inactivo', `${n} sub-bot(s) borrados por ${dias} días sin actividad`);
+        return n;
     }
 
     #incidente(nivel: 'info' | 'aviso' | 'grave', tipo: string, detalle: string): void {
@@ -473,6 +595,7 @@ export class Nexus implements Nucleo {
         const limpio = numero.replace(/\D/g, '');
         if (!s) throw Object.assign(new Error('Sesión no encontrada'), { name: 'Rechazo', codigo: 'no_existe' });
         if (limpio.length < 8 || limpio.length > 15) throw Object.assign(new Error('Número inválido'), { name: 'Rechazo', codigo: 'numero_invalido' });
+        if (s.tipo==='subbot' && limpio!==s.numero) throw Error('Titular incorrecto');
         this.db.auditar(actor, 'sesion.vincular', id);
         return { codigo: await this.sesiones.pedirCodigo(id, limpio) };
     }
@@ -487,6 +610,7 @@ export class Nexus implements Nucleo {
         for (const f of this.db.contarSesiones()) (porTipo[f.tipo] ??= {})[f.estado] = f.n;
         return {
             nodo: this.#cfg.nodoId,
+            nodos: this.db.nodos(),
             version: '2.0.0-alpha.1',
             uptimeS: Math.floor((Date.now() - this.#inicio) / 1000),
             usuarios: { registrados: this.db.contarUsuarios(), activos24h: this.db.contarUsuarios(Date.now() - 86_400_000) },
@@ -531,10 +655,12 @@ export class Nexus implements Nucleo {
 
     async accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean> {
         if (!this.db.sesion(id)) return false;
+        if (this.#delegar(id, accion, actor)) return true;
         if (accion === 'reiniciar') await this.sesiones.reiniciar(id, actor);
         else if (accion === 'detener') this.sesiones.detener(id, actor);
         else {
             if (id === 'principal') throw Object.assign(new Error('La sesión principal no se borra desde aquí; deténla.'), { name: 'Rechazo', codigo: 'protegida' });
+            revocar(this.db,id);
             this.sesiones.borrar(id, actor);
         }
         return true;
@@ -544,20 +670,53 @@ export class Nexus implements Nucleo {
         return this.db.listarUsuarios(q);
     }
 
+    /** Quiénes mandan en el bot: los fijos del servidor y los elegidos en la app. */
+    listarOwners(): { jid: string; numero: string; nombre: string; fijo: boolean; activo: boolean }[] {
+        const fijos = this.#cfg.owners.map((n) => ({ jid: `${n}@s.whatsapp.net`, numero: n, nombre: this.db.usuario(`${n}@s.whatsapp.net`)?.nombre ?? '', fijo: true, activo: true }));
+        const elegidos = this.db.ownersElegidos().filter((u) => !fijos.some((f) => f.jid === u.jid))
+            .map((u) => ({ jid: u.jid, numero: u.jid.endsWith('@s.whatsapp.net') ? u.jid.split('@')[0]! : '', nombre: u.nombre, fijo: false, activo: !!u.activo }));
+        return [...fijos, ...elegidos];
+    }
+
+    /** Da o quita Owner a un usuario conocido (su jid) o a un número con código de país. */
+    ponerOwner(destino: string, si: boolean, actor: string): { ok: true } | { ok: false; error: string; codigo?: number } {
+        const d = destino.trim();
+        const numero = d.includes('@') ? '' : d.replace(/[\s()+-]/g, '');
+        const jid = numero ? `${numero}@s.whatsapp.net` : this.mensajes.numeroReal(d);
+        if (!/^[1-9]\d{7,14}@s\.whatsapp\.net$/.test(jid) && !/^\d{5,20}@lid$/.test(jid)) return { ok: false, error: 'Número inválido: usa el código de país y solo dígitos' };
+        if (this.#cfg.owners.some((n) => jid === `${n}@s.whatsapp.net`)) return si ? { ok: true } : { ok: false, error: 'El Owner principal no se puede quitar desde la app', codigo: 409 };
+        const u = this.db.usuario(jid);
+        if (!si && u?.rol !== 'owner') return { ok: false, error: 'Esa persona no es Owner', codigo: 404 };
+        if (si && u && !u.activo) return { ok: false, error: 'Esa persona está bloqueada. Actívala primero', codigo: 409 };
+        if (!u) {
+            // Un LID que nunca escribió no se puede comprobar: solo se aceptan números nuevos.
+            if (!numero && !jid.endsWith('@s.whatsapp.net')) return { ok: false, error: 'Usuario no encontrado', codigo: 404 };
+            this.db.asegurarUsuario(jid);
+        }
+        this.db.actualizarUsuario(jid, { rol: si ? 'owner' : 'usuario' });
+        this.db.auditar(actor, si ? 'owner.dar' : 'owner.quitar', jid);
+        this.mensajes.recargarOwners();
+        this.#configCambio(); // los demás procesos también se enteran
+        const s = this.sesiones.conexion('principal');
+        if (si && s?.estado === 'abierta' && s.socket) void this.mensajes.reconocerOwners(s.socket as unknown as EnvioMinimo);
+        return { ok: true };
+    }
+
     cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean {
         const ok = this.db.actualizarUsuario(jid, { rol: c.rol as Usuario['rol'] | undefined, activo: c.activo });
         if (ok) this.db.auditar(actor, 'usuario.cambiar', jid, JSON.stringify(c));
+        if (ok) { this.mensajes.recargarOwners(); this.#configCambio(); }
         return ok;
     }
 
     /** Dar (o quitar, si es negativo) dinero a un usuario desde la app. Si es un número nuevo, se crea. */
     darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null {
         const d = destino.trim();
-        const jid = d.includes('@') ? d : `${d.replace(/\D/g, '')}@s.whatsapp.net`;
+        const jid = this.db.persona(d.includes('@') ? d : `${d.replace(/\D/g, '')}@s.whatsapp.net`);
         if (!/^[\w.:-]{3,80}@[\w.]{3,40}$/.test(jid)) return null;
         if (!this.db.usuario(jid)) {
             if (cantidad < 0) return null;
-            this.db.tocarUsuario(jid, '');
+            this.db.asegurarUsuario(jid);
         }
         // Quitar a alguien con dinero infinito: el Owner sí puede (en el juego no baja nunca)
         // (quitarle a quien tiene ∞ lo deja en $0)
@@ -576,6 +735,7 @@ export class Nexus implements Nucleo {
 
     activarPlugin(id: string, activo: boolean, actor: string): boolean {
         const ok = this.plugins.activar(id, activo);
+        if (ok) this.#configCambio();
         if (ok) this.db.auditar(actor, activo ? 'plugin.activar' : 'plugin.apagar', id);
         return ok;
     }
@@ -592,11 +752,15 @@ export class Nexus implements Nucleo {
         return this.db.listarGrupos(q);
     }
 
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean {
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean> }, actor: string): boolean {
         if (!this.db.grupo(jid)) return false;
         const aj: Record<string, unknown> = {};
         if (c.code !== undefined) aj.code = c.code;
         if (c.mas18 !== undefined) aj['18'] = c.mas18;
+        for (const p of CLAVES_PROTECCION) if (c.proteccion?.[p] !== undefined) {
+            aj[claveAjuste(p)] = c.proteccion[p];
+            this.db.auditar(actor, `grupo.anti.${p}.${c.proteccion[p] ? 'si' : 'no'}`, jid);
+        }
         this.db.guardarGrupo(jid, { activo: c.activo, ...(Object.keys(aj).length ? { ajustes: aj } : {}) });
         if (c.mas18 !== undefined) this.db.auditar(actor, c.mas18 ? 'grupo.18.si' : 'grupo.18.no', jid);
         if (c.activo !== undefined) this.db.auditar(actor, c.activo ? 'grupo.activar' : 'grupo.apagar', jid);
@@ -606,11 +770,14 @@ export class Nexus implements Nucleo {
 
     /** Trae de WhatsApp todos los grupos donde está el bot (nombre y miembros) y los guarda. */
     async sincronizarGrupos(actor: string, sesionId = 'principal'): Promise<{ grupos: number }> {
+        if (this.#delegar(sesionId, 'sincronizar', actor)) return { grupos: this.gruposDeBot(sesionId)?.length ?? 0 };
         const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string; size?: number; participants?: unknown[] }>> } | undefined;
         if (!sock?.groupFetchAllParticipating) throw new Error('El bot no está conectado');
         const todos = await sock.groupFetchAllParticipating();
+        await this.mensajes.unirOcultos(sock as unknown as EnvioMinimo, Object.values(todos));
         const lista = Object.values(todos).map((g) => ({ jid: g.id, nombre: (g.subject ?? '').slice(0, 100), miembros: g.size ?? g.participants?.length ?? 0 }));
         // Cada bot guarda SUS grupos (la app los muestra por bot). El principal además llena la tabla de grupos.
+        if (!this.db.sesion(sesionId)) return { grupos: 0 }; // se desvinculó mientras tanto
         this.db.guardarDato('gruposbot', sesionId, lista.slice(0, 2_000));
         if (sesionId === 'principal') {
             this.db.transaccion(() => {
@@ -629,6 +796,7 @@ export class Nexus implements Nucleo {
 
     /** Un bot (principal o sub-bot) sale de un grupo. */
     async salirDeGrupo(jid: string, actor: string, sesionId = 'principal'): Promise<boolean> {
+        if (this.#delegar(sesionId, 'salir', actor, jid)) return true;
         const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupLeave?: (j: string) => Promise<void> } | undefined;
         if (!sock?.groupLeave) throw new Error('El bot no está conectado');
         await sock.groupLeave(jid);

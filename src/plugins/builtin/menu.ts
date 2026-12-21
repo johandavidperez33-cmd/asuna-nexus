@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Contexto } from '../runtime.ts';
+import { TITULO_MENU } from '../menu-numeros.ts';
 import { ajuste } from '../../core/ajustes.ts';
 
 const quitarTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -8,7 +9,6 @@ let banner: Buffer | null | undefined;
 
 /** Secciones del menú principal: número → emoji, nombre, descripción y categorías que agrupa. */
 const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: boolean }[] = [
-    { e: '👑', n: 'Owner', d: 'Control', cats: ['Owner'], owner: true },
     { e: '🛡️', n: 'Admins', d: 'Manda el grupo', cats: ['Admins del grupo'] },
     { e: '🤖', n: 'Sub-Bots', d: 'Tus bots', cats: ['Sub-bots'] },
     { e: '💰', n: 'Economía', d: 'Banco y casino', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
@@ -21,6 +21,8 @@ const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: bool
     { e: '🌐', n: 'Internet', d: 'Clima y fútbol', cats: ['Internet y deportes'] },
     { e: '🧰', n: 'Herramientas', d: 'Utilidades', cats: ['Herramientas'] },
     { e: '🔞', n: '+18', d: 'Con #18on', cats: ['Interacciones +18'] },
+    // Al final: así cada número abre lo mismo para todos, sea quien sea el que responda.
+    { e: '👑', n: 'Owner', d: 'Control', cats: ['Owner'], owner: true },
 ];
 
 const fecha = () => {
@@ -81,12 +83,12 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         `> 🕒 ${hora} · 📅 ${dia} · 🟢 En línea`,
         `> 🌎 ${ajuste('menu.pais')}`,
         '',
-        '◈ ──── *MENÚ PRINCIPAL* ──── ◈',
+        TITULO_MENU,
         '',
         ...visibles.map((s, i) => `\`${String(i + 1).padStart(2, '0')}\` ${s.e} *${s.n}* · _${s.d}_`),
         '',
         RAYA,
-        `💬 Responde con el *número* o escribe *${ctx.prefijo}menu juegos*`,
+        `💬 Responde con el *número* (ej: *4*) o escribe *${ctx.prefijo}menu juegos*`,
         `> 🌹 _${pie}_`,
     ].join('\n');
 
@@ -95,8 +97,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     else await ctx.responder(texto, [ctx.remitente]);
 
     ctx.escuchar('menu', 300_000, async (r) => {
-        if (r.texto.length > 25) return false;
-        const s = buscar(r.texto);
+        // Los números los atiende el motor (con los permisos de quien responde). Aquí, solo el nombre exacto de la sección.
+        const q = quitarTildes(r.texto.trim());
+        const s = visibles.find((x) => !x.owner && quitarTildes(x.n) === q);
         if (!s) return false;
         await r.responder(seccion(s));
         return true;

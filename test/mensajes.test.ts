@@ -91,10 +91,14 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
         const s = new SocketFalso(); sockets.push(s); setTimeout(() => s.pedirQr(), 5); return s;
     }, REGISTROS, log);
     const s = new SocketFalso();
+    nx.db.guardarGrupo('120363000000000001@g.us',{ajustes:{code:true}});
     nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
     await esperar(80);
     const t = textos(s);
     assert.ok(t.includes('ABCD1234'), 'el código va solo en un mensaje, fácil de copiar');
+    for (const e of s.enviados) {
+        if (JSON.stringify(e.contenido).includes('ABCD1234')) assert.equal(e.jid,'120363000000000001@g.us');
+    }
     const boton = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { nativeFlow: { buttons: { type: string; code: string }[] } };
     assert.deepEqual(boton.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
     const lista = nx.listarSesiones({}) as { items: { tipo: string; numero: string }[] };
@@ -131,4 +135,134 @@ test('#code solo en grupos elegidos: fuera de ellos no da código', async () => 
     await esperar(80);
     assert.match(textos(s).join('\n'), /no se pueden crear sub-bots/);
     await nx.apagar();
+});
+
+test('si falla el botón, #serbot entrega el texto en el mismo grupo autorizado',async()=>{
+    const nx=new Nexus(configPrueba(dirTemporal()),async()=>{
+        const s=new SocketFalso();setTimeout(()=>s.pedirQr(),5);return s;
+    },REGISTROS,log);
+    const sock=new SocketFalso();
+    const enviar=sock.sendMessage.bind(sock);
+    const grupo='120363000000000001@g.us';
+    nx.db.guardarGrupo(grupo,{ajustes:{code:true}});
+    nx.ajustes.cambiar({'subbots.soloGrupos':true});
+    sock.sendMessage=async(jid,contenido)=>{
+        if(contenido.interactive) throw Error('Sin botón');
+        return enviar(jid,contenido);
+    };
+    nx.mensajes.recibir('principal',sock,msg('#serbot'));
+    await esperar(120);
+    assert.ok(sock.enviados.every(e=>e.jid===grupo));
+    assert.ok(textos(sock).includes('ABCD1234'));
+    assert.match(textos(sock).join(' '),/Dispositivos vinculados/);
+    await nx.apagar();
+});
+
+test('subbot pendiente permanece bloqueado después de reiniciar y principal sigue funcionando',async()=>{
+    const dir=dirTemporal(), cfg=configPrueba(dir);
+    const crear=()=>new Nexus(cfg,async()=>new SocketFalso(),REGISTROS,log);
+    let nx=crear();
+    const sesion={id:'sb-test',tipo:'subbot' as const,numero:'573000000014',dueno:'titular'};
+    nx.db.crearSesion(sesion);
+    nx.db.guardarDato('cliente',sesion.id,{...sesion,fase:'pendiente'});
+    await nx.apagar();
+    nx=crear();
+    const sub=new SocketFalso(),principal=new SocketFalso();
+    nx.mensajes.recibir(sesion.id,sub,msg('#ping'));
+    nx.mensajes.recibir('principal',principal,msg('#ping'));
+    await esperar(100);
+    assert.equal(sub.enviados.length,0);
+    assert.ok(principal.enviados.length);
+    await nx.apagar();
+});
+
+test('#code permite corregir el grupo y reintentar tras fallo, pero limita códigos emitidos', async () => {
+    const nx = preparar();
+    const s = new SocketFalso();
+    let intentos = 0;
+    nx.crearSubbot = async () => {
+        if (++intentos === 1) throw Object.assign(new Error('interno'), { codigo: 'sin_socket' });
+        return { codigo: 'ABCD1234', sesionId: 'prueba' };
+    };
+    const pedir = async () => {
+        nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
+        await esperar(80);
+    };
+    try {
+        await pedir();
+        assert.match(textos(s).at(-1)!, /no se pueden crear/);
+        nx.db.guardarGrupo('120363000000000001@g.us', { ajustes: { code: true } });
+        await pedir();
+        assert.match(textos(s).at(-1)!, /conexión sigue pendiente/);
+        await pedir();
+        assert.equal(textos(s).at(-1), 'ABCD1234');
+        await pedir();
+        assert.match(textos(s).at(-1)!, /Espera/);
+        assert.equal(intentos, 2);
+    } finally { await nx.apagar(); }
+});
+
+test('#code reemplaza la conexión fallida al volver a pedir el código', async () => {
+    let conexiones = 0;
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const socket = new SocketFalso();
+        if (++conexiones === 1) socket.requestPairingCode = async () => { throw Error('socket cerrado'); };
+        setTimeout(() => socket.pedirQr(), 5);
+        return socket;
+    }, REGISTROS, log);
+    const chat = new SocketFalso();
+    nx.db.guardarGrupo('120363000000000001@g.us', { ajustes: { code: true } });
+    try {
+        for (let i = 0; i < 2; i++) {
+            nx.mensajes.recibir('principal', chat, msg('#code'));
+            await esperar(100);
+        }
+        assert.equal(conexiones, 2);
+        assert.equal(textos(chat).at(-1), 'ABCD1234');
+    } finally { await nx.apagar(); }
+});
+
+test('#code espera la conexión lenta más allá de 20 s y deja margen para entregar', async (t) => {
+    const socket = new SocketFalso();
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => socket, REGISTROS, log);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+        const resultado = nx.crearSubbot('573000000012', '573000000012@s.whatsapp.net');
+        await new Promise<void>(resolve => setImmediate(resolve));
+        t.mock.timers.tick(25_000);
+        socket.pedirQr();
+        assert.equal((await resultado).codigo, 'ABCD1234');
+        assert.ok(REGISTROS.find(r => r.ficha.id === 'subbot.code')!.ficha.timeoutMs > 75_000);
+    } finally { t.mock.timers.reset(); await nx.apagar(); }
+});
+
+test('#code distingue una sesión abierta y un cierre definitivo de una espera agotada', async () => {
+    for (const codigo of [0, 403, 440, 401, 500]) {
+        const socket = new SocketFalso();
+        const nx = new Nexus(configPrueba(dirTemporal()), async () => socket, REGISTROS, log);
+        try {
+            const resultado = nx.sesiones.crearSubbot('573000000012', '573000000012@s.whatsapp.net', 100);
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (codigo === 403 || codigo === 440) socket.pedirQr();
+            if (codigo) socket.cerrar(codigo);
+            else socket.abrir();
+            await assert.rejects(resultado, { codigo: codigo ? 'no_disponible' : 'ya_vinculado' });
+        } finally { await nx.apagar(); }
+    }
+});
+
+test('#code conserva la solicitud durante una reconexión y utiliza el socket nuevo', async () => {
+    const sockets: SocketFalso[] = [];
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const socket = new SocketFalso();
+        sockets.push(socket);
+        setTimeout(() => sockets.length === 1 ? socket.cerrar(515) : socket.pedirQr(), 5);
+        return socket;
+    }, REGISTROS, log);
+    try {
+        const resultado = await nx.sesiones.crearSubbot('573000000012', '573000000012@s.whatsapp.net', 1000);
+        assert.equal(resultado.codigo, 'ABCD1234');
+        assert.equal(sockets.length, 2);
+        assert.equal(sockets[0]!.terminado, true);
+    } finally { await nx.apagar(); }
 });

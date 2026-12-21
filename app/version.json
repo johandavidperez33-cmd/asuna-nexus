@@ -1,7 +1,7 @@
 {
- "codigo": 17,
- "nombre": "2.0.17",
- "notas": "Sub-bots con su nombre",
- "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk",
- "sha256": "d1790e46732316f79bb160dd65341b862ab47d487135cb0ede84d9068158c785"
+ "codigo": 20,
+ "nombre": "2.0.20",
+ "notas": "Nuevo diseño: inicio en mosaico y botones grandes",
+ "apk": "https://asunabot.com/app/asuna-nexus-admin.apk",
+ "sha256": "aa5ecbc63bb96bf1047d4c2ed9785fbebe30c573833a616c14e77be640b2eff4"
 }

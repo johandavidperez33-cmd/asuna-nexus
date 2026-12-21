@@ -3,6 +3,9 @@
 # 3) Copia este archivo a /etc/caddy/Caddyfile, cambia el dominio y: sudo systemctl reload caddy
 asunabot.com, www.asunabot.com {
     encode zstd gzip
+    reverse_proxy /cliente/* 127.0.0.1:8788 {
+        header_up X-Real-IP {remote_host}
+    }
     reverse_proxy 127.0.0.1:8787 {
         # Los eventos en vivo (SSE) se entregan al instante, sin acumular
         flush_interval -1

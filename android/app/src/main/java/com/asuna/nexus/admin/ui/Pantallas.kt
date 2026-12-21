@@ -1,6 +1,11 @@
 package com.asuna.nexus.admin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -187,6 +192,11 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
     val pager = rememberPagerState { PESTANAS.size }
     val alcance = androidx.compose.runtime.rememberCoroutineScope()
     val pestana = pager.currentPage
+    var seccionMas by rememberSaveable { mutableIntStateOf(-1) }
+    var pedirNuevoBot by remember { mutableStateOf(false) }
+    val ir: (Int, Int) -> Unit = { pagina, seccion -> seccionMas = seccion; alcance.launch { pager.animateScrollToPage(pagina) } }
+    // Atrás: primero cierra la sección abierta, luego vuelve al inicio.
+    androidx.activity.compose.BackHandler(pestana != 0) { if (pestana == 4 && seccionMas >= 0) seccionMas = -1 else ir(0, -1) }
     val avisos = remember { SnackbarHostState() }
     LaunchedEffect(ui.mensaje) { ui.mensaje?.let { avisos.showSnackbar(it); estado.limpiarMensaje() } }
     Scaffold(
@@ -195,7 +205,7 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
             NavigationBar(containerColor = Carbon, tonalElevation = 0.dp) {
                 PESTANAS.forEachIndexed { i, (icono, nombre) ->
                     NavigationBarItem(
-                        selected = pestana == i, onClick = { alcance.launch { pager.animateScrollToPage(i) } },
+                        selected = pestana == i, onClick = { ir(i, -1) },
                         icon = { Text(icono, fontSize = 20.sp) },
                         label = { Text(nombre, fontWeight = if (pestana == i) FontWeight.Bold else FontWeight.Normal) },
                         colors = androidx.compose.material3.NavigationBarItemDefaults.colors(indicatorColor = Uva, selectedTextColor = Lila, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
@@ -208,11 +218,11 @@ private fun Principal(ui: EstadoUi, estado: EstadoApp) {
         Box(Modifier.padding(margen).fillMaxSize().background(FondoNeon)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 0, key = { it }) { p ->
                 when (p) {
-                    0 -> Inicio(ui, estado)
-                    1 -> Subbots(ui, estado)
+                    0 -> Inicio(ui, estado, ir) { pedirNuevoBot = true; ir(1, -1) }
+                    1 -> Subbots(ui, estado, pedirNuevoBot) { pedirNuevoBot = false }
                     2 -> Grupos(ui, estado)
                     3 -> Ajustes(ui, estado)
-                    else -> Mas(ui, estado)
+                    else -> Mas(ui, estado, seccionMas) { seccionMas = it }
                 }
             }
         }
@@ -225,67 +235,113 @@ private fun JSONObject.suma(): Int = keys().asSequence().sumOf { optInt(it) }
 @Composable
 private fun Encabezado(titulo: String, ui: EstadoUi, subtitulo: String = "") = Cabecera(titulo, subtitulo, ui.enVivo)
 
+/** Cuadro del mosaico: se toca entero. `fuerte` = relleno de color, para lo más importante. */
 @Composable
-private fun Inicio(ui: EstadoUi, estado: EstadoApp) {
+private fun Cuadro(modifier: Modifier, fuerte: Boolean = false, alTocar: () -> Unit, contenido: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val forma = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+    val fondo = if (fuerte) Brush.linearGradient(listOf(Violeta, Uva)) else Brush.linearGradient(listOf(Carbon, Carbon))
+    Column(modifier.clip(forma).background(fondo).border(1.dp, (if (fuerte) Lila else MaterialTheme.colorScheme.outline).copy(alpha = 0.35f), forma)
+        .clickable(onClick = alTocar).padding(16.dp), content = contenido)
+}
+
+@Composable
+private fun CuadroDato(icono: String, valor: String, texto: String, modifier: Modifier, alTocar: () -> Unit) = Cuadro(modifier, alTocar = alTocar) {
+    Text(icono, fontSize = 20.sp)
+    Text(valor, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Text(texto, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Inicio: arriba lo que hay que saber (mosaico) y abajo, donde llega el pulgar, lo que se hace más. */
+@Composable
+private fun Inicio(ui: EstadoUi, estado: EstadoApp, ir: (Int, Int) -> Unit, nuevoBot: () -> Unit) {
+    LaunchedEffect(Unit) { if (ui.grupos.isEmpty()) estado.cargarGrupos() }
+    var detalles by rememberSaveable { mutableStateOf(false) }
     val r = ui.resumen ?: JSONObject()
     val rec = r.o("recursos")
     val ses = r.o("sesiones").o("enMemoria")
     val msj = r.o("mensajes")
     val usu = r.o("usuarios")
+    val malos = ses.optInt("cuarentena") + ses.optInt("bloqueada") + ses.optInt("cerrada_sesion")
+    val volviendo = ses.optInt("reconectando") + ses.optInt("conectando")
+    val presion = rec.optString("presion")
+    val hora = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Encabezado("Panel", ui, "Todo tu bot de un vistazo") }
         item {
-            val presion = rec.optString("presion", "…")
-            Tarjeta("Estado general") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(14.dp).background(when (presion) { "normal" -> Verde; "alta" -> Ambar; "critica" -> Rojo; else -> MaterialTheme.colorScheme.surfaceVariant }, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(when (presion) { "normal" -> "Todo funciona bien"; "alta" -> "Servidor ocupado"; "critica" -> "Servidor al límite"; else -> "Cargando…" }, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(6.dp))
-                val up = r.optLong("uptimeS")
-                Text("Nodo ${r.optString("nodo", "—")} · encendido hace ${up / 3600} h ${(up % 3600) / 60} min · perfil ${r.optString("perfil", "—")}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Encabezado(
+                when { ui.resumen == null -> "Cargando…"; presion == "critica" -> "Servidor al límite"; malos > 0 -> "Hay algo por revisar"; presion == "alta" -> "Servidor ocupado"; else -> "Todo marcha bien" },
+                ui, when { hora < 12 -> "Buenos días"; hora < 19 -> "Buenas tardes"; else -> "Buenas noches" })
         }
         item {
-            Tarjeta("Usuarios y bots") {
-                Row {
-                    Dato("${usu.optInt("registrados")}", "registrados", modifier = Modifier.weight(1f))
-                    Dato("${usu.optInt("activos24h")}", "activos 24 h", modifier = Modifier.weight(1f))
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Cuadro(Modifier.weight(1f).fillMaxHeight(), fuerte = true, alTocar = { ir(1, -1) }) {
+                    Text("🤖", fontSize = 26.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("${ses.optInt("abierta")}", fontSize = 48.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("bots en línea", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    if (volviendo > 0) Text("$volviendo reconectando", style = MaterialTheme.typography.bodySmall, color = Color.White)
                 }
-                Spacer(Modifier.height(12.dp))
-                Row {
-                    Dato("${ses.optInt("abierta")}", "conectados", Verde, Modifier.weight(1f))
-                    Dato("${ses.optInt("reconectando") + ses.optInt("conectando")}", "reconectando", Ambar, Modifier.weight(1f))
-                    Dato("${ses.optInt("cuarentena") + ses.optInt("bloqueada") + ses.optInt("cerrada_sesion")}", "con problemas", Rojo, Modifier.weight(1f))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CuadroDato("👥", "${ui.grupos.size}${if (ui.grupos.size >= 200) "+" else ""}", "grupos", Modifier.fillMaxWidth()) { ir(2, -1) }
+                    CuadroDato("👤", "${usu.optInt("registrados")}", "usuarios · ${usu.optInt("activos24h")} hoy", Modifier.fillMaxWidth()) { ir(4, 2) }
                 }
             }
         }
-        item {
-            Tarjeta("Recursos") {
-                BarraUso("RAM del bot", rec.optDouble("rssMB", 0.0).toFloat(), (ui.recursos?.optDouble("presupuestoMB") ?: 1536.0).toFloat())
-                BarraUso("RAM del servidor", (rec.optDouble("sistemaTotalMB", 0.0) - rec.optDouble("sistemaLibreMB", 0.0)).toFloat(), rec.optDouble("sistemaTotalMB", 0.0).toFloat())
-                Row(Modifier.padding(top = 6.dp)) {
-                    Dato("${rec.optInt("cpu")} %", "CPU", modifier = Modifier.weight(1f))
-                    Dato("${rec.optInt("lagP99ms")} ms", "retraso P99", modifier = Modifier.weight(1f))
-                    Dato("${rec.optDouble("tendenciaHeapMBh", 0.0)}", "MB/h heap", modifier = Modifier.weight(1f))
-                }
+        if (malos > 0) item {
+            Cuadro(Modifier.fillMaxWidth(), alTocar = { ir(1, -1) }) {
+                Text("⚠️ $malos bot${if (malos == 1) "" else "s"} con problemas", fontWeight = FontWeight.SemiBold, color = Ambar)
+                Text("Toca para verlos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
-            val cola = r.o("cola")
-            val esperando = cola.optJSONArray("esperando")?.let { a -> (0 until a.length()).sumOf { a.optInt(it) } } ?: 0
-            Tarjeta("Mensajes y tareas") {
-                Row {
-                    Dato("${msj.optInt("comandos")}", "comandos", modifier = Modifier.weight(1f))
-                    Dato("${msj.optInt("errores")}", "errores", if (msj.optInt("errores") > 0) Rojo else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                    Dato("$esperando", "en cola", modifier = Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(
+                    listOf(Triple("🛡️", "Protección", 2 to -1), Triple("📜", "Comandos", 4 to 0)),
+                    listOf(Triple("💵", "Dinero y Owners", 4 to 2), Triple("💾", "Copias", 4 to 1)),
+                ).forEach { fila ->
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        fila.forEach { (icono, texto, destino) ->
+                            Cuadro(Modifier.weight(1f).fillMaxHeight(), alTocar = { ir(destino.first, destino.second) }) {
+                                Text(icono, fontSize = 24.sp)
+                                Text(texto, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                }
+                Button(nuevoBot, Modifier.fillMaxWidth().heightIn(min = 58.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
+                    Text("＋ Vincular un bot", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         if (ui.alertas.isNotEmpty()) item {
-            Tarjeta("Avisos recientes") { ui.alertas.take(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
+            Tarjeta("Avisos recientes") { ui.alertas.take(5).forEach { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
+        }
+        item {
+            val up = r.optLong("uptimeS")
+            TextButton({ detalles = !detalles }, Modifier.fillMaxWidth()) { Text("🖥️ Servidor: encendido hace ${up / 3600} h ${(up % 3600) / 60} min" + if (detalles) "  ▲" else "  ▼") }
+        }
+        if (detalles) {
+            item {
+                Tarjeta("Recursos") {
+                    BarraUso("RAM del bot", rec.optDouble("rssMB", 0.0).toFloat(), (ui.recursos?.optDouble("presupuestoMB") ?: 1536.0).toFloat())
+                    BarraUso("RAM del servidor", (rec.optDouble("sistemaTotalMB", 0.0) - rec.optDouble("sistemaLibreMB", 0.0)).toFloat(), rec.optDouble("sistemaTotalMB", 0.0).toFloat())
+                    Row(Modifier.padding(top = 6.dp)) {
+                        Dato("${rec.optInt("cpu")} %", "CPU", modifier = Modifier.weight(1f))
+                        Dato("${rec.optInt("lagP99ms")} ms", "retraso P99", modifier = Modifier.weight(1f))
+                        Dato("${rec.optDouble("tendenciaHeapMBh", 0.0)}", "MB/h heap", modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            item {
+                val cola = r.o("cola")
+                val esperando = cola.optJSONArray("esperando")?.let { a -> (0 until a.length()).sumOf { a.optInt(it) } } ?: 0
+                Tarjeta("Mensajes y tareas") {
+                    Row {
+                        Dato("${msj.optInt("comandos")}", "comandos", modifier = Modifier.weight(1f))
+                        Dato("${msj.optInt("errores")}", "errores", if (msj.optInt("errores") > 0) Rojo else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
+                        Dato("$esperando", "en cola", modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }
@@ -310,11 +366,40 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
     var dar by remember { mutableStateOf<Pair<String, String>?>(null) } // (destino, nombre)
     var numero by rememberSaveable { mutableStateOf("") }
     dar?.let { (destino, nombre) -> DialogoDinero(nombre, { dar = null }) { estado.darDinero(destino, it); dar = null } }
-    LaunchedEffect(Unit) { if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
+    var owner by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) } // (destino, nombre, dar o quitar)
+    var numeroOwner by rememberSaveable { mutableStateOf("") }
+    owner?.let { (destino, nombre, si) ->
+        AlertDialog(onDismissRequest = { owner = null },
+            title = { Text(if (si) "👑 ¿Hacer Owner a $nombre?" else "¿Quitarle Owner a $nombre?") },
+            text = { Text(if (si) "Tendrá control total del bot: apagar y borrar sub-bots, dinero infinito y todos los comandos." else "Volverá a ser un usuario normal.") },
+            confirmButton = { TextButton({ estado.ponerOwner(destino, si); numeroOwner = ""; owner = null }) { Text(if (si) "Sí, hacer Owner" else "Sí, quitar", color = Rojo) } },
+            dismissButton = { TextButton({ owner = null }) { Text("Cancelar") } })
+    }
+    LaunchedEffect(Unit) { estado.cargarOwners(); if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
     LaunchedEffect(texto) { if (texto != ui.buscar) { kotlinx.coroutines.delay(400); estado.buscarUsuarios(texto) } }
     ListaPaginada(ui.usuarios, estado::cargarUsuarios, cabecera = {
         Column {
             Encabezado("Usuarios", ui)
+            Tarjeta("👑 Owners del bot") {
+                ui.owners.forEach { o ->
+                    val num = o.optString("numero")
+                    val nombre = o.optString("nombre").ifBlank { if (num.isBlank()) "Sin nombre" else "+$num" }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(nombre, fontWeight = FontWeight.Medium)
+                            Text((if (num.isBlank()) "número oculto" else "+$num") + (if (o.optBoolean("fijo")) " · principal" else if (o.optBoolean("activo")) "" else " · bloqueado"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!o.optBoolean("fijo")) TextButton({ owner = Triple(o.optString("jid"), nombre, false) }, enabled = !ui.ocupado) { Text("Quitar", color = Rojo) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(numeroOwner, { numeroOwner = it.filter(Char::isDigit).take(15) }, label = { Text("Número con código (57…)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
+                    TextButton({ if (numeroOwner.length >= 8) owner = Triple(numeroOwner, "+$numeroOwner", true) }) { Text("Hacer Owner") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Tarjeta {
                 Text("💵 Dar dinero a cualquier número", fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,6 +420,7 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(com.asuna.nexus.admin.data.dolares(u.opt("monedas")), style = MaterialTheme.typography.bodySmall)
                 }
+                if (u.optString("rol") != "owner") TextButton({ owner = Triple(u.optString("jid"), u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") }, true) }) { Text("👑") }
                 TextButton({ dar = u.optString("jid") to u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") } }) { Text("💵") }
                 Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
             }
@@ -361,11 +447,12 @@ private fun DialogoDinero(nombre: String, cerrar: () -> Unit, listo: (String) ->
 }
 
 @Composable
-private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
+private fun Subbots(ui: EstadoUi, estado: EstadoApp, abrirNuevo: Boolean, nuevoAbierto: () -> Unit) {
     var confirmar by remember { mutableStateOf<Pair<String, String>?>(null) }
     var nuevo by remember { mutableStateOf(false) }
     var codigo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { estado.cargarSesiones(desdeCero = true) }
+    LaunchedEffect(abrirNuevo) { if (abrirNuevo) { nuevo = true; nuevoAbierto() } }
     ListaPaginada(ui.sesiones, { estado.cargarSesiones() }, cabecera = {
         Column {
             Encabezado("Bots", ui, "Principal y sub-bots: modo, comandos y estado")
@@ -712,7 +799,7 @@ private fun Ajustes(ui: EstadoUi, estado: EstadoApp) {
                 }
             }
         }
-        item { Text("Los comandos y los grupos de #code se manejan en la pestaña Admin.\nVersión de la app: ${com.asuna.nexus.admin.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Los comandos y los grupos de #code se manejan en Más y en Grupos.\nVersión de la app: ${com.asuna.nexus.admin.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -755,18 +842,37 @@ private fun CampoAjuste(a: JSONObject, ocupado: Boolean, guardar: (Any) -> Unit)
     }
 }
 
-/** "Más": usuarios, servidores y administración en una sola pestaña. */
+private val SECCIONES_MAS = listOf(
+    Triple("📜", "Comandos", "Encender o apagar cada uno"), Triple("🛠️", "Administración", "Copias, incidentes y accesos"),
+    Triple("👤", "Usuarios", "Owners, dinero y bloqueos"), Triple("🖥️", "Servidor", "Recursos y número principal"),
+)
+
+/** "Más": cuadros grandes; al tocar uno se abre su sección. */
 @Composable
-private fun Mas(ui: EstadoUi, estado: EstadoApp) {
-    var sub by rememberSaveable { mutableIntStateOf(0) }
-    Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("📜 Comandos", "🛠️ Admin", "👤 Usuarios", "🖥️ Servidores").forEachIndexed { i, t ->
-                FilterChip(sub == i, { sub = i }, label = { Text(t) })
+private fun Mas(ui: EstadoUi, estado: EstadoApp, seccion: Int, abrir: (Int) -> Unit) {
+    if (seccion < 0) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Encabezado("Más", ui, "Todo lo demás") }
+            items(SECCIONES_MAS.indices.toList()) { i ->
+                val (icono, titulo, ayuda) = SECCIONES_MAS[i]
+                Cuadro(Modifier.fillMaxWidth(), alTocar = { abrir(i) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(icono, fontSize = 28.sp)
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text(titulo, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(ayuda, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("›", fontSize = 24.sp, color = Lila)
+                    }
+                }
             }
         }
+        return
+    }
+    Column {
+        TextButton({ abrir(-1) }, Modifier.padding(start = 8.dp, top = 4.dp)) { Text("‹ Más") }
         Box(Modifier.weight(1f)) {
-            when (sub) { 0 -> Comandos(ui, estado); 1 -> Administracion(ui, estado); 2 -> Usuarios(ui, estado); else -> Servidores(ui, estado) }
+            when (seccion) { 0 -> Comandos(ui, estado); 1 -> Administracion(ui, estado); 2 -> Usuarios(ui, estado); else -> Servidores(ui, estado) }
         }
     }
 }
@@ -815,6 +921,7 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
                         Interruptor("🤖 #code", g.optBoolean("code")) { estado.codeEnGrupo(g.optString("jid"), it) }
                         Interruptor("🔞 +18", g.optBoolean("mas18")) { estado.mas18EnGrupo(g.optString("jid"), it) }
                     }
+                    ProteccionGrupo(g) { clave, si -> estado.protegerGrupo(g.optString("jid"), clave, si) }
                 }
             }
         }
@@ -827,6 +934,32 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
             confirmButton = { TextButton({ estado.salirDeGrupo(g.optString("jid")); salir = null }) { Text("Sí, salir", color = Rojo) } },
             dismissButton = { TextButton({ salir = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+private val PROTECCION = listOf(
+    "links" to "🔗 Anti links (todos)", "spam" to "🌀 Anti spam", "imagenes" to "🖼️ Anti imágenes", "videos" to "🎬 Anti videos",
+    "stickers" to "🎭 Anti stickers", "audios" to "🎙️ Anti audios", "documentos" to "📄 Anti archivos", "contactos" to "👤 Anti contactos",
+    "expulsar" to "🚪 Sacar a la 3.ª advertencia",
+)
+
+/** Qué está prohibido en el grupo: el bot lo borra y manda una advertencia. */
+@Composable
+private fun ProteccionGrupo(g: JSONObject, cambiar: (String, Boolean) -> Unit) {
+    var abierto by rememberSaveable(g.optString("jid")) { mutableStateOf(false) }
+    val p = g.optJSONObject("proteccion") ?: JSONObject()
+    val activas = PROTECCION.count { it.first != "expulsar" && p.optBoolean(it.first) }
+    TextButton({ abierto = !abierto }, Modifier.fillMaxWidth()) {
+        Text("🛡️ Protección" + (if (activas > 0) " · $activas activas" else "") + (if (abierto) "  ▲" else "  ▼"))
+    }
+    if (!abierto) return
+    Text("Borra lo prohibido y manda una advertencia. No aplica a los admins. El bot debe ser admin del grupo.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PROTECCION.forEach { (clave, titulo) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(titulo, Modifier.weight(1f))
+            Switch(p.optBoolean(clave), { cambiar(clave, it) }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Violeta, checkedThumbColor = Color.White))
+        }
     }
 }
 

@@ -16,6 +16,8 @@ ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning --max-old-sp
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
+# Cada sesión usa unos 4 archivos (1 conexión + 3 de su bóveda)
+LimitNOFILE=1048576
 KillSignal=SIGTERM
 # Límite duro de memoria (el gobernador interno actúa antes, al 80 % y 95 % de NEXUS_PRESUPUESTO_MB)
 MemoryHigh=1800M

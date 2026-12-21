@@ -401,7 +401,7 @@ async function mercado(ctx: Contexto): Promise<void> {
         });
         if (mio) return ctx.responder('🏪 Anuncio retirado y devuelto a tu colección.');
         const neto = Math.floor(an.precio * 0.95);
-        ctx.db.tocarUsuario(an.vendedor, '');
+        ctx.db.asegurarUsuario(an.vendedor);
         ctx.db.sumarMonedas(an.vendedor, neto);
         const nombre = typeof an.item === 'string' ? an.item : an.item.n;
         return ctx.responder(`🧾 *Recibo*\nCompraste *${nombre}* a ${arroba(an.vendedor)} por *${dinero(an.precio)}*.\nEl vendedor recibe ${dinero(neto)} (5 % de comisión).`, [an.vendedor]);

@@ -176,7 +176,7 @@ async function girar(ctx: Contexto): Promise<void> {
         let mult = 0;
         if (/^\d+$/.test(ap.a)) mult = Number(ap.a) === sale ? 36 : 0;
         else if (sale !== 0 && (ap.a === color || (ap.a === 'par' && sale % 2 === 0) || (ap.a === 'impar' && sale % 2 === 1))) mult = 2;
-        if (mult) { ctx.db.tocarUsuario(ap.jid, ''); ctx.db.sumarMonedas(ap.jid, ap.n * mult); }
+        if (mult) { ctx.db.asegurarUsuario(ap.jid); ctx.db.sumarMonedas(ap.jid, ap.n * mult); }
         lineas.push(`${mult ? '✅' : '❌'} ${arroba(ap.jid)} (${ap.a}) ${mult ? '+' + dinero(ap.n * mult) : '-' + dinero(ap.n)}`);
     }
     await ctx.responder(`🎡 Salió *${sale} ${color === 'rojo' ? '🔴' : color === 'negro' ? '⚫' : '🟢'}*\n\n${lineas.join('\n')}`, mesa.apuestas.map((a) => a.jid));
@@ -212,7 +212,7 @@ async function millonario(ctx: Contexto): Promise<void> {
         const ganado = e.paso ? ESCALA[e.paso - 1]! : 0;
         if (t === 'retirarme' || t === 'retirar') {
             millos.delete(yo); ctx.dejarDeEscuchar('millo:' + yo);
-            if (ganado) { ctx.db.tocarUsuario(yo, ''); ctx.db.sumarMonedas(yo, ganado); }
+            if (ganado) { ctx.db.asegurarUsuario(yo); ctx.db.sumarMonedas(yo, ganado); }
             await r.responder(`🏳️ Te retiraste con *${dinero(ganado)}*.`); return true;
         }
         if (t === '50' || t === '50/50') {
@@ -233,13 +233,13 @@ async function millonario(ctx: Contexto): Promise<void> {
         if (e.opciones[idx] !== e.correcta) {
             millos.delete(yo); ctx.dejarDeEscuchar('millo:' + yo);
             const seguro = e.paso >= 5 ? ESCALA[4]! : 0;
-            if (seguro) { ctx.db.tocarUsuario(yo, ''); ctx.db.sumarMonedas(yo, seguro); }
+            if (seguro) { ctx.db.asegurarUsuario(yo); ctx.db.sumarMonedas(yo, seguro); }
             await r.responder(`❌ Era *${e.correcta}*. ${seguro ? `Te llevas el seguro: *${dinero(seguro)}*.` : 'Te vas sin nada.'}`); return true;
         }
         e.paso++;
         if (e.paso >= 10) {
             millos.delete(yo); ctx.dejarDeEscuchar('millo:' + yo);
-            ctx.db.tocarUsuario(yo, ''); ctx.db.sumarMonedas(yo, ESCALA[9]!);
+            ctx.db.asegurarUsuario(yo); ctx.db.sumarMonedas(yo, ESCALA[9]!);
             await r.responder(`🏆 *¡ERES MILLONARIO!* Ganaste *${dinero(ESCALA[9]!)}*.`); return true;
         }
         const n = siguientePregunta(e.paso, e.usadas);

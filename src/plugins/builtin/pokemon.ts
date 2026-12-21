@@ -182,7 +182,7 @@ async function aceptar(ctx: Contexto): Promise<void> {
     if (!suyo || !del) return ctx.responder('⚔️ Elige un Pokémon que tengas: *#aceptar [nº]*');
     if (r.apuesta) {
         if (!cobrar(ctx, r.apuesta)) return ctx.responder('💸 No tienes para la apuesta.');
-        ctx.db.tocarUsuario(r.de, '');
+        ctx.db.asegurarUsuario(r.de);
         if (ctx.db.sumarMonedas(r.de, -r.apuesta) === null) { pagar(ctx, r.apuesta); retos.delete(k); return ctx.responder('💸 El retador ya no tiene la apuesta. Duelo cancelado.'); }
     }
     retos.delete(k);
@@ -256,7 +256,7 @@ async function atacar(ctx: Contexto): Promise<void> {
     const total = [...j.danos.values()].reduce((a, b) => a + b, 0);
     const lineas = [...j.danos].sort((a, b) => b[1] - a[1]).map(([jid, d]) => {
         const g = Math.floor(PREMIO_GIMNASIO * d / total);
-        ctx.db.tocarUsuario(jid, ''); ctx.db.sumarMonedas(jid, g);
+        ctx.db.asegurarUsuario(jid); ctx.db.sumarMonedas(jid, g);
         return `${arroba(jid)} — ${d} de daño → *${dinero(g)}*`;
     });
     anotar(ctx, 'juego');
@@ -285,7 +285,7 @@ async function cerrarSubasta(ctx: Contexto, s: Subasta): Promise<void> {
     const destino = s.quien ?? s.vendedor;
     cambiarU(ctx.db, destino, (u) => { u.pokemon.push(s.poke); });
     if (!s.quien) return ctx.enviarA(ctx.chat, { text: `🔨 Nadie pujó por *${s.poke.n}*. Vuelve a ${arroba(s.vendedor)}.`, mentions: [s.vendedor] });
-    ctx.db.tocarUsuario(s.vendedor, ''); ctx.db.sumarMonedas(s.vendedor, s.mejor);
+    ctx.db.asegurarUsuario(s.vendedor); ctx.db.sumarMonedas(s.vendedor, s.mejor);
     await ctx.enviarA(ctx.chat, { text: `🔨 ¡Vendido! ${arroba(s.quien)} se lleva *${s.poke.n}* por *${dinero(s.mejor)}*.`, mentions: [s.quien, s.vendedor] });
 }
 
@@ -296,7 +296,7 @@ async function pujar(ctx: Contexto): Promise<void> {
     const n = cantidad(ctx.args[0]);
     if (!n || n <= s.mejor || (s.quien && n < s.mejor * 1.05)) return ctx.responder(`🔨 Tienes que pujar más de *${dinero(s.quien ? Math.ceil(s.mejor * 1.05) - 1 : s.mejor)}*.`);
     if (!cobrar(ctx, n)) return ctx.responder('💸 No te alcanza.');
-    if (s.quien) { ctx.db.tocarUsuario(s.quien, ''); ctx.db.sumarMonedas(s.quien, s.mejor); } // se devuelve al anterior
+    if (s.quien) { ctx.db.asegurarUsuario(s.quien); ctx.db.sumarMonedas(s.quien, s.mejor); } // se devuelve al anterior
     s.mejor = n; s.quien = ctx.remitente;
     await ctx.responder(`🔨 ${arroba(ctx.remitente)} puja *${dinero(n)}* por *${s.poke.n}*. Quedan ${tiempo(s.fin - Date.now())}.`, [ctx.remitente]);
 }
