@@ -40,6 +40,7 @@ export async function usarAuthCifrado(ruta: string, sesionId: string, maestra: B
     const llave = llaveSesion(maestra, sesionId);
     const db = new DatabaseSync(ruta);
     db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
+        PRAGMA cache_size = -256; PRAGMA wal_autocheckpoint = 128; PRAGMA journal_size_limit = 524288;
         CREATE TABLE IF NOT EXISTS boveda (tipo TEXT NOT NULL, id TEXT NOT NULL, valor BLOB NOT NULL, PRIMARY KEY (tipo, id)) STRICT, WITHOUT ROWID;`);
     const leer = db.prepare('SELECT valor FROM boveda WHERE tipo = ? AND id = ?');
     const poner = db.prepare('INSERT INTO boveda(tipo, id, valor) VALUES(?, ?, ?) ON CONFLICT(tipo, id) DO UPDATE SET valor = excluded.valor');
@@ -86,7 +87,7 @@ export async function usarAuthCifrado(ruta: string, sesionId: string, maestra: B
                     throw e;
                 }
             },
-            clear: async () => { db.exec("DELETE FROM boveda WHERE tipo <> 'creds'"); },
+            clear: async () => { if (!cerrado) db.exec("DELETE FROM boveda WHERE tipo <> 'creds'"); },
         },
     };
     return {

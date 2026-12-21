@@ -164,7 +164,8 @@ function buscarSesion(ctx: Contexto, q: string | undefined): string | null {
     if (/^\d{1,3}$/.test(q)) return subs[Number(q) - 1]?.id ?? null;
     if (q === 'principal') return 'principal';
     const d = q.replace(/\D/g, '');
-    return subs.find((s) => s.id === q || (d.length >= 6 && s.numero.endsWith(d.slice(-10))))?.id ?? null;
+    return subs.find((s) => s.id === q || (d.length >= 6 && s.numero.endsWith(d.slice(-10))))?.id
+        ?? ctx.servicios.control.sesion(q)?.id ?? ctx.servicios.control.subbotsDe([d])[0]?.id ?? null;
 }
 
 const ESTADOS: Record<string, string> = { abierta: '🟢', conectando: '🟡', reconectando: '🟡', esperando_vinculo: '🔗', detenida: '⏸️' };
@@ -178,14 +179,17 @@ async function deOwner(ctx: Contexto): Promise<void> {
         case 'subbots': case 'bots': {
             const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
             if (!subs.length) return ctx.responder('🤖 No hay sub-bots todavía.');
-            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · ••${(s.numero || '????').slice(-4)} · ${s.estado}`).join('\n')
+            return ctx.responder(`🤖 *Sub-bots (${k.totalSubbots()})*${k.totalSubbots() > subs.length ? ` · muestro ${subs.length}, el resto en la app` : ''}\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · ••${(s.numero || '????').slice(-4)} · ${s.estado}`).join('\n')
                 + `\n\n${P(ctx)}apagarsub [nº] · ${P(ctx)}prendersub [nº] · ${P(ctx)}borrarsub [nº]`);
         }
         case 'apagarsub': case 'prendersub': case 'borrarsub': case 'reiniciar': {
             if (c === 'apagarsub' && ctx.args[0] === 'todos') {
-                const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
-                for (const s of subs) await k.accionSesion(s.id, 'detener', actor);
-                return ctx.responder(`⏸️ Apagué *${subs.length}* sub-bots.`);
+                const ids = ctx.db.idsSubbotsActivos();
+                for (const [i, id] of ids.entries()) {
+                    await k.accionSesion(id, 'detener', actor);
+                    if (i % 100 === 99) await new Promise((r) => setImmediate(r)); // sin frenar a los demás
+                }
+                return ctx.responder(`⏸️ Apagué *${ids.length}* sub-bots.`);
             }
             const id = c === 'reiniciar' && !ctx.args[0] ? ctx.sesionId : buscarSesion(ctx, ctx.args[0]);
             if (!id) return ctx.responder(`🤖 Uso: *${P(ctx)}${c} [nº de ${P(ctx)}subbots]*`);
@@ -264,7 +268,7 @@ async function deOwner(ctx: Contexto): Promise<void> {
 async function deDueno(ctx: Contexto): Promise<void> {
     const c = ctx.comando;
     const k = ctx.servicios.control;
-    const s = k.sesiones().find((x) => x.id === ctx.sesionId);
+    const s = k.sesion(ctx.sesionId);
     if (!s || s.tipo !== 'subbot') return ctx.responder('🤖 Esto se usa con un *sub-bot*. Crea el tuyo con *' + P(ctx) + 'code*.');
     const numBot = s.numero || ctx.sesionId.replace(/\D/g, '');
     const esDueno = ctx.esOwner || ctx.numero === numBot || (s.dueno && ctx.numero === s.dueno.replace(/\D/g, ''));

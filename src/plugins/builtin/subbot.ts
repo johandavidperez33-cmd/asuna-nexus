@@ -4,9 +4,7 @@ import { ajuste } from '../../core/ajustes.ts';
 
 /** Sub-bots de quien escribe: los que creó (dueño) o el que usa su mismo número. El Owner los maneja todos. */
 export function misSubbots(ctx: Contexto): { id: string; numero: string; estado: string }[] {
-    const yo = new Set([ctx.numero, ctx.remitente.split('@')[0]!.split(':')[0]!].filter(Boolean));
-    return ctx.servicios.control.sesiones().filter((s) => s.tipo === 'subbot'
-        && (yo.has(s.numero) || yo.has(s.id.replace(/\D/g, '')) || yo.has(s.dueno.split('@')[0]!.split(':')[0]!) || yo.has(s.dueno.replace(/\D/g, ''))));
+    return ctx.servicios.control.subbotsDe([...new Set([ctx.numero, ctx.remitente.split('@')[0]!.split(':')[0]!].filter(Boolean))]);
 }
 
 const APAGAR = ['off', 'apagar', 'apagado', 'stop'];

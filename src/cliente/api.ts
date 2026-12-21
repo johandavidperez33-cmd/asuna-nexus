@@ -107,7 +107,7 @@ export function cliente(n:Nexus,clave:string) {
             const {id,c}=a;
             if(accion==='salir'){if(token.length===32) equipo.cerrar(); else auth.tokens.delete(token);return enviar({ok:true});}
             if(accion==='activar'){
-                conectado(n,id);
+                if(!n.sesiones.estaAbierta(id)) throw Error();
                 if(c.fase!=='activa'){
                     c.fase='activa';
                     n.db.guardarDato('cliente',id,c);
@@ -122,10 +122,14 @@ export function cliente(n:Nexus,clave:string) {
                 if(ajuste<boolean>('subbots.pausa')) throw Error();
                 return enviar({ok:await n.accionSesion(id,'reiniciar','cliente:'+id)});
             }
-            const sock=conectado(n,id);
-            const lista=Object.values(await sock.groupFetchAllParticipating());
+            // Si el sub-bot vive en otro proceso se usan sus grupos guardados en la última sincronización.
+            const remoto=n.sesiones.nodoRemoto(id)!==null;
+            if(remoto && !n.sesiones.estaAbierta(id)) throw Error();
+            const sock=remoto?null:conectado(n,id);
+            const lista=sock?Object.values(await sock.groupFetchAllParticipating())
+                :(n.gruposDeBot(id)??[]).map(g=>({id:g.jid,subject:g.nombre}));
             const actual=autorizar()?.c;
-            if(actual?.fase!=='activa'||conectado(n,id)!==sock) throw Error();
+            if(actual?.fase!=='activa'||(sock && conectado(n,id)!==sock)) throw Error();
             const permitidos=n.mensajes.configSesion(id).gruposPermitidos;
             const grupos=lista.filter(g=>g.id.endsWith('@g.us')&&(!permitidos.length||permitidos.includes(g.id))&&n.db.grupo(g.id)?.activo!==0)
                 .map(g=>({id:g.id,nombre:g.subject}));

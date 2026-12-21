@@ -1,5 +1,5 @@
 import { telefonoSubbot, resolverTelefonoSubbot, type FuenteTelefono } from './telefono-subbot.ts';
-import { cuenta } from '../cliente/cuentas.ts';
+import { cuentaLectura } from '../cliente/cuentas.ts';
 import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
 // - Deduplicación: si varios bots están en el mismo grupo, el mismo mensaje se atiende UNA sola vez.
@@ -220,7 +220,7 @@ export class MotorMensajes {
 
         const texto = extraerTexto(msg.message).trim();
         const esGrupoAct = chat.endsWith('@g.us');
-        const cliente=sesionId==='principal'?null:cuenta(this.#db,sesionId);
+        const cliente=sesionId==='principal'?null:cuentaLectura(this.#db,sesionId);
         const general=cliente?.general, local=cliente?.grupos?.[chat];
         if(cliente){
             const sesion=this.#db.sesion(sesionId);
@@ -436,7 +436,7 @@ export class MotorMensajes {
                     if (senal.aborted) return;
                 }
                 if (cliente) {
-                    const vigente=cuenta(this.#db,sesionId);
+                    const vigente=cuentaLectura(this.#db,sesionId);
                     if(vigente?.fase!=='activa'||vigente.sal!==cliente.sal||vigente.general?.apagado||
                         vigente.grupos?.[chat]?.apagado||ajuste<boolean>('subbots.pausa')) return;
                 }

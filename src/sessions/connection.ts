@@ -66,6 +66,8 @@ export interface OpcionesConexion {
     /** Si la conexión no abre en este tiempo, se considera fallida. */
     timeoutConexionMs: number;
     azar?: () => number;
+    /** Turno compartido entre sesiones: ms que hay que esperar para no reconectar todas a la vez. */
+    turno?: () => number;
 }
 
 export interface EventosConexion {
@@ -86,6 +88,8 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
     #generacion = 0;
     ultimoError = '';
     conectadaDesde = 0;
+    /** Ya estuvo vinculada: tras una cuarentena se vuelve a probar sola. */
+    #vinculada = false;
 
     constructor(id: string, fabrica: FabricaSocket, o: OpcionesConexion) {
         super();
@@ -118,9 +122,7 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
     /** Arranca (o rearranca desde un estado final, a pedido del administrador). */
     async iniciar(): Promise<void> {
         if (this.#estado === 'conectando' || this.#estado === 'abierta' || this.#estado === 'esperando_vinculo') return;
-        if (this.#estado === 'reconectando') {
-            clearTimeout(this.#relojReintento);
-        }
+        clearTimeout(this.#relojReintento);
         if (ESTADOS_FINALES.has(this.#estado) && this.#estado !== 'detenida') {
             this.#circuito.exito();
             this.#intento = 0;
@@ -132,26 +134,31 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
         const gen = ++this.#generacion;
         this.#pasar('conectando');
         let sock: SocketMinimo;
-        try {
-            sock = await this.#fabrica(this.id);
-        } catch (e) {
-            this.ultimoError = (e as Error).message;
-            this.#alFallar(gen, undefined);
-            return;
-        }
-        if (gen !== this.#generacion) { void Promise.resolve(sock.end()).catch(() => {}); return; } // la detuvieron mientras arrancaba
-        this.#socket = sock;
-        this.#relojTimeout = setTimeout(() => {
+        // El tiempo límite cubre también la creación del socket: si se cuelga, la sesión no queda "conectando" para siempre.
+        clearTimeout(this.#relojTimeout);
+        const reloj = this.#relojTimeout = setTimeout(() => {
             if (gen === this.#generacion && this.#estado === 'conectando') {
                 this.ultimoError = 'tiempo de conexión agotado';
                 this.#cerrarSocket();
                 this.#alFallar(gen, 408);
             }
         }, this.#o.timeoutConexionMs);
-        this.#relojTimeout.unref();
+        reloj.unref();
+        try {
+            sock = await this.#fabrica(this.id);
+        } catch (e) {
+            clearTimeout(reloj);
+            if (gen !== this.#generacion || this.#estado !== 'conectando') return;
+            this.ultimoError = (e as Error).message;
+            this.#alFallar(gen, undefined);
+            return;
+        }
+        if (gen !== this.#generacion || this.#estado !== 'conectando') { void Promise.resolve(sock.end()).catch(() => {}); return; } // la detuvieron mientras arrancaba
+        this.#socket = sock;
+        if (sock.authState?.creds?.registered) this.#vinculada = true;
 
         sock.ev.on('connection.update', (u: { connection?: string; qr?: string; lastDisconnect?: { error?: { output?: { statusCode?: number }; message?: string } } }) => {
-            if (gen !== this.#generacion) return;
+            if (gen !== this.#generacion || this.#socket !== sock) return;
             if (u.qr && this.#estado === 'conectando') {
                 clearTimeout(this.#relojTimeout);
                 this.#pasar('esperando_vinculo', 'falta vincular');
@@ -162,6 +169,7 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
                 this.#intento = 0;
                 this.ultimoError = '';
                 this.conectadaDesde = Date.now();
+                this.#vinculada = true;
                 this.#pasar('abierta');
             } else if (u.connection === 'close') {
                 clearTimeout(this.#relojTimeout);
@@ -179,17 +187,30 @@ export class ConexionSesion extends EventEmitter<EventosConexion> {
         const d = clasificarCierre(codigo);
         if (d.tipo === 'final') {
             this.#pasar(d.estado, `código ${codigo}`);
+            // 500 es también el código genérico de Baileys para errores que no reconoce: se prueba más tarde.
+            if (codigo === 500) this.#recuperarDeCuarentena(gen);
             return;
         }
         if (!d.inmediato) this.#circuito.fallo();
         if (this.#circuito.fallos >= this.#o.maxFallos) {
             this.#pasar('cuarentena', `${this.#circuito.fallos} fallos seguidos: ${this.ultimoError}`);
+            this.#recuperarDeCuarentena(gen);
             return;
         }
-        const espera = d.inmediato ? 0 : esperaConJitter(this.#intento++, { baseMs: this.#o.baseMs, maxMs: this.#o.maxMs, azar: this.#o.azar });
+        const espera = d.inmediato ? 0 : Math.max(this.#o.turno?.() ?? 0, esperaConJitter(this.#intento++, { baseMs: this.#o.baseMs, maxMs: this.#o.maxMs, azar: this.#o.azar }));
         this.#pasar('reconectando', `${codigo ?? 'sin código'} · reintento en ${espera} ms`);
         this.#relojReintento = setTimeout(() => {
             if (gen === this.#generacion && this.#estado === 'reconectando') void this.#conectar();
+        }, espera);
+        this.#relojReintento.unref();
+    }
+
+    /** Un corte largo de internet no debe dejar fuera para siempre a una sesión ya vinculada: un intento de vez en cuando. */
+    #recuperarDeCuarentena(gen: number): void {
+        if (!this.#vinculada) return;
+        const espera = this.#o.maxMs * (1 + (this.#o.azar ?? Math.random)()) + (this.#o.turno?.() ?? 0);
+        this.#relojReintento = setTimeout(() => {
+            if (gen === this.#generacion && this.#estado === 'cuarentena') void this.#conectar();
         }, espera);
         this.#relojReintento.unref();
     }

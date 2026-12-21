@@ -17,6 +17,11 @@ export interface OpcionesTejido {
     nodoId: string;
     arranquesPorSegundo: number;
     arriendoMs: number;
+    /** 'trabajador': solo sub-bots, sin bot principal ni APIs (para repartir la carga entre procesos). */
+    rol?: 'completo' | 'trabajador';
+    /** Máximo de sesiones en este proceso (0 = sin tope). Las demás quedan para otros nodos. */
+    maxSesiones?: number;
+    reconexionesPorSegundo?: number;
     conexion: OpcionesConexion;
 }
 
@@ -35,6 +40,7 @@ export class TejidoSesiones extends EventEmitter<{
 }> {
     #conexiones = new Map<string, ConexionSesion>();
     #pendientes: string[] = [];
+    #cabeza = 0;
     #enCola = new Set<string>();
     #cubeta: CubetaFichas;
     #relojArranque: NodeJS.Timeout | undefined;
@@ -45,6 +51,13 @@ export class TejidoSesiones extends EventEmitter<{
     #log: Logger;
     #o: OpcionesTejido;
     #apagando = false;
+    /** Sesiones con arriendo de este nodo (abiertas o en cola). */
+    #propias = new Set<string>();
+    #ultimoReclamo = 0;
+    #turno = 0;
+    /** Cambios de estado pasajeros: se escriben juntos cada 200 ms, no uno por uno. */
+    #porEscribir = new Map<string, { estado: string; ultimo_error: string; reconexiones: number }>();
+    #relojEscribir: NodeJS.Timeout | undefined;
 
     constructor(db: Almacen, fabrica: FabricaSocket, gob: Gobernador, log: Logger, o: OpcionesTejido) {
         super();
@@ -54,6 +67,50 @@ export class TejidoSesiones extends EventEmitter<{
         this.#log = log;
         this.#o = o;
         this.#cubeta = new CubetaFichas(Math.max(1, o.arranquesPorSegundo), o.arranquesPorSegundo);
+        const paso = 1000 / Math.max(1, o.reconexionesPorSegundo ?? 20);
+        // Tras un corte general, las reconexiones salen en fila y no todas en el mismo segundo.
+        o.conexion.turno ??= () => {
+            const ahora = Date.now(), mio = Math.max(ahora, this.#turno);
+            this.#turno = mio + paso;
+            return Math.ceil(mio - ahora);
+        };
+    }
+
+    get #maximo(): number { return this.#o.maxSesiones || Infinity; }
+    get #rol(): 'completo' | 'trabajador' { return this.#o.rol ?? 'completo'; }
+
+    #tomar(id: string): boolean {
+        const ok = this.#db.tomarArriendo(id, this.#o.nodoId, this.#o.arriendoMs);
+        if (ok) this.#propias.add(id); else this.#propias.delete(id);
+        return ok;
+    }
+
+    #soltar(id: string): void {
+        this.#propias.delete(id);
+        this.#db.soltarArriendo(id, this.#o.nodoId);
+    }
+
+    #anotarEstado(id: string, estado: EstadoConexion, error: string): void {
+        const previo = this.#porEscribir.get(id);
+        const reconexiones = (previo?.reconexiones ?? 0) + (estado === 'reconectando' ? 1 : 0);
+        this.#porEscribir.set(id, { estado, ultimo_error: error, reconexiones });
+        // Lo definitivo se escribe ya: otras decisiones dependen de leerlo en la base.
+        if (ESTADOS_FINALES.has(estado) || estado === 'esperando_vinculo') return this.volcarEstados(id);
+        this.#relojEscribir ??= setTimeout(() => { this.#relojEscribir = undefined; this.volcarEstados(); }, 200);
+    }
+
+    /** Escribe los estados pendientes (de una sesión o de todas). Si la base está ocupada, quedan para el próximo intento. */
+    volcarEstados(id?: string): void {
+        const lote = id === undefined ? [...this.#porEscribir] : this.#porEscribir.has(id) ? [[id, this.#porEscribir.get(id)!] as const] : [];
+        if (!lote.length) return;
+        const escribir = () => { for (const [k, e] of lote) this.#db.actualizarSesion(k, { estado: e.estado, ultimo_error: e.ultimo_error, sumarReconexion: e.reconexiones }); };
+        try {
+            if (lote.length > 1) this.#db.transaccion(escribir); else escribir();
+            for (const [k, e] of lote) if (this.#porEscribir.get(k) === e) this.#porEscribir.delete(k);
+        } catch (e) {
+            this.#log.error({ err: (e as Error).message, pendientes: this.#porEscribir.size }, 'no pude guardar estados: se reintenta');
+            if (!this.#apagando) this.#relojEscribir ??= setTimeout(() => { this.#relojEscribir = undefined; this.volcarEstados(); }, 2_000);
+        }
     }
 
     get total(): number {
@@ -61,7 +118,7 @@ export class TejidoSesiones extends EventEmitter<{
     }
 
     get pendientesDeArranque(): number {
-        return this.#pendientes.length;
+        return this.#pendientes.length - this.#cabeza;
     }
 
     conexion(id: string): ConexionSesion | undefined {
@@ -76,9 +133,22 @@ export class TejidoSesiones extends EventEmitter<{
 
     /** Pone en cola todas las sesiones activas guardadas. Arrancan de a pocas (cubeta de fichas). */
     iniciarTodas(): void {
-        for (const s of this.#db.sesionesActivas()) this.#encolar(s.id);
-        this.#relojArriendo = setInterval(() => this.#renovarArriendos(), Math.floor(this.#o.arriendoMs / 3));
+        this.#db.latido(this.#o.nodoId, this.#rol, this.#o.arriendoMs, 0, this.#o.maxSesiones ?? 0);
+        this.#reclamar(true);
+        this.#relojArriendo = setInterval(() => {
+            try { this.latir(); } catch (e) { this.#log.error({ err: (e as Error).message }, 'falló el latido: se reintenta'); }
+        }, Math.floor(this.#o.arriendoMs / 3));
         this.#relojArriendo.unref();
+    }
+
+    /** Toma sesiones sin nodo vivo (de otro proceso caído, o que nadie abrió) hasta el tope de este nodo. */
+    #reclamar(inicial = false): void {
+        this.#ultimoReclamo = Date.now();
+        const cupo = this.#maximo - this.#propias.size;
+        if (cupo <= 0 || this.#apagando) return;
+        const ids = this.#db.reclamarSesiones(this.#o.nodoId, this.#o.arriendoMs, Math.min(cupo, 1_000_000), { inicial, principal: this.#rol === 'completo' });
+        for (const id of ids) { this.#propias.add(id); this.#encolar(id); }
+        if (!inicial && ids.length) this.#log.warn({ sesiones: ids.length }, 'recuperé sesiones que ningún nodo atendía');
     }
 
     #encolar(id: string): void {
@@ -99,28 +169,36 @@ export class TejidoSesiones extends EventEmitter<{
     }
 
     #arrancarSiguientes(): void {
-        while (this.#pendientes.length && !this.#apagando) {
+        while (this.pendientesDeArranque && !this.#apagando) {
             // Con presión crítica no se arranca nada nuevo: se protegen las sesiones que ya están abiertas.
             if (this.#gob.nivel === 'critica') {
-                this.#log.warn({ pendientes: this.#pendientes.length }, 'presión crítica: arranques en pausa');
+                this.#log.warn({ pendientes: this.pendientesDeArranque }, 'presión crítica: arranques en pausa');
                 this.#relojArranque = setTimeout(() => { this.#relojArranque = undefined; this.#arrancarSiguientes(); }, 5000);
                 this.#relojArranque.unref();
                 return;
             }
             if (!this.#cubeta.tomar()) break;
-            const id = this.#pendientes.shift()!;
+            const id = this.#pendientes[this.#cabeza++]!;
+            if (this.#cabeza > 1024 && this.#cabeza * 2 > this.#pendientes.length) { this.#pendientes = this.#pendientes.slice(this.#cabeza); this.#cabeza = 0; }
             this.#enCola.delete(id);
-            void this.#arrancar(id);
+            this.#arrancar(id).catch((e: Error) => {
+                // Un tropiezo de la base no deja la sesión olvidada: vuelve a la cola.
+                this.#log.error({ sesion: id, err: e.message }, 'no pude arrancar la sesión: se reintenta');
+                setTimeout(() => { if (!this.#apagando) this.#encolar(id); }, 5_000).unref();
+            });
         }
-        if (this.#pendientes.length) this.#programarArranque();
+        if (this.pendientesDeArranque) this.#programarArranque();
     }
 
     async #arrancar(id: string, vincular = false): Promise<void> {
         const s = this.#db.sesion(id);
-        if (!s || !s.activa) return;
-        if (s.tipo === 'subbot' && s.estado === 'cerrada_sesion' && !vincular) return;
-        if (!this.#db.tomarArriendo(id, this.#o.nodoId, this.#o.arriendoMs)) {
-            this.#log.info({ sesion: id }, 'otra instancia tiene esta sesión: no la abro');
+        if (this.#apagando) return;
+        if (!s || !s.activa || (s.tipo === 'subbot' && s.estado === 'cerrada_sesion' && !vincular)) {
+            if (this.#propias.has(id)) this.#soltar(id);
+            return;
+        }
+        if (!this.#tomar(id)) {
+            this.#log.debug({ sesion: id }, 'otra instancia tiene esta sesión: no la abro');
             return;
         }
         let c = this.#conexiones.get(id);
@@ -134,17 +212,21 @@ export class TejidoSesiones extends EventEmitter<{
                     for (const ext of archivos) fs.renameSync(base + ext, path.join(respaldo, 'auth.db' + ext));
                 }
             } catch (error) {
-                this.#db.soltarArriendo(id, this.#o.nodoId);
+                this.#soltar(id);
                 throw error;
             }
         }
         if (!c) {
             c = new ConexionSesion(id, this.#fabrica, this.#o.conexion);
             c.on('estado', (a, _de, motivo) => {
-                this.#db.actualizarSesion(id, { estado: a, ultimo_error: c!.ultimoError, sumarReconexion: a === 'reconectando' });
-                if (a === 'cerrada_sesion' || a === 'reemplazada' || a === 'bloqueada') this.#db.soltarArriendo(id, this.#o.nodoId);
+                if (this.#apagando) return; // el cierre general lo escribe soltarNodo() de una vez
+                // Un error de la base o de quien escucha no puede romper la máquina de estados de la conexión.
+                try {
+                    this.#anotarEstado(id, a, c!.ultimoError);
+                    if (a === 'cerrada_sesion' || a === 'reemplazada' || a === 'bloqueada') this.#soltar(id);
+                } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude anotar el estado'); }
                 this.#log.info({ sesion: id, estado: a, motivo }, 'estado de sesión');
-                this.emit('estado', id, a, motivo);
+                try { this.emit('estado', id, a, motivo); } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'falló un aviso de estado'); }
             });
             c.on('socket', (sock) => this.emit('socket', id, sock));
             this.#conexiones.set(id, c);
@@ -156,15 +238,61 @@ export class TejidoSesiones extends EventEmitter<{
         }
     }
 
-    #renovarArriendos(): void {
-        for (const [id, c] of this.#conexiones) {
-            if (c.estado === 'detenida' || c.estado === 'cerrada_sesion' || c.estado === 'reemplazada' || c.estado === 'bloqueada') continue;
-            if (!this.#db.tomarArriendo(id, this.#o.nodoId, this.#o.arriendoMs)) {
-                // Otro nodo se quedó con ella (por ejemplo tras una migración): esta instancia la suelta.
+    /** Latido del nodo: renueva todos los arriendos con una sola fila y revisa que ninguno se haya perdido. */
+    latir(): void {
+        const nodo = this.#o.nodoId;
+        this.#db.latido(nodo, this.#rol, this.#o.arriendoMs, this.#propias.size, this.#o.maxSesiones ?? 0);
+        if (this.#db.contarArriendos(nodo) !== this.#propias.size) {
+            const mias = new Set(this.#db.arriendosDe(nodo));
+            for (const id of [...this.#propias]) if (!mias.has(id)) {
+                // Otro nodo se quedó con ella (este estuvo congelado o fue migrada): aquí se suelta sin tocar su estado.
                 this.#log.warn({ sesion: id }, 'perdí el arriendo: cierro la sesión aquí');
-                c.detener('arriendo perdido');
+                this.#propias.delete(id);
+                this.#olvidar(id, 'arriendo perdido');
             }
+            for (const id of mias) if (!this.#propias.has(id)) this.#db.soltarArriendo(id, nodo);
         }
+        this.#ceder();
+        if (!this.pendientesDeArranque && (Date.now() - this.#ultimoReclamo >= this.#o.arriendoMs || this.#db.hayNodoCaido())) this.#reclamar();
+    }
+
+    /** Cierra la conexión y la quita de memoria sin cambiar lo que dice la base. */
+    #olvidar(id: string, motivo: string): void {
+        const c = this.#conexiones.get(id);
+        this.#porEscribir.delete(id);
+        if (!c) return;
+        this.#conexiones.delete(id);
+        c.removeAllListeners();
+        c.detener(motivo);
+    }
+
+    /** Si este nodo se pasó de su tope (vinculó sub-bots nuevos), entrega los sobrantes a nodos con cupo. */
+    #ceder(): void {
+        let sobran = this.#propias.size - this.#maximo;
+        if (sobran <= 0) return;
+        const cupo = this.#db.nodos().reduce((n, x) => n + (x.vivo && x.id !== this.#o.nodoId ? (x.maximo ? Math.max(0, x.maximo - x.sesiones) : Infinity) : 0), 0);
+        sobran = Math.min(sobran, cupo, 50);
+        for (const [id, c] of this.#conexiones) {
+            if (sobran <= 0) break;
+            if (id === 'principal' || c.estado !== 'abierta' || Date.now() - c.conectadaDesde < this.#o.arriendoMs) continue;
+            this.#olvidar(id, 'pasa a otro nodo');
+            this.#db.actualizarSesion(id, { estado: 'reconectando' });
+            this.#soltar(id);
+            sobran--;
+        }
+    }
+
+    /** Nodo vivo distinto de este que maneja la sesión (null = ninguno). */
+    nodoRemoto(id: string): string | null {
+        if (this.#propias.has(id)) return null;
+        const n = this.#db.nodoDe(id);
+        return n === this.#o.nodoId ? null : n;
+    }
+
+    /** ¿Está abierta, aquí o en otro nodo? */
+    estaAbierta(id: string): boolean {
+        if (this.conexion(id)?.estado === 'abierta') return true;
+        return this.#db.sesion(id)?.estado === 'abierta' && this.nodoRemoto(id) !== null;
     }
 
     /** ¿Se puede aceptar un sub-bot más? Depende de la presión medida, no de un número fijo. */
@@ -172,7 +300,7 @@ export class TejidoSesiones extends EventEmitter<{
         if (this.#apagando) return { ok: false, motivo: 'el servidor se está apagando' };
         const n = this.#gob.nivel;
         if (n === 'critica') return { ok: false, motivo: 'el servidor está al límite de memoria; intenta más tarde' };
-        if (n === 'alta' && this.#pendientes.length > 0) return { ok: false, motivo: 'el servidor está ocupado reconectando sesiones; intenta en unos minutos' };
+        if (n === 'alta' && this.pendientesDeArranque > 0) return { ok: false, motivo: 'el servidor está ocupado reconectando sesiones; intenta en unos minutos' };
         return { ok: true };
     }
 
@@ -183,7 +311,7 @@ export class TejidoSesiones extends EventEmitter<{
         const adm = this.admision();
         if (!adm.ok) throw new Rechazo('sin_capacidad', adm.motivo);
         let s = this.#db.sesionPorNumero(limpio);
-        if (s && (s.tipo === 'principal' || this.#conexiones.get(s.id)?.estado === 'abierta')) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
+        if (s && (s.tipo === 'principal' || this.estaAbierta(s.id))) throw new Rechazo('ya_vinculado', 'Ese número ya está conectado como bot.');
         if (s && (s.estado === 'bloqueada' || s.estado === 'reemplazada')) {
             throw new Rechazo('no_disponible', 'Sesión bloqueada o reemplazada. Revisa su estado en el panel.');
         }
@@ -200,6 +328,7 @@ export class TejidoSesiones extends EventEmitter<{
 
     /** Arranca la sesión (si hace falta) y pide el código de vinculación cuando el socket esté listo. */
     async pedirCodigo(id: string, numero: string, esperaMs = 20_000): Promise<string> {
+        this.volcarEstados(id);
         const anterior = this.#conexiones.get(id);
         const verificarAnterior = this.#db.sesion(id)?.estado === 'abierta';
         if (anterior?.estado === 'bloqueada' || anterior?.estado === 'reemplazada') {
@@ -253,7 +382,7 @@ export class TejidoSesiones extends EventEmitter<{
             // El próximo intento abrirá un socket nuevo sin borrar credenciales ni cortar una reconexión.
             if (c.estado === 'esperando_vinculo' && c.socket === socket) {
                 c.detener('falló la solicitud del código');
-                this.#db.soltarArriendo(id, this.#o.nodoId);
+                this.#soltar(id);
             }
             throw error;
         }
@@ -271,7 +400,7 @@ export class TejidoSesiones extends EventEmitter<{
         this.#db.auditar(actor, 'sesion.detener', id);
         this.#db.actualizarSesion(id, { activa: false, estado: 'detenida' });
         this.#conexiones.get(id)?.detener();
-        this.#db.soltarArriendo(id, this.#o.nodoId);
+        this.#soltar(id);
     }
 
     /** Borra la sesión y sus credenciales del disco. El número queda desvinculado de este bot. */
@@ -280,6 +409,8 @@ export class TejidoSesiones extends EventEmitter<{
         c?.detener('borrada');
         c?.removeAllListeners();
         this.#conexiones.delete(id);
+        this.#porEscribir.delete(id);
+        this.#propias.delete(id);
         this.#db.auditar(actor, 'sesion.borrar', id);
         this.#db.borrarSesion(id);
         for (const sufijo of ['.db', '.db-wal', '.db-shm']) {
@@ -293,12 +424,17 @@ export class TejidoSesiones extends EventEmitter<{
 
     /** Apagado ordenado: no arranca nada más, cierra todas y suelta los arriendos. */
     apagar(): void {
+        this.volcarEstados();
         this.#apagando = true;
+        clearTimeout(this.#relojEscribir);
         clearTimeout(this.#relojArranque);
         clearInterval(this.#relojArriendo);
-        for (const [id, c] of this.#conexiones) {
-            if (c.estado !== 'cerrada_sesion') c.detener('apagado del servidor');
-            this.#db.soltarArriendo(id, this.#o.nodoId);
+        for (const c of this.#conexiones.values()) {
+            c.removeAllListeners();
+            c.detener('apagado del servidor');
         }
+        this.#conexiones.clear();
+        this.#propias.clear();
+        this.#db.soltarNodo(this.#o.nodoId);
     }
 }

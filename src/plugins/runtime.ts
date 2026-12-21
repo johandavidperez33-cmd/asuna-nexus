@@ -89,6 +89,11 @@ export interface Servicios {
 }
 
 export interface Control {
+    /** Sub-bots de una persona, por número o LID (no depende de cuántos haya en total). */
+    subbotsDe(numeros: string[]): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string }[];
+    sesion(id: string): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string } | null;
+    /** Total de sub-bots guardados. */
+    totalSubbots(): number;
     sesiones(): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string }[];
     accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
     configSesion(id: string, cambios: Record<string, unknown>, actor: string): { ok: boolean; error?: string };
@@ -204,6 +209,12 @@ export class MotorPlugins {
         if (activo) { e.cuarentenaHasta = 0; e.erroresSeguidos = 0; }
         this.#db.guardarAjuste('plugins.apagados', [...this.#porId.values()].filter((x) => !x.activo).map((x) => x.registro.ficha.id));
         return true;
+    }
+
+    /** Vuelve a leer qué comandos están apagados (otro proceso pudo cambiarlos). */
+    recargarApagados(): void {
+        const apagados = new Set(this.#db.ajuste<string[]>('plugins.apagados', []));
+        for (const [id, e] of this.#porId) e.activo = !apagados.has(id);
     }
 
     /** Ejecuta el plugin (lo carga si es la primera vez) y anota métricas. Los errores se relanzan. */

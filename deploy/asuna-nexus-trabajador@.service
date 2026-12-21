@@ -1,0 +1,42 @@
+# Opcional: reparte los sub-bots en varios procesos de ESTE servidor (misma base de datos).
+# Uso: systemctl enable --now asuna-nexus-trabajador@1 asuna-nexus-trabajador@2
+[Unit]
+Description=Asuna Nexus 2.0 (trabajador %i de sub-bots)
+After=network-online.target asuna-nexus.service
+Wants=network-online.target
+# Si falla 5 veces en 2 minutos, systemd deja de reiniciarlo (evita bucles): revisa journalctl -u asuna-nexus
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=asuna
+Group=asuna
+WorkingDirectory=/opt/asuna-nexus
+EnvironmentFile=/etc/asuna-nexus/env
+# Van en ExecStart porque EnvironmentFile pisa a Environment. Cada trabajador necesita un NODO_ID distinto.
+ExecStart=/usr/bin/env NEXUS_ROL=trabajador NEXUS_NODO_ID=trabajador-%i /usr/local/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=1024 src/main.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+# Cada sesión usa unos 4 archivos (1 conexión + 3 de su bóveda)
+LimitNOFILE=1048576
+KillSignal=SIGTERM
+# Límite duro de memoria (el gobernador interno actúa antes, al 80 % y 95 % de NEXUS_PRESUPUESTO_MB)
+MemoryHigh=1800M
+MemoryMax=2G
+# Endurecimiento: sin privilegios extra y solo puede escribir en su carpeta de datos
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/asuna-nexus
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

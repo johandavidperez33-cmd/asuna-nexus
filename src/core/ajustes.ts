@@ -89,6 +89,16 @@ export class Ajustes {
         return this.#cache.get(id) ?? d.defecto;
     }
 
+    /** Relee la base (otro proceso pudo cambiar algo) y avisa solo si hubo cambios. */
+    recargar(): void {
+        const ids: string[] = [];
+        for (const d of CATALOGO) {
+            const v = this.#db.ajuste('cfg.' + d.id, d.defecto);
+            if (v !== this.#cache.get(d.id)) { this.#cache.set(d.id, v); ids.push(d.id); }
+        }
+        if (ids.length) for (const f of this.#oyentes) f(ids);
+    }
+
     alCambiar(fn: (ids: string[]) => void): void { this.#oyentes.push(fn); }
 
     /** Catálogo + valores para la app. Los secretos nunca salen: solo si están puestos. */

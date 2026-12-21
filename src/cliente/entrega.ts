@@ -49,8 +49,7 @@ type Privado = (numero: string, mensaje: Record<string, unknown>) => Promise<voi
 // reanuda la entrega a las cuentas que aún no han completado la activación.
 export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado, recienVinculado?: string) {
     const ahora = Date.now();
-    const sesiones = recienVinculado ? [{ id: recienVinculado }] : auth.db.sesionesActivas();
-    for (const { id } of sesiones) {
+    for (const id of recienVinculado ? [recienVinculado] : auth.db.clientesPorAvisar(!!apk)) {
         const c: ConAviso | null = auth.resolver(id);
         if (c?.fase !== 'pendiente' || c.entrega?.lista) continue;
         const documento = apk && (c.entrega?.veces ?? 0) < 3 && (c.entrega?.siguiente ?? 0) <= ahora;
@@ -114,7 +113,7 @@ export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, pri
     };
     n.sesiones.on('estado', alAbrir);
     const cancelar = () => { cerrado = true; n.sesiones.off('estado', alAbrir); };
-    const reloj = setInterval(procesar, 30_000);
+    const reloj = setInterval(() => { procesar().catch((e: Error) => console.warn('cliente_apk: ' + e.message)); }, 30_000);
     reloj.unref();
     return () => { cancelar(); nuevos.clear(); clearInterval(reloj); };
 }

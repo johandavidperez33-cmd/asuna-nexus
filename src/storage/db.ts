@@ -2,7 +2,7 @@
 // Un solo archivo para los datos del bot. Las credenciales de cada sesión van en su propio archivo
 // (lo maneja Baileys con useSqliteAuthState), para aislar sesiones y poder borrarlas una por una.
 
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -109,6 +109,19 @@ const MIGRACIONES: string[] = [
     CREATE TRIGGER limpiar_cliente AFTER DELETE ON sesiones BEGIN
         DELETE FROM datos WHERE ambito='cliente' AND clave=OLD.id;
     END;`,
+    // v7: varios procesos (nodos) con la misma base. Un solo latido por nodo renueva todos sus arriendos.
+    `CREATE TABLE nodos (
+        id TEXT PRIMARY KEY, rol TEXT NOT NULL, vence INTEGER NOT NULL,
+        sesiones INTEGER NOT NULL DEFAULT 0, maximo INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE TABLE ordenes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, nodo TEXT NOT NULL, sesion TEXT NOT NULL,
+        accion TEXT NOT NULL, detalle TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL, instante INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX ordenes_nodo ON ordenes(nodo, id);
+    CREATE INDEX arriendos_nodo ON arriendos(nodo);
+    CREATE INDEX sesiones_dueno ON sesiones(dueno);
+    CREATE INDEX clientes_pendientes ON datos(clave) WHERE ambito = 'cliente' AND json_extract(valor, '$.fase') = 'pendiente';`,
 ];
 
 export interface Dispositivo {
@@ -168,7 +181,19 @@ export class Almacen {
             PRAGMA foreign_keys = ON;
             PRAGMA busy_timeout = 5000;
             PRAGMA cache_size = -8000;
-            PRAGMA temp_store = MEMORY;`);
+            PRAGMA temp_store = MEMORY;
+            PRAGMA journal_size_limit = 67108864;`);
+        // Preparar una consulta cuesta más que ejecutarla: cada texto SQL se prepara una sola vez.
+        const preparar = this.db.prepare.bind(this.db);
+        const listas = new Map<string, StatementSync>();
+        this.db.prepare = (sql: string) => {
+            let st = listas.get(sql);
+            if (!st) {
+                if (listas.size >= 500) listas.delete(listas.keys().next().value!);
+                listas.set(sql, st = preparar(sql));
+            }
+            return st;
+        };
         this.#migrar();
     }
 
@@ -186,6 +211,10 @@ export class Almacen {
         return (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
     }
 
+    #oyentesDato = new Map<string, (clave: string | null) => void>();
+    /** Avisa cuando este proceso cambia un dato del ámbito (null = pudo cambiar cualquiera). */
+    alCambiarDato(ambito: string, fn: (clave: string | null) => void): void { this.#oyentesDato.set(ambito, fn); }
+
     transaccion<T>(fn: () => T): T {
         this.db.exec('BEGIN IMMEDIATE');
         try {
@@ -194,6 +223,7 @@ export class Almacen {
             return r;
         } catch (e) {
             this.db.exec('ROLLBACK');
+            for (const f of this.#oyentesDato.values()) f(null);
             throw e;
         }
     }
@@ -299,19 +329,43 @@ export class Almacen {
         return this.db.prepare('SELECT * FROM sesiones WHERE activa = 1 ORDER BY tipo = \'principal\' DESC, creada').all() as unknown as Sesion[];
     }
 
-    actualizarSesion(id: string, c: { estado?: string; ultimo_error?: string; activa?: boolean; sumarReconexion?: boolean; sumarMensajes?: number }): void {
+    idsSubbotsActivos(): string[] {
+        return (this.db.prepare("SELECT id FROM sesiones WHERE activa = 1 AND tipo = 'subbot'").all() as { id: string }[]).map((f) => f.id);
+    }
+
+    /** Sub-bots de una persona: por su número o por quien los creó (JID telefónico o LID). */
+    subbotsDe(numeros: string[]): Sesion[] {
+        const st = this.db.prepare(`SELECT * FROM sesiones WHERE tipo = 'subbot' AND (numero = ? OR dueno IN (?, ?, ?) OR (dueno > ? AND dueno < ?)) LIMIT 200`);
+        const r = new Map<string, Sesion>();
+        for (const n of numeros) if (n) for (const s of st.all(n, n, n + '@s.whatsapp.net', n + '@lid', n + ':', n + ';') as unknown as Sesion[]) r.set(s.id, s);
+        return [...r.values()];
+    }
+
+    /** Cuentas pendientes a las que ya les toca un envío (APK o aviso web). Índice parcial: no recorre todas las sesiones. */
+    clientesPorAvisar(conApk: boolean, limite = 50): string[] {
+        const t = Date.now(), v = (r: string) => `coalesce(json_extract(valor, '$.${r}'), 0)`;
+        return (this.db.prepare(`SELECT clave FROM datos INDEXED BY clientes_pendientes WHERE ambito = 'cliente' AND json_extract(valor, '$.fase') = 'pendiente'
+            AND ${v('entrega.lista')} = 0
+            AND ((? = 1 AND ${v('entrega.veces')} < 3 AND ${v('entrega.siguiente')} <= ?)
+                OR (${v('avisoWeb.lista')} = 0 AND ${v('avisoWeb.veces')} < 3 AND ${v('avisoWeb.siguiente')} <= ?))
+            AND EXISTS (SELECT 1 FROM sesiones s WHERE s.id = clave AND s.activa = 1) LIMIT ?`)
+            .all(conApk ? 1 : 0, t, t, limite) as { clave: string }[]).map((f) => f.clave);
+    }
+
+    actualizarSesion(id: string, c: { estado?: string; ultimo_error?: string; activa?: boolean; sumarReconexion?: boolean | number; sumarMensajes?: number }): void {
         const sets = ['actualizada = ?'];
         const vals: SQLInputValue[] = [Date.now()];
         if (c.estado !== undefined) { sets.push('estado = ?'); vals.push(c.estado); }
         if (c.ultimo_error !== undefined) { sets.push('ultimo_error = ?'); vals.push(c.ultimo_error.slice(0, 300)); }
         if (c.activa !== undefined) { sets.push('activa = ?'); vals.push(c.activa ? 1 : 0); }
-        if (c.sumarReconexion) sets.push('reconexiones = reconexiones + 1');
+        if (c.sumarReconexion) { sets.push('reconexiones = reconexiones + ?'); vals.push(Number(c.sumarReconexion)); }
         if (c.sumarMensajes) { sets.push('mensajes = mensajes + ?'); vals.push(c.sumarMensajes); }
         this.db.prepare(`UPDATE sesiones SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
     }
 
     borrarSesion(id: string): void {
         this.db.prepare('DELETE FROM sesiones WHERE id = ?').run(id);
+        this.#oyentesDato.get('cliente')?.(id);
     }
 
     contarSesiones(): { tipo: string; estado: string; n: number }[] {
@@ -337,8 +391,102 @@ export class Almacen {
         const t = Date.now();
         const r = this.db.prepare(`INSERT INTO arriendos(sesion, nodo, vence) VALUES(?, ?, ?)
             ON CONFLICT(sesion) DO UPDATE SET nodo = excluded.nodo, vence = excluded.vence
-            WHERE arriendos.nodo = excluded.nodo OR arriendos.vence < ?`).run(sesion, nodo, t + duracionMs, t);
+            WHERE arriendos.nodo = excluded.nodo OR (arriendos.vence < ?
+                AND NOT EXISTS (SELECT 1 FROM nodos n WHERE n.id = arriendos.nodo AND n.vence >= ?))`).run(sesion, nodo, t + duracionMs, t, t);
         return Number(r.changes) > 0;
+    }
+
+    /** Un arriendo vale mientras lata su nodo: esta única fila renueva los de miles de sesiones. */
+    latido(nodo: string, rol: string, duracionMs: number, sesiones: number, maximo: number): void {
+        this.db.prepare(`INSERT INTO nodos(id, rol, vence, sesiones, maximo) VALUES(?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+            rol = excluded.rol, vence = excluded.vence, sesiones = excluded.sesiones, maximo = excluded.maximo`)
+            .run(nodo, rol, Date.now() + duracionMs, sesiones, maximo);
+    }
+
+    nodos(): { id: string; rol: string; vence: number; sesiones: number; maximo: number; vivo: boolean }[] {
+        const t = Date.now();
+        return (this.db.prepare('SELECT * FROM nodos ORDER BY id LIMIT 1000').all() as unknown as { id: string; rol: string; vence: number; sesiones: number; maximo: number }[])
+            .map((n) => ({ ...n, vivo: n.vence >= t }));
+    }
+
+    /** ¿Hay algún nodo que dejó de latir con sesiones a su nombre? De paso borra los que ya no tienen ninguna. */
+    hayNodoCaido(): boolean {
+        const t = Date.now();
+        const caidos = this.db.prepare('SELECT id FROM nodos WHERE vence < ?').all(t) as { id: string }[];
+        let hay = false;
+        for (const { id } of caidos) {
+            if (this.contarArriendos(id)) hay = true;
+            else this.db.prepare('DELETE FROM nodos WHERE id = ? AND vence < ?').run(id, t);
+        }
+        return hay;
+    }
+
+    contarArriendos(nodo: string): number {
+        return (this.db.prepare('SELECT COUNT(*) AS n FROM arriendos WHERE nodo = ?').get(nodo) as { n: number }).n;
+    }
+
+    arriendosDe(nodo: string): string[] {
+        return (this.db.prepare('SELECT sesion FROM arriendos WHERE nodo = ?').all(nodo) as { sesion: string }[]).map((f) => f.sesion);
+    }
+
+    /** Nodo vivo que maneja la sesión ahora mismo (null = ninguno). */
+    nodoDe(sesion: string): string | null {
+        const t = Date.now();
+        const f = this.db.prepare(`SELECT a.nodo FROM arriendos a LEFT JOIN nodos n ON n.id = a.nodo
+            WHERE a.sesion = ? AND (a.vence >= ? OR n.vence >= ?)`).get(sesion, t, t) as { nodo: string } | undefined;
+        return f?.nodo ?? null;
+    }
+
+    /**
+     * Toma de una vez hasta `limite` sesiones sin nodo vivo (el principal primero) y devuelve sus ids.
+     * `inicial`: también las detenidas o a medio vincular, como al encender el servidor.
+     */
+    reclamarSesiones(nodo: string, duracionMs: number, limite: number, o: { inicial: boolean; principal: boolean }): string[] {
+        const t = Date.now();
+        const estados = o.inicial ? "NOT (s.tipo = 'subbot' AND s.estado = 'cerrada_sesion')"
+            : "s.estado IN ('abierta', 'conectando', 'reconectando', 'cuarentena')";
+        const propias = o.inicial ? 'a.nodo = ? OR' : '? IS NULL OR';
+        return this.transaccion(() => {
+            const ids = (this.db.prepare(`SELECT s.id FROM sesiones s LEFT JOIN arriendos a ON a.sesion = s.id LEFT JOIN nodos n ON n.id = a.nodo
+                WHERE s.activa = 1 AND ${estados} ${o.principal ? '' : "AND s.tipo <> 'principal'"}
+                    AND (a.sesion IS NULL OR ${propias} (a.vence < ? AND (n.id IS NULL OR n.vence < ?)))
+                ORDER BY s.tipo = 'principal' DESC, s.creada LIMIT ?`).all(nodo, t, t, limite) as { id: string }[]).map((f) => f.id);
+            const tomar = this.db.prepare(`INSERT INTO arriendos(sesion, nodo, vence) VALUES(?, ?, ?)
+                ON CONFLICT(sesion) DO UPDATE SET nodo = excluded.nodo, vence = excluded.vence`);
+            for (const id of ids) tomar.run(id, nodo, t + duracionMs);
+            return ids;
+        });
+    }
+
+    /** Apagado ordenado de un nodo: suelta todo en dos sentencias; otro nodo (o este al volver) las retoma. */
+    soltarNodo(nodo: string): void {
+        this.transaccion(() => {
+            this.db.prepare(`UPDATE sesiones SET estado = 'reconectando', actualizada = ? WHERE estado IN ('abierta', 'conectando')
+                AND id IN (SELECT sesion FROM arriendos WHERE nodo = ?)`).run(Date.now(), nodo);
+            this.db.prepare('DELETE FROM arriendos WHERE nodo = ?').run(nodo);
+            this.db.prepare('DELETE FROM nodos WHERE id = ?').run(nodo);
+        });
+    }
+
+    // ── Órdenes entre nodos ──────────────────────────────────
+    ordenar(nodo: string, sesion: string, accion: string, actor: string, detalle = ''): void {
+        this.db.prepare('INSERT INTO ordenes(nodo, sesion, accion, detalle, actor, instante) VALUES(?, ?, ?, ?, ?, ?)').run(nodo, sesion, accion, detalle, actor, Date.now());
+    }
+
+    /** Entrega (y borra) las órdenes para este nodo. Las de más de 10 minutos ya no se ejecutan. */
+    tomarOrdenes(nodo: string): { sesion: string; accion: string; detalle: string; actor: string }[] {
+        if (!this.db.prepare('SELECT 1 FROM ordenes WHERE nodo = ? LIMIT 1').get(nodo)) return [];
+        const filas = this.db.prepare('DELETE FROM ordenes WHERE nodo = ? RETURNING id, sesion, accion, detalle, actor, instante').all(nodo) as
+            { id: number; sesion: string; accion: string; detalle: string; actor: string; instante: number }[];
+        return filas.filter((f) => f.instante > Date.now() - 600_000).sort((a, b) => a.id - b.id);
+    }
+
+    /** Sube cada vez que cambia la configuración, para que los demás procesos la vuelvan a leer. */
+    versionConfig(): number { return this.ajuste<number>('config.version', 0); }
+    subirVersionConfig(): number {
+        const v = this.versionConfig() + 1;
+        this.guardarAjuste('config.version', v);
+        return v;
     }
 
     soltarArriendo(sesion: string, nodo: string): void {
@@ -442,10 +590,12 @@ export class Almacen {
     guardarDato(ambito: string, clave: string, valor: unknown): void {
         this.db.prepare(`INSERT INTO datos(ambito, clave, valor, actualizado) VALUES(?, ?, ?, ?)
             ON CONFLICT(ambito, clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).run(ambito, clave, JSON.stringify(valor), Date.now());
+        this.#oyentesDato.get(ambito)?.(clave);
     }
 
     borrarDato(ambito: string, clave: string): void {
         this.db.prepare('DELETE FROM datos WHERE ambito = ? AND clave = ?').run(ambito, clave);
+        this.#oyentesDato.get(ambito)?.(clave);
     }
 
     /** Todos los registros de un ámbito (por ejemplo, los anuncios del mercado). Máx. 500. */

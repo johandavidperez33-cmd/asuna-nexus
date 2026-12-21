@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, createHmac, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { CacheLRU } from '../core/cache.ts';
 import type { Almacen } from '../storage/db.ts';
 
 export type Preferencias = {
@@ -14,6 +15,27 @@ export interface Cuenta {
     general?: Preferencias; grupos?: Record<string, Preferencias>;
 }
 export const cuenta = (db: Almacen, id: string) => db.dato<Cuenta|null>('cliente', id, null);
+const FRESCO_MS = 2_000;
+type Lectura = { valor: Cuenta | null; hasta: number };
+const lecturas = new WeakMap<Almacen, CacheLRU<string, Lectura>>();
+/**
+ * Cuenta SOLO PARA LEER, para lo que se consulta en cada mensaje: sin fotos y compartida (no modificar).
+ * Los cambios de este proceso se ven al instante; los de otro nodo, en máximo 2 segundos.
+ */
+export function cuentaLectura(db: Almacen, id: string): Cuenta | null {
+    let c = lecturas.get(db);
+    if (!c) {
+        const nueva = c = new CacheLRU<string, Lectura>({ max: 20_000 });
+        lecturas.set(db, nueva);
+        db.alCambiarDato('cliente', (clave) => { if (clave === null) nueva.clear(); else nueva.delete(clave); });
+    }
+    const ya = c.get(id), ahora = Date.now();
+    if (ya && ya.hasta > ahora) return ya.valor;
+    const valor = cuenta(db, id);
+    if (valor?.grupos) for (const p of Object.values(valor.grupos)) { delete p.fotoEntrada; delete p.fotoSalida; }
+    c.set(id, { valor, hasta: ahora + FRESCO_MS });
+    return valor;
+}
 export function revocar(db: Almacen, id: string) {
     const c = cuenta(db,id);
     if (c) db.guardarDato('cliente',id,{numero:c.numero,dueno:c.dueno,fase:'revocada'});

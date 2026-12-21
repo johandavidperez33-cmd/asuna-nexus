@@ -27,9 +27,13 @@ const nexus = new Nexus(cfg, fabrica, REGISTROS, log, { descargador: descargador
 const puerta = new PuertaAdmin(nexus, cfg.admin, log.child({ modulo: 'admin' }));
 
 nexus.iniciar();
-const movil=process.env.CLAVE_CLIENTE ? cliente(nexus,process.env.CLAVE_CLIENTE).listen(8788,"127.0.0.1") : undefined;
-const puerto = await puerta.escuchar();
-log.info({ host: cfg.admin.host, puerto }, 'API de administración escuchando');
+// Un trabajador solo atiende sub-bots: las APIs y el bot principal viven en el proceso completo.
+const trabajador = cfg.rol === 'trabajador';
+const movil=!trabajador && process.env.CLAVE_CLIENTE ? cliente(nexus,process.env.CLAVE_CLIENTE).listen(8788,"127.0.0.1") : undefined;
+if (!trabajador) {
+    const puerto = await puerta.escuchar();
+    log.info({ host: cfg.admin.host, puerto }, 'API de administración escuchando');
+}
 
 let apagando = false;
 async function apagar(senal: string): Promise<void> {
