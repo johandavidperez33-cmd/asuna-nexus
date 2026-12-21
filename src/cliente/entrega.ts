@@ -100,10 +100,11 @@ export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, priva
 
 const actualizacion = `📲 *Asuna Nexus · Hay una app nueva para tu bot*
 
-1. Si tienes la app anterior, *desinstálala primero* (solo esta vez).
-2. Descarga Asuna.apk de este chat, ábrelo y toca *Instalar*.
-3. ¿Ya tenías cuenta? Entra con tu número y tu PIN. ¿No tenías? Toca *Crear cuenta*; el código llega a este mismo chat.
+1. Descarga Asuna.apk de este chat, ábrelo y toca *Instalar*. Se instala encima de la que tienes.
+2. Si Android dice que no se puede instalar, tienes una muy vieja: desinstálala e inténtalo otra vez.
+3. Entra con tu número y tu PIN. ¿No tienes cuenta? Toca *Crear cuenta*; el código llega a este mismo chat.
 
+🔑 Ahora puedes cambiar tu PIN si lo olvidas, y la app te avisa cuando haya otra versión.
 🤖 Tu bot sigue funcionando igual y no pierdes nada.
 🍎 En iPhone usa https://asunabot.com/cliente/
 🔐 Nunca compartas tu PIN ni tus códigos.`;
