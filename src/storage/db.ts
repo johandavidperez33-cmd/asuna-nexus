@@ -5,6 +5,7 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { cambiarIdentidad, fusionarJuego } from './fusion.ts';
 
 // Migraciones versionadas: nunca se edita una ya publicada, solo se agregan nuevas al final.
 const MIGRACIONES: string[] = [
@@ -122,6 +123,11 @@ const MIGRACIONES: string[] = [
     CREATE INDEX arriendos_nodo ON arriendos(nodo);
     CREATE INDEX sesiones_dueno ON sesiones(dueno);
     CREATE INDEX clientes_pendientes ON datos(clave) WHERE ambito = 'cliente' AND json_extract(valor, '$.fase') = 'pendiente';`,
+    // v8: una sola cuenta por persona. Qué número real hay detrás de cada número oculto (LID).
+    `CREATE TABLE identidades (lid TEXT PRIMARY KEY, pn TEXT NOT NULL) STRICT, WITHOUT ROWID;
+    CREATE INDEX usuarios_ocultos ON usuarios(jid) WHERE substr(jid, -4) = '@lid';
+    CREATE INDEX juego_ocultos ON datos(clave) WHERE ambito = 'u' AND substr(clave, -4) = '@lid';
+    CREATE INDEX actividad_jid ON actividad(jid);`,
 ];
 
 export interface Dispositivo {
@@ -251,14 +257,93 @@ export class Almacen {
         this.db.prepare(`INSERT INTO usuarios(jid, nombre, creado, visto, mensajes) VALUES(?, ?, ?, ?, 1)
             ON CONFLICT(jid) DO UPDATE SET visto = excluded.visto, mensajes = mensajes + 1,
             nombre = CASE WHEN excluded.nombre <> '' THEN excluded.nombre ELSE nombre END`)
-            .run(jid, nombre.slice(0, 60), t, t);
+            .run(this.persona(jid), nombre.slice(0, 60), t, t);
     }
 
-    /** Mismo usuario visto antes con LID: su fila pasa a su número, si el número aún no tenía fila. */
-    unirLid(lid: string, pn: string): void {
-        this.db.prepare('UPDATE usuarios SET jid = ? WHERE jid = ? AND NOT EXISTS (SELECT 1 FROM usuarios WHERE jid = ?)').run(pn, lid, pn);
-        // Si ya había fila con su número y el Owner se eligió con el LID, el permiso pasa a su número (y queda en un solo sitio).
-        if (Number(this.db.prepare("UPDATE usuarios SET rol = 'usuario' WHERE jid = ? AND rol = 'owner'").run(lid).changes)) this.actualizarUsuario(pn, { rol: 'owner' });
+    /** La cuenta de esa persona: su número real si ya se conoce; si no, el mismo identificador. */
+    persona(jid: string): string {
+        if (!jid.endsWith('@lid')) return jid;
+        const lid = jid.replace(/:\d+@/, '@');
+        return (this.db.prepare('SELECT pn FROM identidades WHERE lid = ?').get(lid) as { pn: string } | undefined)?.pn ?? lid;
+    }
+
+    /** Lo mismo dentro de una clave guardada ("123@lid" o "123@lid|456@s.whatsapp.net"). */
+    #clave(clave: string): string {
+        return clave.includes('@lid') ? clave.split('|').map((p) => this.persona(p)).join('|') : clave;
+    }
+
+    /** Cuentas que siguen con número oculto (para buscarles el real). */
+    ocultos(limite = 1_000): string[] {
+        return (this.db.prepare(`SELECT jid FROM usuarios WHERE substr(jid, -4) = '@lid'
+            UNION SELECT clave FROM datos WHERE ambito = 'u' AND substr(clave, -4) = '@lid' LIMIT ?`).all(limite) as { jid: string }[]).map((f) => f.jid);
+    }
+
+    /**
+     * Recuerda de quién es cada LID y une sus dos cuentas en la del número real: dinero, banco, inventario,
+     * colecciones, actividad, pareja, clan… Todo o nada. Repetirlo no cambia nada.
+     */
+    unirIdentidades(parejas: [lid: string, pn: string][]): number {
+        const nuevas = parejas.filter(([lid, pn]) => lid.endsWith('@lid') && pn.endsWith('@s.whatsapp.net')
+            && (this.db.prepare('SELECT pn FROM identidades WHERE lid = ?').get(lid) as { pn: string } | undefined)?.pn !== pn);
+        if (!nuevas.length) return 0;
+        let unidas = 0;
+        this.transaccion(() => {
+            for (const [lid, pn] of nuevas) {
+                if (this.#unir(lid, pn)) unidas++;
+                this.db.prepare('INSERT INTO identidades(lid, pn) VALUES(?, ?) ON CONFLICT(lid) DO UPDATE SET pn = excluded.pn').run(lid, pn);
+            }
+        });
+        return unidas;
+    }
+
+    #unir(lid: string, pn: string): boolean {
+        const fila = (j: string) => this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(j) as Usuario | undefined;
+        const crudo = (ambito: string, clave: string) => (this.db.prepare('SELECT valor FROM datos WHERE ambito = ? AND clave = ?').get(ambito, clave) as { valor: string } | undefined)?.valor;
+        const poner = (ambito: string, clave: string, valor: unknown) => {
+            this.db.prepare(`INSERT INTO datos(ambito, clave, valor, actualizado) VALUES(?, ?, ?, ?)
+                ON CONFLICT(ambito, clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).run(ambito, clave, JSON.stringify(valor), Date.now());
+        };
+        const quitar = (ambito: string, clave: string) => { this.db.prepare('DELETE FROM datos WHERE ambito = ? AND clave = ?').run(ambito, clave); };
+
+        const a = fila(lid), b = fila(pn);
+        if (a && !b) this.db.prepare('UPDATE usuarios SET jid = ? WHERE jid = ?').run(pn, lid);
+        else if (a && b) {
+            const rango = ['usuario', 'moderador', 'admin', 'owner'];
+            this.db.prepare(`UPDATE usuarios SET monedas = CAST(? AS REAL), mensajes = ?, creado = ?, visto = ?, nombre = ?, activo = ?, rol = ? WHERE jid = ?`).run(
+                String(Math.min(a.monedas + b.monedas, Number.MAX_VALUE)), a.mensajes + b.mensajes, Math.min(a.creado, b.creado), Math.max(a.visto, b.visto),
+                (a.visto > b.visto ? a.nombre || b.nombre : b.nombre || a.nombre), a.activo && b.activo ? 1 : 0,
+                rango[Math.max(rango.indexOf(a.rol), rango.indexOf(b.rol))]!, pn);
+            this.db.prepare('DELETE FROM usuarios WHERE jid = ?').run(lid);
+            this.auditar('sistema', 'usuario.unir', pn, `$${a.monedas} + $${b.monedas}`);
+        }
+        const juego = crudo('u', lid);
+        if (juego !== undefined) {
+            const real = crudo('u', pn);
+            poner('u', pn, real === undefined ? JSON.parse(juego) : fusionarJuego(JSON.parse(juego), JSON.parse(real)));
+            quitar('u', lid);
+        }
+        // Menciones de esa persona en lo demás. Los datos de otros jugadores solo se miran si ella usó el bot.
+        const conocido = !!a || juego !== undefined;
+        const ambitos = conocido ? ['advertencias', 'temporada', 'u', 'pareja', 'clan', 'clanes', 'mercado', 'codigos', 'polla', 'wordle', 'mayor18', 'sr', 'packNombre', 'equipo'] : this.db.prepare('SELECT 1 FROM actividad WHERE jid = ?').get(lid) ? ['advertencias', 'temporada'] : ['advertencias'];
+        for (const ambito of ambitos) {
+            const filas = this.db.prepare('SELECT clave, valor FROM datos WHERE ambito = ? AND (instr(valor, ?) OR instr(clave, ?))').all(ambito, lid, lid) as { clave: string; valor: string }[];
+            for (const f of filas) {
+                let clave = String(cambiarIdentidad(f.clave, lid, pn));
+                if (ambito === 'pareja') clave = clave.split('|').sort().join('|');
+                const valor = cambiarIdentidad(JSON.parse(f.valor), lid, pn);
+                if (clave === f.clave) { poner(ambito, clave, valor); continue; }
+                const previo = crudo(ambito, clave);
+                if (previo === undefined) poner(ambito, clave, valor);
+                else if (ambito === 'pareja') { const p = JSON.parse(previo) as { banco: number }; poner(ambito, clave, { ...(valor as object), ...p, banco: p.banco + (valor as { banco: number }).banco }); }
+                quitar(ambito, f.clave);
+            }
+        }
+        this.db.prepare(`INSERT INTO actividad(grupo, jid, mensajes, ultimo, semana, semana_id) SELECT grupo, ?, mensajes, ultimo, semana, semana_id FROM actividad WHERE jid = ?
+            ON CONFLICT(grupo, jid) DO UPDATE SET mensajes = mensajes + excluded.mensajes, ultimo = MAX(ultimo, excluded.ultimo),
+            semana = CASE WHEN semana_id = excluded.semana_id THEN semana + excluded.semana WHEN semana_id > excluded.semana_id THEN semana ELSE excluded.semana END,
+            semana_id = MAX(semana_id, excluded.semana_id)`).run(pn, lid);
+        this.db.prepare('DELETE FROM actividad WHERE jid = ?').run(lid);
+        return conocido;
     }
 
     /** Owners elegidos en la app. */
@@ -267,13 +352,13 @@ export class Almacen {
     }
 
     usuario(jid: string): Usuario | undefined {
-        return this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(jid) as Usuario | undefined;
+        return this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(this.persona(jid)) as Usuario | undefined;
     }
 
     /** Pone el saldo exacto (solo el Owner desde la app, p. ej. para quitarle el infinito a alguien). */
     fijarMonedas(jid: string, monedas: number): void {
         // Se pasa como texto y SQLite lo convierte: así caben números gigantes (un entero normal se desborda)
-        this.db.prepare('UPDATE usuarios SET monedas = CAST(? AS REAL) WHERE jid = ?').run(String(Math.max(0, Math.min(Math.floor(monedas), Number.MAX_VALUE))), jid);
+        this.db.prepare('UPDATE usuarios SET monedas = CAST(? AS REAL) WHERE jid = ?').run(String(Math.max(0, Math.min(Math.floor(monedas), Number.MAX_VALUE))), this.persona(jid));
     }
 
     /** Suma (o resta, si es negativo) monedas sin dejar el saldo bajo cero. Devuelve el saldo o null si no alcanza. */
@@ -286,7 +371,7 @@ export class Almacen {
         const f = this.db.prepare(`UPDATE usuarios SET monedas = CASE WHEN monedas >= CAST(?1 AS REAL) THEN CAST(?1 AS REAL)
                 ELSE MIN(monedas + CAST(?2 AS REAL), CAST(?1 AS REAL)) END
             WHERE jid = ?3 AND (monedas >= CAST(?1 AS REAL) OR monedas + CAST(?2 AS REAL) >= 0) RETURNING monedas`)
-            .get(String(tope), String(cantidad), jid) as { monedas: number } | undefined;
+            .get(String(tope), String(cantidad), this.persona(jid)) as { monedas: number } | undefined;
         return f ? f.monedas : null;
     }
 
@@ -296,7 +381,7 @@ export class Almacen {
         if (cambios.rol) { sets.push('rol = ?'); vals.push(cambios.rol); }
         if (cambios.activo !== undefined) { sets.push('activo = ?'); vals.push(cambios.activo ? 1 : 0); }
         if (!sets.length) return false;
-        const r = this.db.prepare(`UPDATE usuarios SET ${sets.join(', ')} WHERE jid = ?`).run(...vals, jid);
+        const r = this.db.prepare(`UPDATE usuarios SET ${sets.join(', ')} WHERE jid = ?`).run(...vals, this.persona(jid));
         return Number(r.changes) > 0;
     }
 
@@ -589,19 +674,19 @@ export class Almacen {
 
     // ── Datos de juegos (JSON) ───────────────────────────────
     dato<T>(ambito: string, clave: string, defecto: T): T {
-        const f = this.db.prepare('SELECT valor FROM datos WHERE ambito = ? AND clave = ?').get(ambito, clave) as { valor: string } | undefined;
+        const f = this.db.prepare('SELECT valor FROM datos WHERE ambito = ? AND clave = ?').get(ambito, this.#clave(clave)) as { valor: string } | undefined;
         if (!f) return defecto;
         try { return JSON.parse(f.valor) as T; } catch { return defecto; }
     }
 
     guardarDato(ambito: string, clave: string, valor: unknown): void {
         this.db.prepare(`INSERT INTO datos(ambito, clave, valor, actualizado) VALUES(?, ?, ?, ?)
-            ON CONFLICT(ambito, clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).run(ambito, clave, JSON.stringify(valor), Date.now());
+            ON CONFLICT(ambito, clave) DO UPDATE SET valor = excluded.valor, actualizado = excluded.actualizado`).run(ambito, this.#clave(clave), JSON.stringify(valor), Date.now());
         this.#oyentesDato.get(ambito)?.(clave);
     }
 
     borrarDato(ambito: string, clave: string): void {
-        this.db.prepare('DELETE FROM datos WHERE ambito = ? AND clave = ?').run(ambito, clave);
+        this.db.prepare('DELETE FROM datos WHERE ambito = ? AND clave = ?').run(ambito, this.#clave(clave));
         this.#oyentesDato.get(ambito)?.(clave);
     }
 
@@ -627,7 +712,7 @@ export class Almacen {
             ON CONFLICT(grupo, jid) DO UPDATE SET mensajes = mensajes + excluded.mensajes, ultimo = excluded.ultimo,
             semana = CASE WHEN semana_id = excluded.semana_id THEN semana + excluded.semana ELSE excluded.semana END,
             semana_id = excluded.semana_id`);
-        this.transaccion(() => { for (const f of lote) st.run(f.grupo, f.jid, f.n, f.ultimo, f.n, semanaId); });
+        this.transaccion(() => { for (const f of lote) st.run(f.grupo, this.persona(f.jid), f.n, f.ultimo, f.n, semanaId); });
     }
 
     actividad(grupo: string, orden: 'mensajes' | 'semana' | 'ultimo', limite = 10, semanaId = 0, asc = false): { jid: string; mensajes: number; ultimo: number; semana: number }[] {
@@ -641,7 +726,7 @@ export class Almacen {
     }
 
     actividadDe(grupo: string, jid: string): { mensajes: number; ultimo: number; semana: number; semana_id: number } | undefined {
-        return this.db.prepare('SELECT mensajes, ultimo, semana, semana_id FROM actividad WHERE grupo = ? AND jid = ?').get(grupo, jid) as
+        return this.db.prepare('SELECT mensajes, ultimo, semana, semana_id FROM actividad WHERE grupo = ? AND jid = ?').get(grupo, this.persona(jid)) as
             { mensajes: number; ultimo: number; semana: number; semana_id: number } | undefined;
     }
 
@@ -656,7 +741,7 @@ export class Almacen {
         if (!jids.length) return [];
         const out: { jid: string; nombre: string; monedas: number }[] = [];
         const st = this.db.prepare('SELECT jid, nombre, monedas FROM usuarios WHERE jid = ?');
-        for (const j of jids.slice(0, 2000)) { const f = st.get(j) as { jid: string; nombre: string; monedas: number } | undefined; if (f) out.push(f); }
+        for (const j of new Set(jids.slice(0, 2000).map((x) => this.persona(x)))) { const f = st.get(j) as { jid: string; nombre: string; monedas: number } | undefined; if (f) out.push(f); }
         return out.sort((a, b) => b.monedas - a.monedas).slice(0, limite);
     }
 

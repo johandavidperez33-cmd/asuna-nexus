@@ -689,7 +689,7 @@ export class Nexus implements Nucleo {
     /** Dar (o quitar, si es negativo) dinero a un usuario desde la app. Si es un número nuevo, se crea. */
     darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null {
         const d = destino.trim();
-        const jid = d.includes('@') ? d : `${d.replace(/\D/g, '')}@s.whatsapp.net`;
+        const jid = this.db.persona(d.includes('@') ? d : `${d.replace(/\D/g, '')}@s.whatsapp.net`);
         if (!/^[\w.:-]{3,80}@[\w.]{3,40}$/.test(jid)) return null;
         if (!this.db.usuario(jid)) {
             if (cantidad < 0) return null;
@@ -747,6 +747,7 @@ export class Nexus implements Nucleo {
         const sock = this.sesiones.conexion(sesionId)?.socket as unknown as { groupFetchAllParticipating?: () => Promise<Record<string, { id: string; subject?: string; size?: number; participants?: unknown[] }>> } | undefined;
         if (!sock?.groupFetchAllParticipating) throw new Error('El bot no está conectado');
         const todos = await sock.groupFetchAllParticipating();
+        await this.mensajes.unirOcultos(sock as unknown as EnvioMinimo, Object.values(todos));
         const lista = Object.values(todos).map((g) => ({ jid: g.id, nombre: (g.subject ?? '').slice(0, 100), miembros: g.size ?? g.participants?.length ?? 0 }));
         // Cada bot guarda SUS grupos (la app los muestra por bot). El principal además llena la tabla de grupos.
         this.db.guardarDato('gruposbot', sesionId, lista.slice(0, 2_000));

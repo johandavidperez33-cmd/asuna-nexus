@@ -280,7 +280,7 @@ export class MotorMensajes {
         }
         if (!propio && esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
-            if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
+            if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, this.#pnYa(msg.key.participant, msg.key.participantAlt)); }
         }
         const cfg = this.configSesion(sesionId);
         const prefijos = cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos;
@@ -615,12 +615,14 @@ export class MotorMensajes {
         const clave = `r|${chat}|${msg.key.id ?? ''}`;
         if (this.#vistos.has(clave)) return; // otro bot del grupo ya la tomó
         this.#vistos.set(clave, true);
-        const remitente = (chat.endsWith('@g.us') ? msg.key.participant : chat) ?? '';
+        // La misma cuenta que en los comandos: así el premio de un juego llega a donde se ve en #balance.
+        const enGrupo = chat.endsWith('@g.us');
+        const remitente = this.#pnYa((enGrupo ? msg.key.participant : chat) ?? '', enGrupo ? msg.key.participantAlt : msg.key.remoteJidAlt);
         if (!this.#dentroDelLimite(remitente)) return;
         const ci = contexto(msg.message);
         const r: Respuesta = {
             texto: texto.slice(0, 200), remitente, nombre: msg.pushName ?? '', citadoId: ci?.stanzaId ? String(ci.stanzaId) : null,
-            menciones: (ci?.mentionedJid ?? []) as string[],
+            menciones: ((ci?.mentionedJid ?? []) as string[]).map((j) => this.#pnYa(j)),
             responder: async (t, menciones = []) => { await sock.sendMessage(chat, { text: t, mentions: menciones }, { quoted: msg }); },
             enviar: async (c) => { await sock.sendMessage(chat, c, { quoted: msg }); },
         };
@@ -714,15 +716,52 @@ export class MotorMensajes {
         return true;
     }
 
-    #aprender(lid: string, pn: string): void {
-        if (this.#lidPn.get(lid) === pn) return;
-        this.#lidPn.set(lid, pn);
-        try { this.#db.unirLid(lid + '@lid', pn); } catch { /* no frena el mensaje */ }
-        if (this.#ownersExtra.has(lid + '@lid')) this.recargarOwners(); // se eligió con su LID: su fila ya pasó a su número
-        if (this.#esOwner(pn) && this.#lidOwner.get(lid) !== pn) {
-            this.#lidOwner.set(lid, pn);
-            try { this.#db.guardarDato('identidad', 'owners', Object.fromEntries(this.#lidOwner)); } catch { /* sigue en memoria */ }
+    /** LID -> número, dicho por WhatsApp: se recuerda y las dos cuentas de esa persona quedan en una. */
+    #aprender(lid: string, pn: string): void { this.#aprenderVarios([[lid, pn]]); }
+
+    #aprenderVarios(todas: [lid: string, pn: string][]): void {
+        const nuevas = todas.filter(([lid, pn]) => this.#lidPn.get(lid) !== pn);
+        if (!nuevas.length) return;
+        for (const [lid, pn] of nuevas) this.#lidPn.set(lid, pn);
+        try {
+            const n = this.#db.unirIdentidades(nuevas.map(([lid, pn]) => [lid + '@lid', pn]));
+            if (n) this.#log.info({ cuentas: n }, 'cuentas con número oculto unidas a su número');
+        } catch (e) {
+            for (const [lid] of nuevas) this.#lidPn.delete(lid); // se reintenta con el próximo mensaje
+            this.#log.error({ err: (e as Error).message }, 'no pude unir las cuentas de una persona');
         }
+        if (nuevas.some(([lid]) => this.#ownersExtra.has(lid + '@lid'))) this.recargarOwners(); // se eligió con su LID
+        let owner = false;
+        for (const [lid, pn] of nuevas) if (this.#esOwner(pn) && this.#lidOwner.get(lid) !== pn) { this.#lidOwner.set(lid, pn); owner = true; }
+        if (owner) try { this.#db.guardarDato('identidad', 'owners', Object.fromEntries(this.#lidOwner)); } catch { /* sigue en memoria */ }
+    }
+
+    /** Busca en lo que esta sesión ya sabe el número real de las cuentas que siguen ocultas. No pregunta nada a WhatsApp. */
+    async unirOcultos(sock: EnvioMinimo, grupos: { participants?: unknown[] }[] = []): Promise<void> {
+        const faltan = new Set(this.#db.ocultos());
+        if (!faltan.size) return;
+        const halladas = new Map<string, string>();
+        for (const g of grupos) for (const p of (g.participants ?? []) as { id?: string; lid?: string; phoneNumber?: string }[]) {
+            const lid = [p.id, p.lid].find((j) => j?.endsWith('@lid')), pn = [p.phoneNumber, p.id].find((j) => j?.endsWith('@s.whatsapp.net'));
+            if (lid && pn && faltan.has(base(lid))) halladas.set(base(lid), base(pn));
+        }
+        const mapa = (sock as unknown as FuenteTelefono).signalRepository?.lidMapping;
+        for (const lid of faltan) {
+            if (halladas.has(lid)) continue;
+            const pn = await mapa?.getPNForLID?.(lid).catch(() => null);
+            if (pn?.endsWith('@s.whatsapp.net')) halladas.set(lid, base(pn));
+        }
+        this.#aprenderVarios([...halladas].map(([lid, pn]) => [numeroDe(lid), pn]));
+    }
+
+    /** El número de un LID que ya se conoce, en memoria o guardado. */
+    #conocido(lid: string): string | undefined {
+        const ya = this.#lidPn.get(lid) ?? this.#lidOwner.get(lid);
+        if (ya) return ya;
+        const pn = this.#db.persona(lid + '@lid');
+        if (pn.endsWith('@lid')) return undefined;
+        this.#lidPn.set(lid, pn);
+        return pn;
     }
 
     /** Versión sin espera: dato del mensaje o caché; si no, el mismo LID. */
@@ -730,22 +769,22 @@ export class MotorMensajes {
         if (!jid.endsWith('@lid')) return jid;
         const lid = jid.split(':')[0]!.split('@')[0]!;
         if (alt?.endsWith('@s.whatsapp.net')) { const j = alt.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
-        return this.#lidPn.get(lid) ?? this.#lidOwner.get(lid) ?? jid;
+        return this.#conocido(lid) ?? jid;
     }
 
     /** LID -> JID telefónico. Orden: dato del propio mensaje, caché, almacén de la sesión, miembros del grupo. */
     async #pn(sock: EnvioMinimo, jid: string, grupo = '', alt?: string | null): Promise<string> {
         if (!jid.endsWith('@lid')) return jid;
         const lid = jid.split(':')[0]!.split('@')[0]!;
-        if (alt?.endsWith('@s.whatsapp.net')) { this.#aprender(lid, alt.replace(/:\d+@/, '@')); return this.#lidPn.get(lid)!; }
-        const ya = this.#lidPn.get(lid) ?? this.#lidOwner.get(lid);
+        if (alt?.endsWith('@s.whatsapp.net')) { const j = alt.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
+        const ya = this.#conocido(lid);
         if (ya) return ya;
         const f = sock as unknown as FuenteTelefono;
         try {
             const pn = await f.signalRepository?.lidMapping?.getPNForLID?.(lid + '@lid');
             if (pn && pn.includes('@s.whatsapp.net')) { const j = pn.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
         } catch { /* sin almacén */ }
-        if (grupo) { await this.#miembrosDe(sock, grupo); const j = this.#lidPn.get(lid); if (j) return j; }
+        if (grupo) { await this.#miembrosDe(sock, grupo); const j = this.#conocido(lid); if (j) return j; }
         return jid;
     }
 
@@ -797,16 +836,18 @@ export class MotorMensajes {
             try {
                 const md = await sock.groupMetadata!(grupo);
                 const m: MiembrosGrupo = { leido: Date.now(), admins: new Set(), lista: [], ids: new Map() };
+                const aprendidas: [string, string][] = [];
                 for (const p of md.participants) {
                     // De paso se aprende LID -> número de cada miembro (sin pedir nada más a WhatsApp).
                     const lid = [p.id, p.lid].find((j) => j?.endsWith('@lid'));
                     let pn = [p.phoneNumber, p.id].find((j) => j?.endsWith('@s.whatsapp.net'));
-                    if (lid && pn) this.#aprender(numeroDe(lid), base(pn));
-                    else if (lid) pn = this.#lidPn.get(numeroDe(lid)) ?? this.#lidOwner.get(numeroDe(lid));
+                    if (lid && pn) aprendidas.push([numeroDe(lid), base(pn)]);
+                    else if (lid) pn = this.#conocido(numeroDe(lid));
                     const todas = [p.id, lid, pn].filter((j): j is string => !!j).map(base);
                     for (const j of todas) { m.ids.set(j, p.id); if (p.admin) m.admins.add(j); }
                     if (p.admin && /@(s\.whatsapp\.net|lid)$/.test(p.id)) m.lista.push(pn ? base(pn) : p.id);
                 }
+                this.#aprenderVarios(aprendidas);
                 this.#admins.set(grupo, m);
                 return m;
             } catch (e) {
