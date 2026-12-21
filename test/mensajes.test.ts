@@ -175,3 +175,49 @@ test('subbot pendiente permanece bloqueado después de reiniciar y principal sig
     assert.ok(principal.enviados.length);
     await nx.apagar();
 });
+
+test('#code permite corregir el grupo y reintentar tras fallo, pero limita códigos emitidos', async () => {
+    const nx = preparar();
+    const s = new SocketFalso();
+    let intentos = 0;
+    nx.crearSubbot = async () => {
+        if (++intentos === 1) throw Object.assign(new Error('interno'), { codigo: 'sin_socket' });
+        return { codigo: 'ABCD1234', sesionId: 'prueba' };
+    };
+    const pedir = async () => {
+        nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
+        await esperar(80);
+    };
+    try {
+        await pedir();
+        assert.match(textos(s).at(-1)!, /no se pueden crear/);
+        nx.db.guardarGrupo('120363000000000001@g.us', { ajustes: { code: true } });
+        await pedir();
+        assert.match(textos(s).at(-1)!, /WhatsApp no respondió/);
+        await pedir();
+        assert.equal(textos(s).at(-1), 'ABCD1234');
+        await pedir();
+        assert.match(textos(s).at(-1)!, /Espera/);
+        assert.equal(intentos, 2);
+    } finally { await nx.apagar(); }
+});
+
+test('#code reemplaza la conexión fallida al volver a pedir el código', async () => {
+    let conexiones = 0;
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => {
+        const socket = new SocketFalso();
+        if (++conexiones === 1) socket.requestPairingCode = async () => { throw Error('socket cerrado'); };
+        setTimeout(() => socket.pedirQr(), 5);
+        return socket;
+    }, REGISTROS, log);
+    const chat = new SocketFalso();
+    nx.db.guardarGrupo('120363000000000001@g.us', { ajustes: { code: true } });
+    try {
+        for (let i = 0; i < 2; i++) {
+            nx.mensajes.recibir('principal', chat, msg('#code'));
+            await esperar(100);
+        }
+        assert.equal(conexiones, 2);
+        assert.equal(textos(chat).at(-1), 'ABCD1234');
+    } finally { await nx.apagar(); }
+});
