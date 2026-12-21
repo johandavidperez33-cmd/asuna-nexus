@@ -6,7 +6,7 @@ import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 import type { Almacen } from '../../storage/db.ts';
 
-export const dinero = (n: number) => (n >= Number.MAX_SAFE_INTEGER ? '$∞' : `$${Math.floor(n).toLocaleString('es-CO')}`);
+export const dinero = (n: number) => (n >= Number.MAX_VALUE ? '$∞' : `$${Math.floor(n).toLocaleString('es-CO')}`);
 export const azar = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 export const elegir = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 export const prob = (p: number) => Math.random() < p;
@@ -122,7 +122,7 @@ export function cantidad(arg: string | undefined, todo?: number): number | null 
     const m = a.match(/^(\d+)(k|m)?$/);
     if (!m) return null;
     const n = Number(m[1]) * (m[2] === 'k' ? 1_000 : m[2] === 'm' ? 1_000_000 : 1);
-    return Number.isSafeInteger(n) && n > 0 ? n : null;
+    return Number.isInteger(n) && Number.isFinite(n) && n > 0 ? n : null;
 }
 
 /** Suma un contador (para misiones y logros). */

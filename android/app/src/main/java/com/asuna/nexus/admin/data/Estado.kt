@@ -203,11 +203,11 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     }
 
     /** Dar (o quitar, con número negativo) dinero a un usuario o a un número. */
-    fun darDinero(destino: String, cantidad: Long) = tarea {
+    fun darDinero(destino: String, cantidad: String) = tarea {
         val r = pedir("POST", "/v1/usuarios/" + URLEncoder.encode(destino, "UTF-8") + "/dinero", JSONObject().put("cantidad", cantidad))
-        val jid = r.optString("jid"); val saldo = r.optLong("monedas")
+        val jid = r.optString("jid"); val saldo = r.opt("monedas")
         _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("monedas", saldo) else it })) }
-        avisar("💵 Listo. Saldo: " + if (saldo >= 9_007_199_254_740_991L) "$∞ (infinito)" else "$" + "%,d".format(java.util.Locale("es", "CO"), saldo))
+        avisar("💵 Listo. Saldo: " + dolares(saldo))
     }
 
     fun cambiarUsuario(jid: String, activo: Boolean) = tarea {
@@ -313,4 +313,12 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     fun revocarTodo() = tarea { pedir("POST", "/v1/sesion/revocar", JSONObject()); salir("🔒 Se cerraron todas las sesiones") }
 
     override fun onCleared() { vivo?.cancel() }
+}
+
+/** Dinero para mostrar: "$1.234.567" (sin importar lo grande) o "$∞". */
+fun dolares(v: Any?): String {
+    val d = when (v) { is Number -> v.toDouble(); else -> v?.toString()?.toDoubleOrNull() ?: 0.0 }
+    if (d >= Double.MAX_VALUE || d.isInfinite()) return "$∞"
+    val entero = java.math.BigDecimal(d).toBigInteger()
+    return "$" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("es", "CO")).format(entero)
 }

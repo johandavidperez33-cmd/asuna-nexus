@@ -11,6 +11,16 @@ const log = crearLogger('silent');
 const ANA = '573000000021@s.whatsapp.net', BETO = '573000000022@s.whatsapp.net';
 const GRUPO = '120363000000000123@g.us';
 
+test('banco sin límite: depositar todo aunque sea una cantidad gigante', async () => {
+    const { nx, decir } = banco();
+    nx.db.tocarUsuario(ANA, 'Ana');
+    nx.db.sumarMonedas(ANA, 1e87);
+    assert.match(await decir('#depositar todo'), /Depositaste \*\$1\.000\.000/);
+    assert.equal(nx.db.usuario(ANA)!.monedas, 0);
+    assert.match(await decir('#retirar todo'), /Retiraste/);
+    assert.equal(nx.db.usuario(ANA)!.monedas, 1e87);
+});
+
 test('economía: trabajar, banco, transferir y tienda', async () => {
     const { nx, decir } = banco();
     assert.match(await decir('#work'), /ganaste \*\$/);

@@ -338,14 +338,15 @@ async function vComandos() {
     dibujar();
 }
 
-const dolares = (n) => (Number(n) >= Number.MAX_SAFE_INTEGER ? '$∞' : '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO'));
+const dolares = (n) => (Number(n) >= Number.MAX_VALUE ? '$∞' : '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO'));
 async function vUsuarios() {
     let buscar = '';
     // Cantidad positiva = dar, negativa = quitar
     async function darDinero(destino, nombre) {
         const txt = prompt(`💵 Dinero para ${nombre}\nEscribe la cantidad (con - adelante para quitar, o "max" para infinito):`);
         const t = String(txt || '').trim().toLowerCase();
-        const cantidad = ['max', 'infinito', '∞'].includes(t) ? 'max' : Math.trunc(Number(t.replace(/[.,$\s]/g, '')));
+        const limpio = t.replace(/[.,$\s]/g, '');
+        const cantidad = ['max', 'infinito', '∞'].includes(t) ? 'max' : /^-?\d+$/.test(limpio) && !/^-?0+$/.test(limpio) ? limpio : 0;
         if (!cantidad) return;
         const r = await intentar(() => api('POST', '/v1/usuarios/' + enc(destino) + '/dinero', { cantidad }));
         if (r) { aviso('💵 Listo. Saldo: ' + dolares(r.monedas)); await cargar(); }

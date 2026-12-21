@@ -317,7 +317,7 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
                     Text(u.optString("nombre").ifBlank { "Sin nombre" }, fontWeight = FontWeight.SemiBold)
                     Text("${u.optString("jid").substringBefore("@")} · ${u.optString("rol")} · ${u.optInt("mensajes")} comandos",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (u.optLong("monedas") >= 9_007_199_254_740_991L) "$∞" else "$${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
+                    Text(com.asuna.nexus.admin.data.dolares(u.opt("monedas")), style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton({ dar = u.optString("jid") to u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") } }) { Text("💵") }
                 Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
@@ -328,19 +328,20 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
 
 /** Pide la cantidad. "Dar" suma; "Quitar" resta. */
 @Composable
-private fun DialogoDinero(nombre: String, cerrar: () -> Unit, listo: (Long) -> Unit) {
+private fun DialogoDinero(nombre: String, cerrar: () -> Unit, listo: (String) -> Unit) {
     var cantidad by remember { mutableStateOf("") }
-    val n = (cantidad.toLongOrNull() ?: 0L).coerceAtMost(9_007_199_254_740_991L)
+    val n = cantidad.trimStart('0')
     AlertDialog(onDismissRequest = cerrar, title = { Text("💵 Dinero para $nombre") },
         text = {
-            OutlinedTextField(cantidad, { cantidad = it.filter(Char::isDigit).take(16) }, label = { Text("Cantidad en $") }, singleLine = true,
+            // Sin límite de cifras (hasta 300): se manda como texto
+            OutlinedTextField(cantidad, { cantidad = it.filter(Char::isDigit).take(300) }, label = { Text("Cantidad en $ (sin límite)") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
         },
         confirmButton = { Row {
-            TextButton({ listo(9_007_199_254_740_991L) }) { Text("∞ Infinito") }
-            TextButton({ if (n > 0) listo(n) }) { Text("Dar") }
+            TextButton({ listo("max") }) { Text("∞ Infinito") }
+            TextButton({ if (n.isNotEmpty()) listo(n) }) { Text("Dar") }
         } },
-        dismissButton = { TextButton({ if (n > 0) listo(-n) }) { Text("Quitar") } })
+        dismissButton = { TextButton({ if (n.isNotEmpty()) listo("-$n") }) { Text("Quitar") } })
 }
 
 @Composable

@@ -87,6 +87,22 @@ const MIGRACIONES: string[] = [
         mensajes INTEGER NOT NULL DEFAULT 0, ultimo INTEGER NOT NULL DEFAULT 0,
         semana INTEGER NOT NULL DEFAULT 0, semana_id INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (grupo, jid)) STRICT, WITHOUT ROWID;`,
+    // Dinero sin límite: monedas pasa de entero (máx. ~9 × 10^18) a REAL (hasta ~1,8 × 10^308)
+    `CREATE TABLE usuarios_nueva (
+        jid TEXT PRIMARY KEY,
+        nombre TEXT NOT NULL DEFAULT '',
+        rol TEXT NOT NULL DEFAULT 'usuario' CHECK (rol IN ('usuario','moderador','admin','owner')),
+        activo INTEGER NOT NULL DEFAULT 1,
+        monedas REAL NOT NULL DEFAULT 0 CHECK (monedas >= 0),
+        mensajes INTEGER NOT NULL DEFAULT 0,
+        creado INTEGER NOT NULL,
+        visto INTEGER NOT NULL
+    ) STRICT;
+    INSERT INTO usuarios_nueva (jid, nombre, rol, activo, monedas, mensajes, creado, visto)
+        SELECT jid, nombre, rol, activo, monedas, mensajes, creado, visto FROM usuarios;
+    DROP TABLE usuarios;
+    ALTER TABLE usuarios_nueva RENAME TO usuarios;
+    CREATE INDEX usuarios_visto ON usuarios(visto);`,
 ];
 
 export interface Dispositivo {
@@ -208,18 +224,21 @@ export class Almacen {
 
     /** Pone el saldo exacto (solo el Owner desde la app, p. ej. para quitarle el infinito a alguien). */
     fijarMonedas(jid: string, monedas: number): void {
-        this.db.prepare('UPDATE usuarios SET monedas = ? WHERE jid = ?').run(Math.max(0, Math.min(monedas, Number.MAX_SAFE_INTEGER)), jid);
+        // Se pasa como texto y SQLite lo convierte: así caben números gigantes (un entero normal se desborda)
+        this.db.prepare('UPDATE usuarios SET monedas = CAST(? AS REAL) WHERE jid = ?').run(String(Math.max(0, Math.min(Math.floor(monedas), Number.MAX_VALUE))), jid);
     }
 
     /** Suma (o resta, si es negativo) monedas sin dejar el saldo bajo cero. Devuelve el saldo o null si no alcanza. */
     sumarMonedas(jid: string, cantidad: number): number | null {
-        if (!Number.isSafeInteger(cantidad)) throw new RangeError('cantidad inválida');
+        if (!Number.isInteger(cantidad)) throw new RangeError('cantidad inválida'); // enteros gigantes también (hasta ~10^308)
         // Tope: el número más grande que se maneja sin errores (9.007.199.254.740.991). Nunca se pasa ni se vuelve raro.
         // Saldo en el tope = dinero INFINITO: nunca baja ni sube (gastar o perder no le quita nada).
-        const tope = Number.MAX_SAFE_INTEGER;
-        const f = this.db.prepare(`UPDATE usuarios SET monedas = CASE WHEN monedas >= ${tope} THEN ${tope} ELSE MIN(monedas + ?, ${tope}) END
-            WHERE jid = ? AND (monedas >= ${tope} OR monedas + ? >= 0) RETURNING monedas`)
-            .get(cantidad, jid, cantidad) as { monedas: number } | undefined;
+        const tope = Number.MAX_VALUE;
+        // Números como texto + CAST: así caben cantidades gigantes (hasta ~10^308) sin desbordar
+        const f = this.db.prepare(`UPDATE usuarios SET monedas = CASE WHEN monedas >= CAST(?1 AS REAL) THEN CAST(?1 AS REAL)
+                ELSE MIN(monedas + CAST(?2 AS REAL), CAST(?1 AS REAL)) END
+            WHERE jid = ?3 AND (monedas >= CAST(?1 AS REAL) OR monedas + CAST(?2 AS REAL) >= 0) RETURNING monedas`)
+            .get(String(tope), String(cantidad), jid) as { monedas: number } | undefined;
         return f ? f.monedas : null;
     }
 

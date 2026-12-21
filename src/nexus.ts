@@ -517,9 +517,10 @@ export class Nexus implements Nucleo {
             this.db.tocarUsuario(jid, '');
         }
         // Quitar a alguien con dinero infinito: el Owner sí puede (en el juego no baja nunca)
-        const infinito = this.db.usuario(jid)!.monedas >= Number.MAX_SAFE_INTEGER;
+        // (quitarle a quien tiene ∞ lo deja en $0)
+        const infinito = this.db.usuario(jid)!.monedas >= Number.MAX_VALUE;
         let saldo: number | null;
-        if (cantidad < 0 && infinito) { this.db.fijarMonedas(jid, Number.MAX_SAFE_INTEGER + cantidad); saldo = this.db.usuario(jid)!.monedas; }
+        if (cantidad < 0 && infinito) { this.db.fijarMonedas(jid, 0); saldo = 0; }
         else saldo = this.db.sumarMonedas(jid, cantidad);
         if (saldo === null) return null;
         this.db.auditar(actor, 'usuario.dinero', jid, String(cantidad));

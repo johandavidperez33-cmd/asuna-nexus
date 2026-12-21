@@ -8,7 +8,7 @@ import {
     type DatosUsuario, type Item, responderConGif, conAnimaciones } from '../lib/comun.ts';
 
 const DIARIO = 30_000;
-const MAX_BANCO = 1_000_000_000;
+const MAX_BANCO = Number.MAX_VALUE; // sin límite: cabe todo lo que se deposite (∞ si se pasa)
 
 export const TIENDA: Record<string, { precio: number; emoji: string; desc: string }> = {
     escudo: { precio: 15_000, emoji: '🛡️', desc: 'Te protege de #hackear y #secuestrar por 24 h.' },
@@ -314,10 +314,10 @@ async function banco(ctx: Contexto): Promise<void> {
 }
 
 async function depositar(ctx: Contexto): Promise<void> {
-    if (ctx.esOwner) return ctx.responder('👑 El Owner tiene dinero infinito.');
-    const n = cantidad(ctx.args[0], saldo(ctx));
+    // El Owner (dinero infinito) también puede depositar: "todo" = ∞
+    const n = cantidad(ctx.args[0], ctx.esOwner ? Number.MAX_VALUE : saldo(ctx));
     if (!n) return ctx.responder('🏦 Uso: *#depositar 5000* o *#depositar todo*');
-    if (!cobrar(ctx, n)) return ctx.responder(`💸 No tienes ${dinero(n)}. Tienes *${verSaldo(ctx)}*.`);
+    if (!ctx.esOwner && !cobrar(ctx, n)) return ctx.responder(`💸 No tienes ${dinero(n)}. Tienes *${verSaldo(ctx)}*.`);
     const b = cambiarU(ctx.db, ctx.remitente, (u) => { interes(u); u.banco = Math.min(MAX_BANCO, u.banco + n); return u.banco; });
     await ctx.responder(`🏦 Depositaste *${dinero(n)}*. En el banco: *${dinero(b)}*`);
 }

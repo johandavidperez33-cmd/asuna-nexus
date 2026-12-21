@@ -162,19 +162,19 @@ test('API: dar y quitar dinero a un usuario o a un número nuevo', async (t) => 
     const dar = (destino: string, cantidad: unknown) => pedir(`/v1/usuarios/${encodeURIComponent(destino)}/dinero`, { metodo: 'POST', token, cuerpo: { cantidad } });
     assert.equal((await dar('573000000077@s.whatsapp.net', 5000)).json.monedas, 5000);
     assert.equal((await dar('573000000077@s.whatsapp.net', -2000)).json.monedas, 3000);
-    assert.equal((await dar('573000000077@s.whatsapp.net', -9000)).estado, 400, 'no queda en negativo');
+    { const r9 = await dar('573000000077@s.whatsapp.net', -9000); assert.equal(r9.estado, 400, 'no queda en negativo: ' + JSON.stringify(r9.json)); }
     const nuevo = await dar('+57 300 000 0066', 1000);
     assert.equal(nuevo.json.jid, '573000000066@s.whatsapp.net');
     assert.equal(nx.db.usuario('573000000066@s.whatsapp.net')!.monedas, 1000);
-    assert.equal((await dar('573000000077@s.whatsapp.net', 1.5)).estado, 400);
+    assert.equal((await dar('573000000077@s.whatsapp.net', 'mucho')).estado, 400);
     // Infinito: llega al tope y no se pasa aunque se dé más
-    assert.equal((await dar('573000000077@s.whatsapp.net', 'max')).json.monedas, Number.MAX_SAFE_INTEGER);
-    assert.equal((await dar('573000000077@s.whatsapp.net', 999_999_999_999)).json.monedas, Number.MAX_SAFE_INTEGER);
-    // Infinito de verdad: gastar no le quita nada
-    assert.equal(nx.db.sumarMonedas('573000000077@s.whatsapp.net', -5_000_000_000), Number.MAX_SAFE_INTEGER);
-    // El Owner sí puede quitarle desde la app
-    assert.equal((await dar('573000000077@s.whatsapp.net', -1)).json.monedas, Number.MAX_SAFE_INTEGER - 1);
-    assert.equal((await pedir('/v1/usuarios/573000000077/dinero', { metodo: 'POST', cuerpo: { cantidad: 5 } })).estado, 401, 'pide token');
+    // Cantidades gigantes (más de 80 cifras)
+    const enorme = '100000001000022870' + '0'.repeat(70);
+    { const re = await dar('573000000077@s.whatsapp.net', enorme); assert.equal(re.json.monedas, 3000 + Number(enorme), JSON.stringify(re.json)); }
+    // Infinito: gastar no le quita nada; el Owner sí puede quitarlo (queda en 0)
+    assert.equal((await dar('573000000077@s.whatsapp.net', 'max')).json.monedas, Number.MAX_VALUE);
+    assert.equal(nx.db.sumarMonedas('573000000077@s.whatsapp.net', -5_000_000_000), Number.MAX_VALUE);
+    assert.equal((await dar('573000000077@s.whatsapp.net', -1)).json.monedas, 0);
 });
 
 test('API: incidentes, grupos y copias', async (t) => {

@@ -280,8 +280,9 @@ export class PuertaAdmin {
             if (metodo === 'POST' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@%+-]{3,120})\/dinero$/))) {
                 const c = await this.#leer(req);
                 // "max" = dinero infinito (el tope que se puede guardar)
-                const cantidad = c.cantidad === 'max' ? Number.MAX_SAFE_INTEGER : Number(c.cantidad);
-                if (!Number.isSafeInteger(cantidad) || cantidad === 0) throw new ErrorHttp(400, 'Cantidad inválida');
+                const texto = String(c.cantidad ?? '').replace(/[.,\s$]/g, '');
+                const cantidad = texto === 'max' ? Number.MAX_VALUE : /^-?\d{1,308}$/.test(texto) ? Number(texto) : NaN;
+                if (!Number.isFinite(cantidad) || cantidad === 0) throw new ErrorHttp(400, 'Cantidad inválida');
                 const r = this.#n.darDinero(decodeURIComponent(m[1]!), cantidad, actor);
                 if (!r) throw new ErrorHttp(400, 'Número inválido o no tiene tanto dinero para quitar');
                 return responder(200, r);
