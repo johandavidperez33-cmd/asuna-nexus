@@ -1,6 +1,7 @@
 {
- "codigo": 15,
- "nombre": "2.0.15",
- "notas": "💵 Dinero sin límite: escribe la cantidad que quieras",
- "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk"
+ "codigo": 16,
+ "nombre": "2.0.16",
+ "notas": "Se actualiza sola y verifica cada versión",
+ "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk",
+ "sha256": "d5e4a040fae122a74ab08029df1ccecc204cf324d174af7d21191be3dd8216e7"
 }
