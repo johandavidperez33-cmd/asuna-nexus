@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cliente } from '../src/cliente/api.ts';
 import { cuenta } from '../src/cliente/cuentas.ts';
+import { pedirReenvio } from '../src/cliente/entrega.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { Nexus } from '../src/nexus.ts';
 import { REGISTROS } from '../src/plugins/index.ts';
@@ -21,11 +22,11 @@ async function montar(t: TestContext, sha = createHash('sha256').update(APK).dig
     const env = { APK_CLIENTE: archivo, SHA256_CLIENTE: sha, PILOTO_VALIDADO: 'si' };
     const previo = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
     Object.assign(process.env, env);
-    const sockets = new Map<string, SocketFalso>();
+    const sockets = new Map<string, SocketFalso>(), todos: SocketFalso[] = [];
     const nx = new Nexus(configPrueba(dir), async id => {
-        const s = new SocketFalso(); sockets.set(id, s); return s;
+        const s = new SocketFalso(); sockets.set(id, s); todos.push(s); return s;
     }, REGISTROS, crearLogger('silent'));
-    const server = cliente(nx, 'a'.repeat(32)).listen(0, '127.0.0.1');
+    const server = cliente(nx, 'a'.repeat(32), 0).listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {
         server.close(); await nx.apagar();
@@ -46,14 +47,19 @@ async function montar(t: TestContext, sha = createHash('sha256').update(APK).dig
         return { id, s };
     };
     const ping = async (s: SocketFalso) => {
+        const antes = s.enviados.length;
         s.ev.emit('messages.upsert', { type: 'notify', messages: [{
             key: { remoteJid: '573000000055@s.whatsapp.net', id: 'M' + Math.random(), fromMe: false },
             message: { conversation: '#ping' }, messageTimestamp: Math.floor(Date.now() / 1000), pushName: 'Ana',
         }] });
         await esperar(60);
-        return s.enviados.length;
+        return s.enviados.length - antes;
     };
-    const apks = () => principal.enviados.filter(e => e.contenido.document);
+    // El APK sale del propio sub-bot; el oficial nunca le escribe a quien se vincula.
+    const apks = () => {
+        assert.equal(principal.enviados.length, 0, 'el bot oficial no envía nada');
+        return todos.flatMap(s => s.enviados.filter(e => e.contenido.document));
+    };
     const addr = server.address();
     assert.ok(addr && typeof addr === 'object');
     let token = '';
@@ -63,7 +69,7 @@ async function montar(t: TestContext, sha = createHash('sha256').update(APK).dig
     })).json() as Promise<any>;
     const activar = async () => {
         const { solicitud } = await post('registro', { numero: '+' + numero, pin: '0001' });
-        const codigo = String(principal.enviados.at(-1)!.contenido.text).match(/\d{6}/)![0];
+        const codigo = String(sockets.get(nx.db.sesionPorNumero(numero)!.id)!.enviados.at(-1)!.contenido.text).match(/\d{6}/)![0];
         token = (await post('verificar', { numero: '+' + numero, solicitud, codigo })).token;
         return post('activar');
     };
@@ -115,13 +121,23 @@ test('un sub-bot anterior que solo se reconecta sigue funcionando sin registro',
     assert.equal(apks().length, 0);
 });
 
-test('si el bot principal está desconectado, el APK sale en cuanto vuelve', async t => {
-    const { principal, vincular, apks } = await montar(t);
-    await vincular();
-    assert.equal(apks().length, 0);
-    principal.abrir();
+test('no depende del bot principal; si el envío falla o el sub-bot se cae, sale cuando vuelve', async t => {
+    const { nx, sockets, vincular, apks } = await montar(t);
+    const { id, s } = await vincular();
+    assert.equal(apks().length, 1, 'el principal ni siquiera está conectado');
+    assert.equal(apks()[0]!.jid, jid);
+    // Pide la app otra vez, pero justo está desconectado: no se gasta el intento y llega al volver.
+    s.cerrar(428);
+    await esperar(20);
+    assert.equal(pedirReenvio(nx.db, numero), true);
+    assert.equal(pedirReenvio(nx.db, numero), false, 'máximo cada 2 minutos');
     await esperar(20);
     assert.equal(apks().length, 1);
+    await nx.sesiones.reiniciar(id, 'prueba');
+    sockets.get(id)!.user = s.user;
+    sockets.get(id)!.abrir();
+    await esperar(30);
+    assert.equal(apks().length, 2);
 });
 
 test('un APK dañado no tumba el bot: queda anotado y se envía el enlace web', async t => {
@@ -129,7 +145,7 @@ test('un APK dañado no tumba el bot: queda anotado y se envía el enlace web', 
     principal.abrir();
     const { s } = await vincular();
     assert.equal(apks().length, 0);
-    assert.match(String(principal.enviados.at(-1)!.contenido.text), /asunabot\.com\/cliente/);
+    assert.match(String(s.enviados.at(-1)!.contenido.text), /asunabot\.com\/cliente/);
     assert.equal(await ping(s), 0);
     assert.ok(nx.db.db.prepare("SELECT 1 FROM incidentes WHERE tipo='cliente.apk'").get());
 });

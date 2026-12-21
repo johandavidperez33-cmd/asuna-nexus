@@ -1,7 +1,8 @@
 import type { Nexus } from '../nexus.ts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { Cuenta, Cuentas } from './cuentas.ts';
+import { cuenta, type Cuenta, type Cuentas } from './cuentas.ts';
+import type { Almacen } from '../storage/db.ts';
 
 export const MIME_APK = 'application/vnd.android.package-archive';
 const instrucciones = `💜 *Asuna Nexus · Tu número ya está vinculado*
@@ -14,7 +15,7 @@ Para tenerlo a mano, toca *Compartir → Añadir a pantalla de inicio*.
 🔐 *Activa tu bot*
 1. Elige *Registrarme*. Usa el número vinculado con el código de país una sola vez.
 2. Crea un PIN de 4 dígitos y solicita el código.
-3. Revisa tu WhatsApp privado. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
+3. El código llega a este mismo chat, el tuyo contigo. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
 4. Toca *Activar bot* y abre el panel para configurar tus grupos.
 
 ¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.
@@ -45,18 +46,37 @@ export function cargarApk(env: NodeJS.ProcessEnv, avisar: (motivo: string) => vo
 type ConAviso = Cuenta & { avisoWeb?: Cuenta['entrega'] };
 type Privado = (numero: string, mensaje: Record<string, unknown>) => Promise<void>;
 
+/**
+ * El titular perdió la app o los pasos: se le vuelven a mandar a su propio chat (máximo cada 2 minutos).
+ * Devuelve false si su cuenta no está esperando activación o lo pidió hace muy poco.
+ */
+export function pedirReenvio(db: Almacen, numero: string): boolean {
+    const s = db.sesionPorNumero(numero), c = s && cuenta(db, s.id) as ConAviso | null;
+    if (!s?.activa || s.tipo !== 'subbot' || c?.fase !== 'pendiente' || c.numero !== numero || c.dueno !== s.dueno || process.env.ASUNA_PRUEBA_ID) return false;
+    const ahora = Date.now();
+    if (ahora - db.dato<number>('reenvioCliente', s.id, 0) < 120_000) return false;
+    db.guardarDato('reenvioCliente', s.id, ahora);
+    const { entrega: _e, avisoWeb: _a, ...resto } = c;
+    db.guardarDato('cliente', s.id, resto);
+    return true;
+}
+
+// Todo sale desde la sesión del propio titular hacia su propio chat ("Tú"): el bot oficial nunca le escribe
+// a un número desconocido, porque WhatsApp puede bloquearlo por eso.
 // Un aviso web nunca consume intentos del documento. Al habilitar el APK se
 // reanuda la entrega a las cuentas que aún no han completado la activación.
-export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado, recienVinculado?: string) {
+export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado, recienVinculado?: string, abierta: (id: string) => boolean = () => true) {
     const ahora = Date.now();
-    for (const id of recienVinculado ? [recienVinculado] : auth.db.clientesPorAvisar(!!apk)) {
+    for (const id of recienVinculado ? [recienVinculado] : auth.db.clientesPorAvisar(!!apk, 1000)) {
+        if (!abierta(id)) continue; // sin conexión no se gasta un intento: sale cuando vuelva
         const c: ConAviso | null = auth.resolver(id);
         if (c?.fase !== 'pendiente' || c.entrega?.lista) continue;
         const documento = apk && (c.entrega?.veces ?? 0) < 3 && (c.entrega?.siguiente ?? 0) <= ahora;
         const canal = documento ? 'entrega' : 'avisoWeb';
         const previo = c[canal];
         if (previo?.lista || (previo?.veces ?? 0) >= 3 || (previo?.siguiente ?? 0) > ahora) continue;
-        const intento = { veces: (previo?.veces ?? 0) + 1, siguiente: ahora + 600_000 };
+        const veces = (previo?.veces ?? 0) + 1;
+        const intento = { veces, siguiente: ahora + (veces === 1 ? 60_000 : 600_000) };
         auth.db.guardarDato('cliente', id, { ...c, [canal]: intento });
         const enlace = apk ? '\nDescarga para Android: https://asunabot.com/cliente/Asuna.apk' : '';
         try {
@@ -78,42 +98,44 @@ export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, priva
     }
 }
 
-export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, privado: Privado) {
-    // La confirmación de WhatsApp dispara el envío. SQLite mantiene los
-    // pendientes si el principal está desconectado o se reinicia el servidor.
+export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, privado: Privado, esperaMs = 5_000) {
+    // Al conectar el sub-bot se espera un momento (WhatsApp termina de sincronizar) y se envía. SQLite mantiene
+    // los pendientes si se desconecta o se reinicia el servidor.
+    const abierta = (id: string) => n.sesiones.conexion(id)?.estado === 'abierta';
+    const esperas = new Set<NodeJS.Timeout>();
     const nuevos = new Set<string>();
     let ocupado = false;
     async function procesar() {
-        if (cerrado || ocupado || n.sesiones.conexion('principal')?.estado !== 'abierta') return;
+        if (cerrado || ocupado) return;
         ocupado = true;
         try {
             do {
                 const id = nuevos.values().next().value;
                 if (id !== undefined) nuevos.delete(id);
-                await entregarPendiente(auth, apk, privado, id);
-            } while (!cerrado && nuevos.size && n.sesiones.conexion('principal')?.estado === 'abierta');
+                await entregarPendiente(auth, apk, privado, id, abierta);
+            } while (!cerrado && nuevos.size);
         } finally {
             ocupado = false;
         }
     }
     let cerrado = false;
     const alAbrir = (id: string, estado: string) => {
-        if (estado !== 'abierta') return;
+        if (estado !== 'abierta' || id === 'principal') return;
         // ConexionSesion emite el estado antes de que Nexus valide al titular
         // en el mismo evento de WhatsApp. Esperamos a que acabe ese evento.
-        queueMicrotask(() => {
-            if (cerrado) return;
-            if (id !== 'principal') {
-                const c = auth.resolver(id);
-                if (c?.fase !== 'pendiente' || c.entrega?.lista) return;
-                nuevos.add(id);
-            }
-            void procesar();
-        });
+        const reloj = setTimeout(() => {
+            esperas.delete(reloj);
+            const c = cerrado ? null : auth.resolver(id);
+            if (c?.fase !== 'pendiente' || c.entrega?.lista) return;
+            nuevos.add(id);
+            procesar().catch((e: Error) => console.warn('cliente_apk: ' + e.message));
+        }, esperaMs);
+        reloj.unref();
+        esperas.add(reloj);
     };
     n.sesiones.on('estado', alAbrir);
     const cancelar = () => { cerrado = true; n.sesiones.off('estado', alAbrir); };
     const reloj = setInterval(() => { procesar().catch((e: Error) => console.warn('cliente_apk: ' + e.message)); }, 30_000);
     reloj.unref();
-    return () => { cancelar(); nuevos.clear(); clearInterval(reloj); };
+    return () => { cancelar(); nuevos.clear(); esperas.forEach(clearTimeout); clearInterval(reloj); };
 }

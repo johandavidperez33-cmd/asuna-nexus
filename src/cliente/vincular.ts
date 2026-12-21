@@ -13,7 +13,7 @@ export interface Vinculador {
 
 const TURNO_MS = 10 * 60_000, CODIGO_MS = 60_000, MAX_TURNOS = 2_000, MAX_PEDIDOS = 3;
 const MOTIVOS: Record<string, string> = {
-    ya_vinculado: 'Tu número ya está vinculado. Entra a tu panel para activarlo o configurarlo.',
+    ya_vinculado: 'Tu número ya está vinculado. Si no lo has activado, busca la app y los pasos en tu propio chat de WhatsApp (el que tienes contigo).',
     sin_capacidad: 'El bot está lleno en este momento. Intenta más tarde.',
     sin_socket: 'WhatsApp tardó en responder. Pide otro código.',
     no_disponible: 'Tu sesión no está disponible. Escríbele al administrador del bot.',

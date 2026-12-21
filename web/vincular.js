@@ -68,9 +68,11 @@ function listo() {
     clearTimeout(reloj); guardar(null);
     pintar('listo', 2,
         h('h2', { clase: 'bien' }, 'Tu número quedó vinculado'),
-        h('p', {}, 'Falta activarlo. Hasta que lo hagas, tu bot no le responde a nadie.'),
-        h('a', { clase: 'boton principal', href: '/cliente/' }, 'Activar mi bot'),
-        h('p', { clase: 'reloj' }, 'También te mandamos la app y las instrucciones a tu WhatsApp.'));
+        h('p', {}, 'La app y los pasos para usarlo te llegan a tu propio chat de WhatsApp.'),
+        h('ol', { clase: 'lista' },
+            h('li', {}, 'Abre WhatsApp y busca tu número o tu nombre: es el chat que tienes contigo y dice «Tú».'),
+            h('li', {}, 'Abre el mensaje de Asuna Nexus. Puede tardar un minuto en llegar.'),
+            h('li', {}, 'Sigue los pasos. Hasta entonces, tu bot no le responde a nadie.')));
 }
 
 async function mirar() {

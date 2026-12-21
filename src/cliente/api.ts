@@ -1,4 +1,4 @@
-import { cargarApk, iniciarEntregas } from './entrega.ts';
+import { cargarApk, iniciarEntregas, pedirReenvio } from './entrega.ts';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { Nexus } from '../nexus.ts';
@@ -34,7 +34,7 @@ function preferencias(p:Preferencias,categorias:string[],grupo:boolean) {
     }
     return r;
 }
-export function cliente(n:Nexus,clave:string) {
+export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
     const pagina=readFileSync(new URL('./movil.html',import.meta.url));
     const auth=new Cuentas(n.db,clave);
     const categorias=[...new Set(n.plugins.fichas().map(f=>f.categoria))];
@@ -44,10 +44,14 @@ export function cliente(n:Nexus,clave:string) {
         n.db.incidente('aviso','cliente.apk',motivo);
     });
     const privado=async(numero:string,body:Record<string,unknown>)=>{
-        if (!await conectado(n,'principal').sendMessage(numero+'@s.whatsapp.net',body)) throw Error('Envío sin confirmar');
+        // Desde su propia sesión a su propio chat; nunca desde el bot oficial (ver entrega.ts).
+        if (!await conectado(n,n.db.sesionPorNumero(numero)?.id??'').sendMessage(numero+'@s.whatsapp.net',body)) throw Error('Envío sin confirmar');
     };
-    const cancelarEntrega=iniciarEntregas(n,auth,apk,privado);
-    const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno),abierta:id=>n.sesiones.estaAbierta(id)});
+    const cancelarEntrega=iniciarEntregas(n,auth,apk,privado,esperaEntregaMs);
+    const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno).catch((e:Error&{codigo?:string})=>{
+        if(e.codigo==='ya_vinculado') pedirReenvio(n.db,numero);
+        throw e;
+    }),abierta:id=>n.sesiones.estaAbierta(id)});
     ponerTurnos(turnos);
     const limites=new Map<string,number>();
     const limpiar=setInterval(()=>limites.clear(),60000);

@@ -8,35 +8,44 @@ const num = (n?: number) => (n === undefined ? '' : n >= 1e6 ? `${(n / 1e6).toFi
 const letras = (t: string) => [...t];
 const corto = (t: string, max: number) => (letras(t).length > max ? letras(t).slice(0, max - 1).join('').trimEnd() + '…' : t);
 
-/** Parte un texto en renglones de hasta `ancho` letras, sin cortar palabras si se puede. */
+/** Ancho aproximado en pantalla (medido en WhatsApp para Android, en negrita): las mayúsculas ocupan más. */
+export function anchoTexto(t: string): number {
+    let n = 0;
+    for (const c of t) n += c === ' ' ? 8 : /\p{Extended_Pictographic}/u.test(c) && !/\d/.test(c) ? 42 : /\p{Lu}/u.test(c) ? 19 : c > '\u2e7f' ? 30 : 14.5;
+    return n;
+}
+const recortar = (t: string, ancho: number) => {
+    if (anchoTexto(t) <= ancho) return t;
+    const l = letras(t);
+    while (l.length && anchoTexto(l.join('') + '…') > ancho) l.pop();
+    return l.join('').trimEnd() + '…';
+};
+
+/** Parte un texto en renglones de hasta `ancho`, sin cortar palabras si se puede. */
 function renglones(texto: string, ancho: number, max: number): string[] {
     const out: string[] = [];
     let linea = '';
-    for (const palabra of texto.split(/\s+/).filter(Boolean).map((p) => corto(p, ancho))) {
-        if (linea && letras(linea).length + 1 + letras(palabra).length > ancho) { out.push(linea); linea = palabra; } else linea = linea ? `${linea} ${palabra}` : palabra;
+    for (const palabra of texto.split(/\s+/).filter(Boolean).map((p) => recortar(p, ancho))) {
+        if (linea && anchoTexto(`${linea} ${palabra}`) > ancho) { out.push(linea); linea = palabra; } else linea = linea ? `${linea} ${palabra}` : palabra;
     }
     if (linea) out.push(linea);
-    if (out.length > max) { out.length = max; out[max - 1] = letras(out[max - 1]!).slice(0, ancho - 1).join('') + '…'; }
+    if (out.length > max) { out[max - 1] = recortar(out.slice(max - 1).join(' '), ancho); out.length = max; }
     return out;
 }
 
-/** Letras por renglón que caben en el globo del audio de WhatsApp. */
-const ANCHO = 26;
+/** WhatsApp hace el globo del ancho del renglón más largo MÁS la hora; con esto queda igual al del audio, que es fijo. */
+export const ANCHO = 340;
 
-/**
- * Datos de la canción. WhatsApp ensancha el globo según el renglón más largo y el del audio es fijo,
- * así que aquí todos los renglones son cortos. El último lo es más: a su lado va la hora.
- */
-export function fichaMusica(r: { titulo: string; canal?: string; duracionS: number; vistas?: number; likes?: number; fecha?: string; link?: string }): string {
+/** Datos de la canción en renglones cortos. Sin link: el video se abre tocando la foto. */
+export function fichaMusica(r: { titulo: string; canal?: string; duracionS: number; vistas?: number; likes?: number; fecha?: string }): string {
     const fecha = r.fecha && /^\d{8}$/.test(r.fecha) ? `${r.fecha.slice(6)}/${r.fecha.slice(4, 6)}/${r.fecha.slice(0, 4)}` : '';
-    const id = /^https:\/\/(?:www\.|music\.|m\.)?youtube\.com\/watch\?(?:.*&)?v=([\w-]{11})/.exec(r.link ?? '')?.[1];
     return [
         '╭───── 🌹 ─────╮',
-        ...renglones(r.titulo.replace(/[*_~`]/g, ' '), ANCHO, 4).map((l) => `*${l}*`),
-        r.canal ? `🎤 ${corto(r.canal, ANCHO - 3)}` : '',
+        ...renglones(r.titulo.replace(/[*_~`]/g, ' '), ANCHO, 5).map((l) => `*${l}*`),
+        r.canal ? `🎤 ${recortar(r.canal, ANCHO - 50)}` : '',
         [`⏱️ ${duracion(r.duracionS)}`, r.vistas !== undefined ? `👁️ ${num(r.vistas)}` : ''].filter(Boolean).join(' · '),
-        [r.likes !== undefined ? `❤️ ${num(r.likes)}` : '', fecha ? `📅 ${fecha}` : ''].filter(Boolean).join(' · '),
-        r.link ? `🔗 ${id ? `https://youtu.be/${id}` : r.link}` : '',
+        r.likes !== undefined ? `❤️ ${num(r.likes)}` : '',
+        fecha ? `📅 ${fecha}` : '',
         '╰───── ❀ ─────╯',
     ].filter(Boolean).join('\n');
 }

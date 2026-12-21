@@ -70,7 +70,7 @@ test('API de cliente con dos titulares, activación idempotente y aislamiento',a
         nx.db.guardarDato('cliente',id,{numero:id,dueno:id,fase:'pendiente'});
     }
     t.mock.method(nx.sesiones,'conexion',(id:string)=>({estado:'abierta',socket:id==='principal'?principal:sockets[id]}));
-    const sockets=Object.fromEntries(ids.map(id=>[id,{groupFetchAllParticipating:async()=>({grupo:{id:id+'@g.us',subject:id}})}]));
+    const sockets=Object.fromEntries(ids.map(id=>[id,Object.assign(new SocketFalso(),{groupFetchAllParticipating:async()=>({grupo:{id:id+'@g.us',subject:id}})})]));
     const server=cliente(nx,'a'.repeat(32)).listen(0,'127.0.0.1');
     t.after(async()=>{server.close();await nx.apagar();});
     await once(server,'listening');
@@ -83,7 +83,8 @@ test('API de cliente con dos titulares, activación idempotente y aislamiento',a
     for(const id of ids){
         const numero='+'+id;
         const r=await post('registro',{numero,pin:'0001'});
-        const m=principal.enviados.at(-1)!;
+        assert.equal(principal.enviados.length,0,'el bot oficial no escribe a desconocidos');
+        const m=sockets[id]!.enviados.at(-1)!;
         assert.equal(m.jid,id+'@s.whatsapp.net');
         const codigo=String(m.contenido.text).match(/\d{6}/)![0];
         token=(await post('verificar',{numero,codigo,solicitud:r.solicitud})).token;

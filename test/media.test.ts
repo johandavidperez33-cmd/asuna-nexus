@@ -124,13 +124,14 @@ test('#s convierte la foto del mensaje; sin foto explica cómo se usa; #play fun
     await nx.apagar();
 });
 
-test('#play: ningún renglón de la carátula es más ancho que el audio, aunque el título sea largo', async () => {
-    const { fichaMusica } = await import('../src/plugins/builtin/descargas.ts');
+test('#play: ningún renglón de la carátula es más ancho que el audio, y no lleva link', async () => {
+    const { fichaMusica, anchoTexto, ANCHO } = await import('../src/plugins/builtin/descargas.ts');
     const base = { duracionS: 206, vistas: 6_900_000, likes: 33_900, fecha: '20240924', link: 'https://www.youtube.com/watch?v=nbsRgSMzsL4' };
     const f = fichaMusica({ ...base, titulo: 'La Arrolladora Banda El Limón De René Camacho - El Final De Nuestra Historia', canal: 'LatinHype' });
     assert.match(f.replace(/\*\n\*/g, ' '), /La Arrolladora Banda El Limón De René Camacho - El Final De Nuestra Historia/, 'el título sale completo');
-    assert.match(f, /https:\/\/youtu\.be\/nbsRgSMzsL4/);
-    const largo = fichaMusica({ ...base, titulo: '*Título* ' + 'palabra '.repeat(40) + 'x'.repeat(80), canal: 'Canal '.repeat(20) });
-    for (const l of (f + '\n' + largo).split('\n')) assert.ok([...l].length <= 31, l);
-    assert.ok([...largo.split('\n').at(-1)!].length <= 16, 'queda sitio para la hora');
+    for (const x of ['LatinHype', '3:26', '6.9 M', '33.9 mil', '24/09/2024']) assert.ok(f.includes(x), x);
+    assert.doesNotMatch(f, /https?:/);
+    const largo = fichaMusica({ ...base, titulo: '*Título* ' + 'PALABRA '.repeat(40) + 'x'.repeat(80), canal: 'Canal '.repeat(20) });
+    for (const l of (f + '\n' + largo).split('\n').filter((x) => !/[╭╰]/.test(x))) assert.ok(anchoTexto(l.replace(/[*\uFE0F]/g, '')) <= ANCHO, l);
+    assert.match(largo, /…\*/, 'el título larguísimo se corta');
 });
