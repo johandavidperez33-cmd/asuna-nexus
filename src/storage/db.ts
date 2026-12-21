@@ -257,6 +257,13 @@ export class Almacen {
     /** Mismo usuario visto antes con LID: su fila pasa a su número, si el número aún no tenía fila. */
     unirLid(lid: string, pn: string): void {
         this.db.prepare('UPDATE usuarios SET jid = ? WHERE jid = ? AND NOT EXISTS (SELECT 1 FROM usuarios WHERE jid = ?)').run(pn, lid, pn);
+        // Si ya había fila con su número y el Owner se eligió con el LID, el permiso pasa a su número (y queda en un solo sitio).
+        if (Number(this.db.prepare("UPDATE usuarios SET rol = 'usuario' WHERE jid = ? AND rol = 'owner'").run(lid).changes)) this.actualizarUsuario(pn, { rol: 'owner' });
+    }
+
+    /** Owners elegidos en la app. */
+    ownersElegidos(): Usuario[] {
+        return this.db.prepare("SELECT * FROM usuarios WHERE rol = 'owner' ORDER BY nombre, jid").all() as unknown as Usuario[];
     }
 
     usuario(jid: string): Usuario | undefined {

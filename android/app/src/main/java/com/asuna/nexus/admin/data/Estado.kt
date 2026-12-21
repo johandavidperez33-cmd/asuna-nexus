@@ -26,6 +26,7 @@ data class EstadoUi(
     val enVivo: Boolean = false,
     val sesiones: Lista = Lista(),
     val usuarios: Lista = Lista(),
+    val owners: List<JSONObject> = emptyList(),
     val buscar: String = "",
     val plugins: List<JSONObject> = emptyList(),
     val auditoria: List<JSONObject> = emptyList(),
@@ -208,6 +209,20 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val jid = r.optString("jid"); val saldo = r.opt("monedas")
         _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("monedas", saldo) else it })) }
         avisar("💵 Listo. Saldo: " + dolares(saldo))
+    }
+
+    fun cargarOwners() = tarea { val r = pedir("GET", "/v1/owners").lista("items"); _ui.update { it.copy(owners = r) } }
+
+    /** Da o quita Owner a un usuario (jid) o a un número con código de país. */
+    fun ponerOwner(destino: String, si: Boolean) = tarea {
+        val r = pedir(if (si) "PUT" else "DELETE", "/v1/owners/" + URLEncoder.encode(destino, "UTF-8"), extra = mapOf("X-Confirmar" to if (si) "dar" else "quitar"))
+        val owners = r.lista("items")
+        val jids = owners.filter { !it.optBoolean("fijo") }.map { it.optString("jid") }.toSet()
+        _ui.update { s -> s.copy(owners = owners, usuarios = s.usuarios.copy(items = s.usuarios.items.map {
+            val rol = if (it.optString("jid") in jids) "owner" else if (it.optString("rol") == "owner") "usuario" else it.optString("rol")
+            JSONObject(it.toString()).put("rol", rol)
+        })) }
+        avisar(if (si) "👑 Ya es Owner" else "✅ Ya no es Owner")
     }
 
     fun cambiarUsuario(jid: String, activo: Boolean) = tarea {

@@ -44,6 +44,8 @@ export interface Nucleo {
     crearSubbot(numero: string, actor: string): Promise<{ codigo: string; sesionId: string }>;
     vincular(id: string, numero: string, actor: string): Promise<{ codigo: string }>;
     listarUsuarios(q: { cursor?: string | null; limite?: number; buscar?: string }): unknown;
+    listarOwners(): unknown[];
+    ponerOwner(destino: string, si: boolean, actor: string): { ok: true } | { ok: false; error: string; codigo?: number };
     cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean;
     darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null;
     listarPlugins(): unknown;
@@ -262,6 +264,15 @@ export class PuertaAdmin {
             if (metodo === 'GET' && ruta === '/v1/usuarios') {
                 const buscar = (q.get('buscar') ?? '').slice(0, 40) || undefined;
                 return responder(200, this.#n.listarUsuarios({ cursor: q.get('cursor'), limite, buscar }));
+            }
+            if (metodo === 'GET' && ruta === '/v1/owners') return responder(200, { items: this.#n.listarOwners() });
+            if ((metodo === 'PUT' || metodo === 'DELETE') && (m = ruta.match(/^\/v1\/owners\/([\w.:@%+-]{3,120})$/))) {
+                // Da control total del bot: se pide confirmación explícita, igual que al borrar.
+                const que = metodo === 'PUT' ? 'dar' : 'quitar';
+                if (req.headers['x-confirmar'] !== que) throw new ErrorHttp(428, `Falta la confirmación (cabecera X-Confirmar: ${que})`);
+                const r = this.#n.ponerOwner(decodeURIComponent(m[1]!), metodo === 'PUT', actor);
+                if (!r.ok) throw new ErrorHttp(r.codigo ?? 400, r.error);
+                return responder(200, { items: this.#n.listarOwners() });
             }
             if (metodo === 'PATCH' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@%-]{3,120})$/))) {
                 const c = await this.#leer(req);

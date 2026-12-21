@@ -19,6 +19,8 @@ Todas las rutas salvo `/v1/salud`, `/v1/listo` y `POST /v1/sesion` piden `Author
 | POST | `/v1/subbots` | `{numero}` → `{codigo, sesionId}` (409 si no hay capacidad) |
 | GET | `/v1/usuarios?cursor&limite&buscar` | Lista paginada |
 | PATCH | `/v1/usuarios/{jid}` | `{rol?, activo?}` |
+| GET | `/v1/owners` | Owners fijos (del servidor) y elegidos en la app |
+| PUT / DELETE | `/v1/owners/{numero o jid}` | Dar / quitar Owner. Cabecera `X-Confirmar: dar` / `quitar` |
 | GET | `/v1/plugins` · POST `/v1/plugins/{id}` | Métricas / `{activo}` |
 | GET | `/v1/auditoria?limite` | Últimas acciones |
 | POST | `/v1/sesion` con `{clave, dispositivo}` | Además entrega `renovacion` (30 días) para la app |

@@ -227,3 +227,19 @@ test('API: configuración de cada bot y comandos prohibidos para todos los sub-b
     const pl = (await pedir('/v1/plugins', { token })).json as { lista?: { id: string; categoria: string }[] };
     assert.ok((pl.lista ?? (pl as unknown as { id: string; categoria: string }[])).some?.((p) => p.id === 'ping' && p.categoria === 'Herramientas'));
 });
+
+test('API: dar y quitar Owner; el principal no se toca, pide confirmación y queda en la auditoría', async (t) => {
+    const { nx, pedir } = await levantar(t);
+    const { token } = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json;
+    const poner = (d: string, metodo = 'PUT', conf = metodo === 'PUT' ? 'dar' : 'quitar', tk = token) => pedir('/v1/owners/' + encodeURIComponent(d), { metodo, token: tk, cabeceras: { 'X-Confirmar': conf } });
+    assert.equal((await poner('573000000088', 'PUT', 'dar', '')).estado, 401, 'sin entrar no');
+    assert.equal((await poner('573000000088', 'PUT', '')).estado, 428);
+    assert.equal((await poner('123')).estado, 400);
+    assert.equal((await poner('99999999999@lid')).estado, 404, 'un oculto que nunca escribió no');
+    const r = await poner('573000000088');
+    assert.deepEqual(r.json.items.map((o: any) => [o.numero, o.fijo]), [['573000000001', true], ['573000000088', false]]);
+    assert.equal((await poner('573000000001', 'DELETE')).estado, 409);
+    assert.equal((await poner('573000000088', 'DELETE')).json.items.length, 1);
+    assert.equal((await poner('573000000088', 'DELETE')).estado, 404);
+    assert.deepEqual(nx.db.ultimaAuditoria(10).map((a: any) => a.accion).filter((a: string) => a.startsWith('owner.')).sort(), ['owner.dar', 'owner.quitar']);
+});

@@ -150,6 +150,8 @@ export class MotorMensajes {
     /** LID de cada Owner -> su número. Queda guardado: al Owner se le reconoce siempre. */
     #lidOwner = new Map<string, string>();
     #buscandoOwners = false;
+    /** Owners elegidos en la app (además de los fijos de NEXUS_OWNERS). */
+    #ownersExtra = new Set<string>();
     /** LID (identidad oculta de WhatsApp) -> número real, solo lo que la propia sesión ya conoce. Nunca se muestra. */
     #lidPn = new CacheLRU<string, string>({ max: 100_000, ttlMs: 24 * 60 * 60_000 });
     #reintentoLid = new WeakSet<object>();
@@ -185,7 +187,7 @@ export class MotorMensajes {
         this.#db = db;
         this.#servicios = servicios;
         this.#log = log;
-        for (const [lid, pn] of Object.entries(db.dato<Record<string, string>>('identidad', 'owners', {}))) if (o.owners.includes(numeroDe(pn))) this.#lidOwner.set(lid, pn);
+        this.recargarOwners();
     }
 
     get estadisticas(): EstadisticasMotor & { latenciaMs: ReturnType<Latencias['percentiles']> } {
@@ -217,7 +219,7 @@ export class MotorMensajes {
         const propio = !!msg.key.fromMe;
         // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
         const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
-        if (propio && (!autorPropio || !msg.key.id || !(this.configSesion(sesionId).esSubbot || this.#o.owners.includes(autorPropio)))) return;
+        if (propio && (!autorPropio || !msg.key.id || !(this.configSesion(sesionId).esSubbot || this.#esOwner(autorPropio + '@s.whatsapp.net')))) return;
         // LID desconocido: se averigua el número una sola vez (almacén de la sesión o miembros del grupo) y se
         // vuelve a procesar. Las siguientes veces sale de la caché sin esperar.
         if (!propio && !this.#reintentoLid.has(msg)) {
@@ -268,7 +270,7 @@ export class MotorMensajes {
                 this.#vistos.set(k, true);
                 const autor = msg.key.participant;
                 void (async () => {
-                    if (this.#o.owners.includes(numeroDe(await this.#pn(sock, autor, chat, msg.key.participantAlt))) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return;
+                    if (this.#esOwner(await this.#pn(sock, autor, chat, msg.key.participantAlt)) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return;
                     await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
                     if (modo === 'kick') await sock.groupParticipantsUpdate?.(chat, [autor], 'remove').catch(() => {});
                     await sock.sendMessage(chat, { text: `🔗 ${arrobaDe(autor)} aquí no se mandan links de otros grupos${modo === 'kick' ? ' (fuera 🚪)' : ''}.`, mentions: [autor] }).catch(() => {});
@@ -323,7 +325,7 @@ export class MotorMensajes {
         // no puede, otro bot del grupo lo atiende.
         {
             const quien = remitente;
-            const owner = this.#o.owners.includes(numeroDe(quien));
+            const owner = this.#esOwner(quien);
             // Dueño: quien lo creó, o quien escribe desde el propio teléfono del sub-bot
             const dueno = propio || this.#esDueno(sesionId, cfg, numeroDe(quien));
             if (!owner) {
@@ -349,7 +351,7 @@ export class MotorMensajes {
 
         const esGrupo = chat.endsWith('@g.us');
         const numero = numeroDe(remitente);
-        const esOwner = this.#o.owners.includes(numero);
+        const esOwner = this.#esOwner(remitente);
 
         if (!esGrupo && !esOwner && !this.#privado) return;
         if (!esOwner && !this.#dentroDelLimite(remitente)) { this.#stats.limitados++; return; }
@@ -513,7 +515,7 @@ export class MotorMensajes {
         const alt = esGrupo ? msg.key.participantAlt : msg.key.remoteJidAlt;
         const remitente = this.#pnYa((esGrupo ? msg.key.participant : chat) ?? '', alt);
         const numero = numeroDe(remitente);
-        const esOwner = this.#o.owners.includes(numero);
+        const esOwner = this.#esOwner(remitente);
         if (esGrupo && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         if (!esOwner) {
             const dueno = this.#esDueno(sesionId, cfg, numero);
@@ -568,6 +570,19 @@ export class MotorMensajes {
     }
 
     /** Respuesta sin prefijo: solo se mira si en ese chat hay un juego esperando. */
+    /** ¿Es Owner? Los fijos (NEXUS_OWNERS) y los que se eligieron en la app. */
+    #esOwner(jid: string): boolean {
+        const j = base(jid);
+        return (j.endsWith('@s.whatsapp.net') && this.#o.owners.includes(numeroDe(j))) || this.#ownersExtra.has(j);
+    }
+
+    /** Vuelve a leer quiénes son Owner (al arrancar y cuando cambia en la app). */
+    recargarOwners(): void {
+        this.#ownersExtra = new Set(this.#db.ownersElegidos().filter((u) => u.activo).map((u) => u.jid));
+        this.#lidOwner.clear();
+        for (const [lid, pn] of Object.entries(this.#db.dato<Record<string, string>>('identidad', 'owners', {}))) if (this.#esOwner(pn)) this.#lidOwner.set(lid, pn);
+    }
+
     #vestir(texto: string, ficha?: FichaPlugin): string {
         // #hidetag lleva las palabras del admin tal cual.
         if (ficha?.id === 'admin.hidetag' || !ajuste<boolean>('general.decorado')) return texto;
@@ -699,7 +714,8 @@ export class MotorMensajes {
     #aprender(lid: string, pn: string): void {
         if (this.#lidPn.get(lid) === pn) return;
         this.#lidPn.set(lid, pn);
-        if (this.#o.owners.includes(numeroDe(pn)) && this.#lidOwner.get(lid) !== pn) {
+        if (this.#ownersExtra.has(lid + '@lid')) this.recargarOwners(); // se eligió con su LID: su fila ya pasó a su número
+        if (this.#esOwner(pn) && this.#lidOwner.get(lid) !== pn) {
             this.#lidOwner.set(lid, pn);
             try { this.#db.guardarDato('identidad', 'owners', Object.fromEntries(this.#lidOwner)); } catch { /* sigue en memoria */ }
         }
@@ -740,7 +756,8 @@ export class MotorMensajes {
         this.#buscandoOwners = true;
         try {
             const conocidos = new Set([...this.#lidOwner.values()].map(numeroDe));
-            for (const o of this.#o.owners) {
+            const numeros = [...this.#o.owners, ...[...this.#ownersExtra].filter((j) => j.endsWith('@s.whatsapp.net')).map(numeroDe)];
+            for (const o of numeros) {
                 if (conocidos.has(o)) continue;
                 const lid = await mapa.getLIDForPN(o + '@s.whatsapp.net');
                 if (lid?.endsWith('@lid')) this.#aprender(numeroDe(lid), o + '@s.whatsapp.net');

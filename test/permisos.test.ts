@@ -126,6 +126,37 @@ test('menú y juegos: el juego que espera un número va primero; si no era para 
     assert.equal(oido, '4');
 }));
 
+test('Owner elegido en la app: manda al instante, también con número oculto, y deja de mandar al quitarlo o bloquearlo', con(async ({ nx, decir }) => {
+    const pn = '573000000082@s.whatsapp.net', es = async (alt?: string) => !/Solo el \*Owner\*/.test(await decir('#subbots', VECINO, alt ? { alt } : {}));
+    assert.equal(await es(), false);
+    // Elegido por su LID (así sale en la lista quien escribe con número oculto)
+    assert.ok(nx.ponerOwner(VECINO, true, 'p').ok);
+    assert.equal(await es(), true);
+    // Al conocerse su número, el permiso pasa a él y queda en un solo sitio
+    nx.db.tocarUsuario(pn, 'V');
+    assert.equal(await es(pn), true);
+    assert.equal(await es(), true);
+    assert.deepEqual(nx.listarOwners().filter((o) => !o.fijo).map((o) => o.jid), [pn]);
+    nx.cambiarUsuario(pn, { activo: false }, 'p');
+    assert.equal(await decir('#subbots', VECINO, { ms: 60 }), '', 'bloqueado: ni responde');
+    assert.equal(nx.ponerOwner(pn, true, 'p').ok, false);
+    nx.cambiarUsuario(pn, { activo: true }, 'p');
+    assert.equal(await es(), true);
+    assert.ok(nx.ponerOwner(pn, false, 'p').ok);
+    assert.equal(await es(), false);
+}));
+
+test('Owner elegido en un proceso: los otros procesos se enteran', async () => {
+    const dir = dirTemporal(), a = nuevo(dir), b = nuevo(dir), s = new GrupoOculto();
+    try {
+        a.ponerOwner('573000000083', true, 'p');
+        await b.revisarNodo();
+        b.mensajes.recibir('principal', s, { key: { id: 'Z1', remoteJid: G, participant: '573000000083@s.whatsapp.net', fromMe: false }, message: { conversation: '#subbots' }, messageTimestamp: Math.floor(Date.now() / 1000) });
+        await esperar(150);
+        assert.match(String(s.enviados[0]?.contenido.text), /No hay sub-bots/);
+    } finally { await a.apagar(); await b.apagar(); }
+});
+
 test('estilo: título, pie, y no toca lo que ya tiene marco', () => {
     assert.equal(decorar('🚪 Fuera: @1', 'Admins del grupo'), '✦ 『 🛡️ *Admins* 』\n> 🚪 Fuera: @1');
     assert.equal(decorar('🏆 *Top*\n\n1. Ana\n2. Leo', 'Perfil y economía', 'Asuna'), '✦ ━━ 『 🏆 *Top* 』 ━━ ✦\n\n1. Ana\n2. Leo\n\n> 🌹 _Asuna_');

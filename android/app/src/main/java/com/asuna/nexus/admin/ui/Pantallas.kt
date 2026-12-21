@@ -310,11 +310,40 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
     var dar by remember { mutableStateOf<Pair<String, String>?>(null) } // (destino, nombre)
     var numero by rememberSaveable { mutableStateOf("") }
     dar?.let { (destino, nombre) -> DialogoDinero(nombre, { dar = null }) { estado.darDinero(destino, it); dar = null } }
-    LaunchedEffect(Unit) { if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
+    var owner by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) } // (destino, nombre, dar o quitar)
+    var numeroOwner by rememberSaveable { mutableStateOf("") }
+    owner?.let { (destino, nombre, si) ->
+        AlertDialog(onDismissRequest = { owner = null },
+            title = { Text(if (si) "👑 ¿Hacer Owner a $nombre?" else "¿Quitarle Owner a $nombre?") },
+            text = { Text(if (si) "Tendrá control total del bot: apagar y borrar sub-bots, dinero infinito y todos los comandos." else "Volverá a ser un usuario normal.") },
+            confirmButton = { TextButton({ estado.ponerOwner(destino, si); numeroOwner = ""; owner = null }) { Text(if (si) "Sí, hacer Owner" else "Sí, quitar", color = Rojo) } },
+            dismissButton = { TextButton({ owner = null }) { Text("Cancelar") } })
+    }
+    LaunchedEffect(Unit) { estado.cargarOwners(); if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
     LaunchedEffect(texto) { if (texto != ui.buscar) { kotlinx.coroutines.delay(400); estado.buscarUsuarios(texto) } }
     ListaPaginada(ui.usuarios, estado::cargarUsuarios, cabecera = {
         Column {
             Encabezado("Usuarios", ui)
+            Tarjeta("👑 Owners del bot") {
+                ui.owners.forEach { o ->
+                    val num = o.optString("numero")
+                    val nombre = o.optString("nombre").ifBlank { if (num.isBlank()) "Sin nombre" else "+$num" }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(nombre, fontWeight = FontWeight.Medium)
+                            Text((if (num.isBlank()) "número oculto" else "+$num") + (if (o.optBoolean("fijo")) " · principal" else if (o.optBoolean("activo")) "" else " · bloqueado"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!o.optBoolean("fijo")) TextButton({ owner = Triple(o.optString("jid"), nombre, false) }, enabled = !ui.ocupado) { Text("Quitar", color = Rojo) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(numeroOwner, { numeroOwner = it.filter(Char::isDigit).take(15) }, label = { Text("Número con código (57…)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.weight(1f))
+                    TextButton({ if (numeroOwner.length >= 8) owner = Triple(numeroOwner, "+$numeroOwner", true) }) { Text("Hacer Owner") }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Tarjeta {
                 Text("💵 Dar dinero a cualquier número", fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,6 +364,7 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(com.asuna.nexus.admin.data.dolares(u.opt("monedas")), style = MaterialTheme.typography.bodySmall)
                 }
+                if (u.optString("rol") != "owner") TextButton({ owner = Triple(u.optString("jid"), u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") }, true) }) { Text("👑") }
                 TextButton({ dar = u.optString("jid") to u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") } }) { Text("💵") }
                 Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
             }

@@ -299,6 +299,7 @@ export class Nexus implements Nucleo {
             this.ajustes.recargar();
             this.plugins.recargarApagados();
             this.mensajes.olvidarConfigSesion();
+            this.mensajes.recargarOwners();
         }
         for (const o of this.db.tomarOrdenes(this.#cfg.nodoId)) {
             try {
@@ -646,9 +647,42 @@ export class Nexus implements Nucleo {
         return this.db.listarUsuarios(q);
     }
 
+    /** Quiénes mandan en el bot: los fijos del servidor y los elegidos en la app. */
+    listarOwners(): { jid: string; numero: string; nombre: string; fijo: boolean; activo: boolean }[] {
+        const fijos = this.#cfg.owners.map((n) => ({ jid: `${n}@s.whatsapp.net`, numero: n, nombre: this.db.usuario(`${n}@s.whatsapp.net`)?.nombre ?? '', fijo: true, activo: true }));
+        const elegidos = this.db.ownersElegidos().filter((u) => !fijos.some((f) => f.jid === u.jid))
+            .map((u) => ({ jid: u.jid, numero: u.jid.endsWith('@s.whatsapp.net') ? u.jid.split('@')[0]! : '', nombre: u.nombre, fijo: false, activo: !!u.activo }));
+        return [...fijos, ...elegidos];
+    }
+
+    /** Da o quita Owner a un usuario conocido (su jid) o a un número con código de país. */
+    ponerOwner(destino: string, si: boolean, actor: string): { ok: true } | { ok: false; error: string; codigo?: number } {
+        const d = destino.trim();
+        const numero = d.includes('@') ? '' : d.replace(/[\s()+-]/g, '');
+        const jid = numero ? `${numero}@s.whatsapp.net` : d;
+        if (!/^[1-9]\d{7,14}@s\.whatsapp\.net$/.test(jid) && !/^\d{5,20}@lid$/.test(jid)) return { ok: false, error: 'Número inválido: usa el código de país y solo dígitos' };
+        if (this.#cfg.owners.some((n) => jid === `${n}@s.whatsapp.net`)) return si ? { ok: true } : { ok: false, error: 'El Owner principal no se puede quitar desde la app', codigo: 409 };
+        const u = this.db.usuario(jid);
+        if (!si && u?.rol !== 'owner') return { ok: false, error: 'Esa persona no es Owner', codigo: 404 };
+        if (si && u && !u.activo) return { ok: false, error: 'Esa persona está bloqueada. Actívala primero', codigo: 409 };
+        if (!u) {
+            // Un LID que nunca escribió no se puede comprobar: solo se aceptan números nuevos.
+            if (!numero && !jid.endsWith('@s.whatsapp.net')) return { ok: false, error: 'Usuario no encontrado', codigo: 404 };
+            this.db.tocarUsuario(jid, '');
+        }
+        this.db.actualizarUsuario(jid, { rol: si ? 'owner' : 'usuario' });
+        this.db.auditar(actor, si ? 'owner.dar' : 'owner.quitar', jid);
+        this.mensajes.recargarOwners();
+        this.#configCambio(); // los demás procesos también se enteran
+        const s = this.sesiones.conexion('principal');
+        if (si && s?.estado === 'abierta' && s.socket) void this.mensajes.reconocerOwners(s.socket as unknown as EnvioMinimo);
+        return { ok: true };
+    }
+
     cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean {
         const ok = this.db.actualizarUsuario(jid, { rol: c.rol as Usuario['rol'] | undefined, activo: c.activo });
         if (ok) this.db.auditar(actor, 'usuario.cambiar', jid, JSON.stringify(c));
+        if (ok) { this.mensajes.recargarOwners(); this.#configCambio(); }
         return ok;
     }
 
