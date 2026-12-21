@@ -37,7 +37,7 @@ export interface SocketMinimo {
     };
     end(error?: Error): void | Promise<void>;
     requestPairingCode?(numero: string): Promise<string>;
-    user?: { id: string } | undefined;
+    user?: { id: string; name?: string } | undefined;
     authState?: { creds?: { registered?: boolean } };
 }
 

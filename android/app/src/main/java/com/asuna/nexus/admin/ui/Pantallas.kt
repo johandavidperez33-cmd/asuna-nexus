@@ -384,7 +384,7 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
                 Box(Modifier.size(10.dp).background(colorEstado(est), CircleShape))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (s.optString("tipo") == "principal") "⭐ Principal" else id, fontWeight = FontWeight.SemiBold)
+                    Text((if (s.optString("tipo") == "principal") "⭐ " else "🤖 ") + s.optString("nombre").ifBlank { id }, fontWeight = FontWeight.SemiBold)
                     Text("${s.optString("numero").ifBlank { "sin número" }} · $est · ${s.optInt("mensajes")} msj · ${s.optInt("reconexiones")} reconexiones",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.optString("ultimo_error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Rojo, maxLines = 2) }

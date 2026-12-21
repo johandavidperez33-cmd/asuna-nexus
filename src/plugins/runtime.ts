@@ -89,7 +89,7 @@ export interface Servicios {
 }
 
 export interface Control {
-    sesiones(): { id: string; tipo: string; numero: string; estado: string; dueno: string }[];
+    sesiones(): { id: string; tipo: string; numero: string; estado: string; dueno: string; nombre?: string }[];
     accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean>;
     configSesion(id: string, cambios: Record<string, unknown>, actor: string): { ok: boolean; error?: string };
     verConfig(id: string): Record<string, unknown> | null;

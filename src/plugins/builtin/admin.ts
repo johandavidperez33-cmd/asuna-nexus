@@ -178,7 +178,7 @@ async function deOwner(ctx: Contexto): Promise<void> {
         case 'subbots': case 'bots': {
             const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
             if (!subs.length) return ctx.responder('🤖 No hay sub-bots todavía.');
-            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} +${s.numero || '?'} · ${s.estado}`).join('\n')
+            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · +${s.numero || '?'} · ${s.estado}`).join('\n')
                 + `\n\n${P(ctx)}apagarsub [nº] · ${P(ctx)}prendersub [nº] · ${P(ctx)}borrarsub [nº]`);
         }
         case 'apagarsub': case 'prendersub': case 'borrarsub': case 'reiniciar': {
