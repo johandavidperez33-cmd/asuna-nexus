@@ -190,7 +190,9 @@ export class Nexus implements Nucleo {
                 this.#saludados.add(clave);
                 setTimeout(() => this.#saludados.delete(clave), 60_000).unref();
                 const nombre = this.db.grupo(c.id)?.nombre || 'el grupo';
-                const base = typeof texto === 'string' ? texto : c.action === 'add' ? '🌸 ¡Bienvenido/a {usuario} a *{grupo}*! Escribe *#menu* para ver mis comandos.' : '👋 {usuario} se fue del grupo. ¡Suerte!';
+                const base = typeof texto === 'string' ? texto : c.action === 'add'
+                    ? '✦ ━━ 『 🌸 *BIENVENID@* 』 ━━ ✦\n\n> Hola {usuario} 👋\n> Ahora eres parte de *{grupo}* ✨\n\n📜 Lee las reglas del grupo\n🤖 Escribe *#menu* para ver lo que sé hacer\n\n━━━━━━━━━━━━━━━━━━━━\n> 🌹 _Que la pases increíble_'
+                    : '✦ ━━ 『 🥀 *HASTA PRONTO* 』 ━━ ✦\n\n> {usuario} salió de *{grupo}* 👋\n> Las puertas quedan abiertas 🚪\n\n━━━━━━━━━━━━━━━━━━━━\n> 🌹 _Suerte en tu camino_';
                 const t = base.replace(/\{grupo\}/g, nombre).replace(/\{usuario\}/g, jids.map((j) => '@' + j.split('@')[0]!.split(':')[0]).join(', '));
                 void (sock as unknown as { sendMessage: (j: string, m: Record<string, unknown>) => Promise<unknown> }).sendMessage(c.id, { text: t, mentions: jids }).catch(() => {});
             });
