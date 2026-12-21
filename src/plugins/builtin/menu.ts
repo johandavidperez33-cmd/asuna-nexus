@@ -39,7 +39,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     for (const f of ctx.servicios.listarPlugins()) {
         if (f.permiso === 'owner' && !ctx.esOwner) continue;
         const lista = porCategoria.get(f.categoria) ?? [];
-        lista.push(`│ ✿ *${ctx.prefijo}${f.uso}*\n│    ${f.descripcion}`);
+        lista.push(`  ◦ *${ctx.prefijo}${f.uso}*\n     _${f.descripcion}_`);
         porCategoria.set(f.categoria, lista);
     }
     const visibles = SECCIONES.filter((s) => !s.owner || ctx.esOwner);
@@ -47,14 +47,17 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     const otras = [...porCategoria.keys()].filter((c) => !usadas.has(c));
     if (otras.length) visibles.push({ e: '📌', n: 'Otros', d: 'Extras', cats: otras });
 
+    const total = (x: (typeof visibles)[number]) => x.cats.reduce((n, c) => n + (porCategoria.get(c)?.length ?? 0), 0);
+    const RAYA = '━━━━━━━━━━━━━━━━━━━━';
+    // Sección: título, subcategorías y comandos. Solo formato que WhatsApp entiende (*negrita*, _cursiva_, `código`, > cita).
     const seccion = (s: (typeof visibles)[number]) => {
-        const partes = [`╭─── 🌹 ${s.e} *${s.n.toUpperCase()}* 🌹 ───╮`];
+        const partes = [`✦ ━━ 『 ${s.e} *${s.n.toUpperCase()}* 』 ━━ ✦`, `> ${s.d} · ${total(s)} comandos`];
         for (const c of s.cats) {
             const l = porCategoria.get(c);
             if (!l?.length) continue;
-            partes.push('│', `│ 🥀 _${c}_`, ...l);
+            partes.push('', `▸ *${c}*`, ...l);
         }
-        partes.push('╰──────── ❀ ────────╯', `> 🌹 *${pie}*`);
+        partes.push('', RAYA, `> 🌹 _${pie}_ · ↩️ *${ctx.prefijo}menu* para volver`);
         return partes.join('\n');
     };
 
@@ -73,26 +76,18 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
 
     const { hora, dia } = fecha();
     const texto = [
-        `╭──── [ 🤖 *${nombre}* 🤖 ] ────╮`,
-        `│ 👋 *¡Hola, ${ctx.nombre || 'amor'}!*`,
-        `│ Bienvenid@ a *${nombre}* ✨`,
-        '│',
-        `│ 👤 Usuario: @${ctx.numero}`,
-        `│ 🌎 País: ${ajuste('menu.pais')}`,
-        `│ 🕒 Hora: ${hora}`,
-        `│ 📅 Fecha: ${dia}`,
-        '│ 📡 Estado: 🟢 En línea',
-        '╰─────────────────────╯',
+        `✦ ━━━ 『 🌹 *${nombre}* 』 ━━━ ✦`,
+        `> 👋 Hola, *${ctx.nombre || 'amor'}* · @${ctx.numero}`,
+        `> 🕒 ${hora} · 📅 ${dia} · 🟢 En línea`,
+        `> 🌎 ${ajuste('menu.pais')}`,
         '',
-        '      🌹 *MENÚ PRINCIPAL* 🌹',
+        '◈ ──── *MENÚ PRINCIPAL* ──── ◈',
         '',
-        ...visibles.map((s, i) => `${i === 0 ? '┌' : i === visibles.length - 1 ? '└' : '├'} [ ${String(i + 1).padStart(2, '0')} ] ${s.e} *${s.n}* – ${s.d}`),
+        ...visibles.map((s, i) => `\`${String(i + 1).padStart(2, '0')}\` ${s.e} *${s.n}* · _${s.d}_`),
         '',
-        '╔══════════════════════╗',
-        '   ✦ Responde con el *número* de la opción.',
-        '╚══════════════════════╝',
-        '',
-        `        🌹 ✦ *${pie}* ✦ 🌹`,
+        RAYA,
+        `💬 Responde con el *número* o escribe *${ctx.prefijo}menu juegos*`,
+        `> 🌹 _${pie}_`,
     ].join('\n');
 
     if (ajuste<boolean>('menu.banner') && banner === undefined) banner = await readFile(BANNER).catch(() => null);

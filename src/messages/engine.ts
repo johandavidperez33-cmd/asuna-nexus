@@ -136,6 +136,9 @@ export class MotorMensajes {
     #usoUsuario = new CacheLRU<string, number[]>({ max: 20_000, ttlMs: 10_000 });
     #enfriamientos = new CacheLRU<string, number>({ max: 50_000, ttlMs: 10 * 60_000 });
     #admins = new CacheLRU<string, Set<string>>({ max: 2_000, ttlMs: 5 * 60_000 });
+    /** LID (identidad oculta de WhatsApp) -> número real, solo lo que la propia sesión ya conoce. Nunca se muestra. */
+    #lidPn = new CacheLRU<string, string>({ max: 100_000, ttlMs: 24 * 60 * 60_000 });
+    #reintentoLid = new WeakSet<object>();
     #miembros = new CacheLRU<string, string[]>({ max: 1_000, ttlMs: 5 * 60_000 });
     /** chat → (clave → escucha). Solo chats con un juego en curso; se vacía solo al vencer. */
     #escuchas = new Map<string, Map<string, Escucha>>();
@@ -178,6 +181,7 @@ export class MotorMensajes {
     recortarCaches(fraccion: number): void {
         this.#usoUsuario.recortar(fraccion);
         this.#enfriamientos.recortar(fraccion);
+        this.#lidPn.recortar(fraccion);
         this.#admins.recortar(fraccion);
         this.#miembros.recortar(fraccion);
     }
@@ -199,6 +203,17 @@ export class MotorMensajes {
         // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
         const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
         if (propio && (!autorPropio || !msg.key.id || !this.configSesion(sesionId).esSubbot)) return;
+        // LID desconocido: se averigua el número una sola vez (almacén de la sesión o miembros del grupo) y se
+        // vuelve a procesar. Las siguientes veces sale de la caché sin esperar.
+        if (!propio && !this.#reintentoLid.has(msg)) {
+            const g = chat.endsWith('@g.us');
+            const crudo = (g ? msg.key.participant : chat) ?? '';
+            if (crudo.endsWith('@lid') && this.#pnYa(crudo, g ? msg.key.participantAlt : msg.key.remoteJidAlt) === crudo) {
+                this.#reintentoLid.add(msg);
+                void this.#pn(sock, crudo, g ? chat : '').catch(() => crudo).then(() => this.recibir(sesionId, sock, msg));
+                return;
+            }
+        }
         this.#stats.recibidos++;
         const ts = typeof msg.messageTimestamp === 'number' ? msg.messageTimestamp : msg.messageTimestamp?.toNumber?.() ?? 0;
         if (ts && Date.now() / 1000 - ts > this.#o.maxAntiguedadS) return;
@@ -235,7 +250,7 @@ export class MotorMensajes {
                 this.#vistos.set(k, true);
                 const autor = msg.key.participant;
                 void (async () => {
-                    if (this.#o.owners.includes(numeroDe(autor)) || await this.#esAdmin(sock, chat, autor)) return;
+                    if (this.#o.owners.includes(numeroDe(await this.#pn(sock, autor, chat, msg.key.participantAlt))) || await this.#esAdmin(sock, chat, autor)) return;
                     await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
                     if (modo === 'kick') await sock.groupParticipantsUpdate?.(chat, [autor], 'remove').catch(() => {});
                     await sock.sendMessage(chat, { text: `🔗 ${arrobaDe(autor)} aquí no se mandan links de otros grupos${modo === 'kick' ? ' (fuera 🚪)' : ''}.`, mentions: [autor] }).catch(() => {});
@@ -268,7 +283,10 @@ export class MotorMensajes {
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
         if(general?.categorias?.includes(ficha.categoria)||local?.categorias?.includes(ficha.categoria)) return;
         if(ficha.id==='subbot.code' && sesionId!=='principal' && !subOnOff) return;
-        const remitente = propio ? autorPropio + '@s.whatsapp.net' : ((esGrupoAct ? msg.key.participant : chat) ?? '');
+        // Con LID (número oculto) se usa el número real que conoce la sesión: así Owner, dueño, admins, dinero y
+        // límites son de la misma persona escriba como escriba. Si no se conoce, queda el LID (sigue funcionando).
+        const remitente = propio ? autorPropio + '@s.whatsapp.net'
+            : this.#pnYa((esGrupoAct ? msg.key.participant : chat) ?? '', esGrupoAct ? msg.key.participantAlt : msg.key.remoteJidAlt);
         // #sub off: el dueño apagó SU sub-bot en este grupo. Se mira antes de "tomar" el mensaje para que otro bot lo atienda.
         if (esGrupoAct && ficha.id !== 'util.sub' && !subOnOff && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         // Cómo "camina" este bot (lo maneja el Owner desde la app). Se mira antes de tomar el mensaje: si este bot
@@ -277,7 +295,7 @@ export class MotorMensajes {
             const quien = remitente;
             const owner = this.#o.owners.includes(numeroDe(quien));
             // Dueño: quien lo creó, o quien escribe desde el propio teléfono del sub-bot
-            const dueno = propio || (!!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno));
+            const dueno = propio || this.#esDueno(sesionId, cfg, numeroDe(quien));
             if (!owner) {
                 // Con el sub-bot apagado, su dueño todavía puede prenderlo (#prenderbot / #mibot)
                 const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info' || subOnOff || (ficha.id === 'util.sub' && /^on$/i.test(args[0] ?? '')));
@@ -359,7 +377,7 @@ export class MotorMensajes {
                 const ci = contexto(msg.message);
                 if (cfg.autoLeer) void sock.readMessages?.([msg.key]).catch(() => {});
                 const esAdmin = esOwner || (esGrupo && (ficha.permiso === 'admin' || cfg.soloAdmins) ? await this.#esAdmin(sock, chat, remitente) : false);
-                if (cfg.soloAdmins && esGrupo && !esAdmin && !(cfg.dueno && numero === numeroDe(cfg.dueno))) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
+                if (cfg.soloAdmins && esGrupo && !esAdmin && !this.#esDueno(sesionId, cfg, numero)) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
                     sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
@@ -375,8 +393,8 @@ export class MotorMensajes {
                         return { datos: await this.descargador(hallado.contenido, tipoWa, 25 * 1024 * 1024), tipo };
                     },
                     reaccionar: async (emoji) => { await sock.sendMessage(chat, { react: { text: emoji, key: msg.key } }); },
-                    menciones: (ci?.mentionedJid ?? []) as string[],
-                    citado: ci?.quotedMessage ? { remitente: String(ci.participant ?? ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
+                    menciones: await Promise.all(((ci?.mentionedJid ?? []) as string[]).slice(0, 50).map((j) => this.#pn(sock, j, esGrupo ? chat : ''))),
+                    citado: ci?.quotedMessage ? { remitente: await this.#pn(sock, String(ci.participant ?? ''), esGrupo ? chat : ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
                     participantes: () => this.#participantes(sock, chat),
                     admins: async () => { if (!esGrupo) return []; await this.#esAdmin(sock, chat, ''); return [...(this.#admins.get(chat) ?? [])].filter((j) => j.endsWith('@s.whatsapp.net') || j.endsWith('@lid')); },
                     fotoPerfil: async (jid) => { try { return (await sock.profilePictureUrl?.(jid, 'image')) ?? null; } catch { return null; } },
@@ -449,12 +467,13 @@ export class MotorMensajes {
     #sugerir(sesionId: string, sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string, prefijo: string, nombre: string, cfg: ConfigSesion): void {
         if (!nombre || /\s/.test(texto[prefijo.length] ?? ' ')) return; // "# hola" o "#" solo: no es un comando
         const esGrupo = chat.endsWith('@g.us');
-        const remitente = (esGrupo ? msg.key.participant : chat) ?? '';
+        const alt = esGrupo ? msg.key.participantAlt : msg.key.remoteJidAlt;
+        const remitente = this.#pnYa((esGrupo ? msg.key.participant : chat) ?? '', alt);
         const numero = numeroDe(remitente);
         const esOwner = this.#o.owners.includes(numero);
         if (esGrupo && this.#db.dato<string[]>('suboff', chat, []).includes(sesionId)) return;
         if (!esOwner) {
-            const dueno = !!cfg.dueno && numero === numeroDe(cfg.dueno);
+            const dueno = this.#esDueno(sesionId, cfg, numero);
             if (cfg.modo === 'pausa' || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
             if (cfg.modo === 'privado' && !dueno) return;
             if (cfg.modo === 'grupos' && !esGrupo) return;
@@ -579,6 +598,12 @@ export class MotorMensajes {
         return r;
     }
 
+    /** El dueño pudo quedar guardado con su LID; quien vinculó el sub-bot también se reconoce por el número del bot. */
+    #esDueno(id: string, cfg: ConfigSesion, numero: string): boolean {
+        if (!numero) return false;
+        return (!!cfg.dueno && numero === numeroDe(cfg.dueno)) || (cfg.esSubbot && numero === this.#db.sesion(id)?.numero);
+    }
+
     olvidarConfigSesion(id?: string): void { if (id) this.#cfgSesiones.delete(id); else this.#cfgSesiones.clear(); }
 
 
@@ -598,13 +623,49 @@ export class MotorMensajes {
         return true;
     }
 
+    #aprender(lid: string, pn: string): void {
+        if (this.#lidPn.get(lid) === pn) return;
+        this.#lidPn.set(lid, pn);
+        try { this.#db.unirLid(lid + '@lid', pn); } catch { /* no frena el mensaje */ }
+    }
+
+    /** Versión sin espera: dato del mensaje o caché; si no, el mismo LID. */
+    #pnYa(jid: string, alt?: string | null): string {
+        if (!jid.endsWith('@lid')) return jid;
+        const lid = jid.split(':')[0]!.split('@')[0]!;
+        if (alt?.endsWith('@s.whatsapp.net')) { const j = alt.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
+        return this.#lidPn.get(lid) ?? jid;
+    }
+
+    /** LID -> JID telefónico. Orden: dato del propio mensaje, caché, almacén de la sesión, miembros del grupo. */
+    async #pn(sock: EnvioMinimo, jid: string, grupo = '', alt?: string | null): Promise<string> {
+        if (!jid.endsWith('@lid')) return jid;
+        const lid = jid.split(':')[0]!.split('@')[0]!;
+        if (alt?.endsWith('@s.whatsapp.net')) { this.#aprender(lid, alt.replace(/:\d+@/, '@')); return this.#lidPn.get(lid)!; }
+        const ya = this.#lidPn.get(lid);
+        if (ya) return ya;
+        const f = sock as unknown as FuenteTelefono;
+        try {
+            const pn = await f.signalRepository?.lidMapping?.getPNForLID?.(lid + '@lid');
+            if (pn && pn.includes('@s.whatsapp.net')) { const j = pn.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
+        } catch { /* sin almacén */ }
+        if (grupo) { await this.#esAdmin(sock, grupo, ''); const j = this.#lidPn.get(lid); if (j) return j; }
+        return jid;
+    }
+
     async #esAdmin(sock: EnvioMinimo, grupo: string, remitente: string): Promise<boolean> {
         let admins = this.#admins.get(grupo);
         if (!admins && sock.groupMetadata) {
             try {
                 const md = await sock.groupMetadata(grupo);
                 admins = new Set();
-                for (const p of md.participants) if (p.admin) { admins.add(p.id); if (p.phoneNumber) admins.add(p.phoneNumber); }
+                for (const p of md.participants as { id: string; lid?: string; phoneNumber?: string; admin?: unknown }[]) {
+                    // De paso se aprende LID -> número de cada miembro (sin pedir nada más a WhatsApp).
+                    const lid = [p.id, p.lid].find((j) => j?.endsWith('@lid'));
+                    const pn = [p.phoneNumber, p.id].find((j) => j?.endsWith('@s.whatsapp.net'));
+                    if (lid && pn) this.#aprender(lid.split(':')[0]!.split('@')[0]!, pn);
+                    if (p.admin) { admins.add(p.id); if (p.lid) admins.add(p.lid); if (p.phoneNumber) admins.add(p.phoneNumber); }
+                }
                 this.#admins.set(grupo, admins);
             } catch {
                 return false;

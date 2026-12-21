@@ -13,6 +13,7 @@ sed -i "s/versionCode = [0-9]*/versionCode = $COD/; s/versionName = \"[^\"]*\"/v
 mkdir -p app
 cp android/app/build/outputs/apk/debug/app-debug.apk app/asuna-nexus-admin.apk
 URL="https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk"
-NOTAS="$NOTAS" COD="$COD" URL="$URL" node -e 'const e=process.env;console.log(JSON.stringify({codigo:+e.COD,nombre:"2.0."+e.COD,notas:e.NOTAS,apk:e.URL},null,1))' > app/version.json
+SHA=$(sha256sum app/asuna-nexus-admin.apk | cut -d' ' -f1)
+NOTAS="$NOTAS" COD="$COD" URL="$URL" SHA="$SHA" node -e 'const e=process.env;console.log(JSON.stringify({codigo:+e.COD,nombre:"2.0."+e.COD,notas:e.NOTAS,apk:e.URL,sha256:e.SHA},null,1))' > app/version.json
 git add $G app/ && git commit -qm "App 2.0.$COD: $NOTAS"
 echo "✅ Lista 2.0.$COD. Sube con: git push origin HEAD:main"

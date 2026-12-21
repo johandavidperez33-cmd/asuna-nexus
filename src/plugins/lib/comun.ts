@@ -281,3 +281,14 @@ export function conAnimaciones(ctx: Contexto): Contexto {
         escuchar: (clave, ms, fn) => ctx.escuchar(clave, ms, (r) => fn({ ...r, responder: (t, m = []) => animar(t, m, r.enviar, () => r.responder(t, m)) })),
     };
 }
+
+/**
+ * Acceso +18. Devuelve el motivo si NO se puede (o null si sí).
+ * Requisitos: un grupo con *#18on* (lo activa un admin) y que la persona confirme una vez que es mayor de edad (*#mayor18*).
+ */
+export function bloqueo18(ctx: Contexto): string | null {
+    if (!ctx.esGrupo) return '🔞 Los +18 solo funcionan en grupos que los activen con *#18on*.';
+    if (!ctx.db.grupo(ctx.chat)?.ajustes['18']) return '🔞 Este grupo tiene los +18 apagados. Un admin los activa con *#18on*.';
+    if (!ctx.db.dato<boolean>('mayor18', ctx.remitente, false)) return `🔞 Contenido solo para *mayores de 18*. Si lo eres, confírmalo una vez con *${ctx.prefijo}mayor18*.`;
+    return null;
+}

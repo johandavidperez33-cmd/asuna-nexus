@@ -71,9 +71,9 @@ async function montar(t: TestContext, sha = createHash('sha256').update(APK).dig
 }
 
 test('al vincularse llega el APK solo y una vez; el sub-bot calla hasta que lo activan', async t => {
-    const { principal, vincular, ping, apks, activar } = await montar(t);
+    const { nx, principal, vincular, ping, apks, activar } = await montar(t);
     principal.abrir();
-    const { s } = await vincular();
+    const { id, s } = await vincular();
     assert.equal(apks().length, 1);
     assert.equal(apks()[0]!.jid, jid);
     assert.deepEqual(apks()[0]!.contenido.document, APK);
@@ -81,7 +81,10 @@ test('al vincularse llega el APK solo y una vez; el sub-bot calla hasta que lo a
     s.abrir();
     await esperar(20);
     assert.equal(apks().length, 1, 'no se repite');
+    Object.assign(s, { groupFetchAllParticipating: async () => ({ g: { id: 'g1@g.us', subject: 'Mi grupo' } }) });
     assert.equal((await activar()).activa, true);
+    await esperar(10);
+    assert.equal(nx.gruposDeBot(id)?.[0]?.nombre, 'Mi grupo', 'sus grupos se cargan al activar');
     assert.ok(await ping(s) > 0, 'activo: responde');
 });
 
@@ -129,4 +132,15 @@ test('un APK dañado no tumba el bot: queda anotado y se envía el enlace web', 
     assert.match(String(principal.enviados.at(-1)!.contenido.text), /asunabot\.com\/cliente/);
     assert.equal(await ping(s), 0);
     assert.ok(nx.db.db.prepare("SELECT 1 FROM incidentes WHERE tipo='cliente.apk'").get());
+});
+
+test('borrar un sub-bot elimina también las credenciales de vínculos anteriores', async t => {
+    const { nx } = await montar(t);
+    for (const id of ['sb-uno', 'sb-dos']) {
+        nx.db.crearSesion({ id, tipo: 'subbot', numero: id === 'sb-uno' ? numero : '573000000022', dueno: 'titular' });
+        fs.mkdirSync(path.join(nx.db.dirSesiones, id + '.db.revocada-abc'), { recursive: true });
+        fs.writeFileSync(path.join(nx.db.dirSesiones, id + '.db.revocada-abc', 'auth.db'), 'x');
+    }
+    nx.sesiones.borrar('sb-uno', 'prueba');
+    assert.deepEqual(fs.readdirSync(nx.db.dirSesiones).filter(f => f.startsWith('sb-')), ['sb-dos.db.revocada-abc']);
 });

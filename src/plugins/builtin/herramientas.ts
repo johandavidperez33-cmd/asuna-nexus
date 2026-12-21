@@ -328,7 +328,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         case 'reportar': return reportar(ctx);
         case 'sub': return sub(ctx);
         case 'probar': {
-            return ctx.responder(`🌹 *Asuna Nexus*\n\n👤 ${ctx.nombre || 'Sin nombre'}\n📱 +${ctx.numero}\n💬 ${ctx.esGrupo ? 'Grupo' : 'Privado'}${ctx.esOwner ? '\n👑 Owner' : ''}\n\n▶️ Toca o escribe *${P(ctx)}menu* para abrir el menú.`);
+            return ctx.responder(`🌹 *Asuna Nexus*\n\n👤 ${ctx.nombre || 'Sin nombre'}\n📱 ${ctx.esGrupo ? "••" + ctx.numero.slice(-4) : "+" + ctx.numero}\n💬 ${ctx.esGrupo ? 'Grupo' : 'Privado'}${ctx.esOwner ? '\n👑 Owner' : ''}\n\n▶️ Toca o escribe *${P(ctx)}menu* para abrir el menú.`);
         }
         case 'picoyplaca': case 'captura': case 'nav':
             return ctx.responder(c === 'picoyplaca'

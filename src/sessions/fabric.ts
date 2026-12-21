@@ -285,6 +285,10 @@ export class TejidoSesiones extends EventEmitter<{
         for (const sufijo of ['.db', '.db-wal', '.db-shm']) {
             fs.rmSync(path.join(this.#db.dirSesiones, id + sufijo), { force: true });
         }
+        // También los respaldos de credenciales de vínculos anteriores (id.db.revocada-…, id.db.bak).
+        for (const f of fs.existsSync(this.#db.dirSesiones) ? fs.readdirSync(this.#db.dirSesiones) : []) {
+            if (f.startsWith(id + '.db.')) fs.rmSync(path.join(this.#db.dirSesiones, f), { recursive: true, force: true });
+        }
     }
 
     /** Apagado ordenado: no arranca nada más, cierra todas y suelta los arriendos. */

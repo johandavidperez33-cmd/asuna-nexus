@@ -15,6 +15,7 @@ const MB = 1024 * 1024;
 const medir = () => { gc(); gc(); const m = process.memoryUsage(); return { heap: m.heapUsed / MB, rss: m.rss / MB }; };
 
 const cantidades = process.argv.slice(2).map(Number).filter((n) => n > 0);
+const USUARIOS = Number(process.env.USUARIOS ?? 3000), MSJ = Number(process.env.MSJ ?? 20_000);
 if (!cantidades.length) cantidades.push(100, 1000, 5000);
 
 for (const n of cantidades) {
@@ -33,9 +34,9 @@ for (const n of cantidades) {
     // Tráfico: 20.000 mensajes (mitad comandos) repartidos entre las sesiones
     const t1 = Date.now();
     const cpu0 = process.cpuUsage();
-    for (let i = 0; i < 20_000; i++) {
+    for (let i = 0; i < MSJ; i++) {
         const s = sockets[i % sockets.length]!;
-        const m: MensajeEntrante = { key: { id: 'L' + i, remoteJid: `5731${String(i % 3000).padStart(8, '0')}@s.whatsapp.net`, fromMe: false },
+        const m: MensajeEntrante = { key: { id: 'L' + i, remoteJid: `5731${String(i % USUARIOS).padStart(8, '0')}@s.whatsapp.net`, fromMe: false },
             message: { conversation: i % 2 ? 'hola' : '#balance' }, messageTimestamp: Math.floor(Date.now() / 1000) };
         s.ev.emit('messages.upsert', { type: 'notify', messages: [m] });
         if (i % 2000 === 0) await esperar(1);
@@ -51,7 +52,7 @@ for (const n of cantidades) {
         heapPorSesionKB: Math.round(((abiertas.heap - antes.heap) * 1024 / n) * 10) / 10,
         heapTrasTraficoMB: Math.round(despues.heap * 10) / 10,
         rssMB: Math.round(despues.rss),
-        mensajes: 20_000, traficoMs: tTrafico, comandos: st.comandos, limitados: st.limitados, errores: st.errores,
+        mensajes: MSJ, usuarios: USUARIOS, traficoMs: tTrafico, comandos: st.comandos, limitados: st.limitados, errores: st.errores,
         cpuMs: Math.round((cpu.user + cpu.system) / 1000), latenciaComandoMs: st.latenciaMs,
     }));
     await nx.apagar();

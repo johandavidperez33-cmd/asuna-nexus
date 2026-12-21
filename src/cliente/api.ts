@@ -112,6 +112,8 @@ export function cliente(n:Nexus,clave:string) {
                     c.fase='activa';
                     n.db.guardarDato('cliente',id,c);
                     n.db.auditar('cliente:'+id,'cliente.activar',id);
+                    // Estaba en pausa al conectar: sus grupos se cargan ahora, sin esperar a otra reconexión.
+                    void n.sincronizarGrupos('sistema',id).catch(()=>{});
                 }
                 return enviar({activa:true});
             }

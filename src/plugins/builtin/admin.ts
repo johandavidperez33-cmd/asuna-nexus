@@ -41,7 +41,7 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         case 'add': case 'agregar': {
             const num = arg.replace(/\D/g, '');
             if (num.length < 8) return ctx.responder(`➕ Uso: *${P(ctx)}add 573001234567*`);
-            return accion(ctx, () => g.participantes([`${num}@s.whatsapp.net`], 'add'), `➕ Agregué a +${num}.`);
+            return accion(ctx, () => g.participantes([`${num}@s.whatsapp.net`], 'add'), `➕ Agregué a ••${num.slice(-4)}.`);
         }
         case 'promote': case 'daradmin': {
             const l = objetivos(ctx);
@@ -137,6 +137,18 @@ async function deGrupo(ctx: Contexto): Promise<void> {
             ctx.servicios.control.grupoActivo(ctx.chat, a, `admin:${ctx.numero}`);
             return ctx.responder(a ? '✅ Vuelvo a responder en este grupo.' : `😴 Ya no respondo en este grupo. Un admin me prende con *${P(ctx)}bot on*.`);
         }
+        case '18on': case '18off': {
+            const si = c === '18on';
+            ctx.db.guardarGrupo(ctx.chat, { ajustes: { '18': si } });
+            return ctx.responder(si
+                ? `🔞 *+18 activado* en este grupo.\nCada persona debe confirmar una vez que es mayor de edad con *${P(ctx)}mayor18*. Apágalo con *${P(ctx)}18off*.`
+                : '🔞 *+18 apagado* en este grupo.');
+        }
+        case 'mayor18': {
+            if (ctx.args[0]?.toLowerCase() === 'no') { ctx.db.guardarDato('mayor18', ctx.remitente, false); return ctx.responder('🔞 Listo, ya no verás contenido +18.'); }
+            ctx.db.guardarDato('mayor18', ctx.remitente, true);
+            return ctx.responder('🔞 Confirmaste que eres *mayor de 18 años*. Puedes usar los +18 en grupos que los tengan activos.\n_Para quitarlo: *' + P(ctx) + 'mayor18 no*_');
+        }
         case 'admins': {
             const l = await ctx.admins();
             return ctx.responder(`🛡️ *Admins del grupo*${arg ? `\n\n📣 ${arg}` : ''}\n\n${l.map((j) => '• ' + arroba(j)).join('\n')}`, l);
@@ -166,7 +178,7 @@ async function deOwner(ctx: Contexto): Promise<void> {
         case 'subbots': case 'bots': {
             const subs = k.sesiones().filter((s) => s.tipo === 'subbot');
             if (!subs.length) return ctx.responder('🤖 No hay sub-bots todavía.');
-            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} +${s.numero || '?'} · ${s.estado}`).join('\n')
+            return ctx.responder(`🤖 *Sub-bots (${subs.length})*\n\n` + subs.map((s, i) => `*${i + 1}.* ${ESTADOS[s.estado] ?? '🔴'} *${s.nombre ?? 'Sub-bot'}* · ••${(s.numero || '????').slice(-4)} · ${s.estado}`).join('\n')
                 + `\n\n${P(ctx)}apagarsub [nº] · ${P(ctx)}prendersub [nº] · ${P(ctx)}borrarsub [nº]`);
         }
         case 'apagarsub': case 'prendersub': case 'borrarsub': case 'reiniciar': {
@@ -279,7 +291,7 @@ async function deDueno(ctx: Contexto): Promise<void> {
         }
         case 'mibot': {
             const cfg = k.verConfig(ctx.sesionId) ?? {};
-            return ctx.responder(`🤖 *Tu sub-bot*\n\n📱 +${numBot}\n${ESTADOS[s.estado] ?? '🔴'} ${s.estado}\n🚶 Modo: *${String(cfg.modo ?? 'publico')}*\n✏️ Prefijo: *${String(cfg.prefijo || '#')}*\n\n`
+            return ctx.responder(`🤖 *Tu sub-bot*\n\n📱 ••${numBot.slice(-4)}\n${ESTADOS[s.estado] ?? '🔴'} ${s.estado}\n🚶 Modo: *${String(cfg.modo ?? 'publico')}*\n✏️ Prefijo: *${String(cfg.prefijo || '#')}*\n\n`
                 + `${P(ctx)}apagarbot · ${P(ctx)}prenderbot · ${P(ctx)}modobot · ${P(ctx)}prefijobot · ${P(ctx)}sub off (solo este grupo) · ${P(ctx)}desvincular`);
         }
         case 'desvincular': {

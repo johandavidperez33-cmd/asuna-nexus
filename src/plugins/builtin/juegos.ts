@@ -2,7 +2,7 @@
 // Todo en memoria con vencimiento; solo el dinero y las estadísticas se guardan.
 
 import type { Contexto, Respuesta } from '../runtime.ts';
-import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo, responderConGif, conAnimaciones } from '../lib/comun.ts';
+import { dinero, azar, elegir, arroba, tiempo, MIN, DIA, HORA, leerU, cambiarU, cobrar, pagar, objetivo, cantidad, anotar, Partidas, barajar, traer, verSaldo, responderConGif, conAnimaciones, bloqueo18 } from '../lib/comun.ts';
 import { PREGUNTAS } from '../lib/preguntas.ts';
 import { NOMBRES, imagen } from '../lib/pokedex.ts';
 
@@ -191,7 +191,8 @@ const YONUNCA = ['Yo nunca he besado a alguien en la primera cita', 'Yo nunca he
 async function verdadReto(ctx: Contexto): Promise<void> {
     const c = ctx.comando;
     if (c.endsWith('18')) {
-        if (!ctx.esGrupo || !ctx.db.grupo(ctx.chat)?.ajustes['18']) return ctx.responder('🔞 Solo con *#18on* activo en el grupo.');
+        const no = bloqueo18(ctx);
+        if (no) return ctx.responder(no);
     }
     const quien = objetivo(ctx) ?? ctx.remitente;
     const tipo = c === 'vr' ? elegir(['verdad', 'reto']) : c;

@@ -107,7 +107,13 @@ test('interacciones: sin internet igual responden con texto; +18 bloqueado sin #
     assert.match(await decir('#llorar', BETO), /está llorando/);
     assert.match(await decir('#follar', ANA, { menciones: [BETO] }), /\+18 apagados/);
     nx.db.guardarGrupo(GRUPO, { ajustes: { '18': true } });
+    // Con #18on falta que la persona confirme ser mayor de edad
+    assert.match(await decir('#chupar', BETO, { menciones: [ANA] }), /mayores de 18/);
+    assert.match(await decir('#mayor18', BETO), /Confirmaste/);
     assert.match(await decir('#follar', BETO, { menciones: [ANA] }), /se folló a/);
+    // El comando de admins lo apaga
+    assert.match(await decir('#18off', 'admin@s.whatsapp.net'), /apagado/);
+    assert.match(await decir('#anal', BETO, { menciones: [ANA] }), /\+18 apagados/);
     await nx.apagar();
 });
 

@@ -146,7 +146,7 @@ async function vBots() {
             const est = s.enMemoria || s.estado;
             return tarjeta(null,
                 fila(h('span', { clase: 'punto', estilo: `background:${colorEstado(est)}` }),
-                    crece(s.tipo === 'principal' ? '⭐ Principal' : s.id, `${s.numero || 'sin número'} · ${est} · ${s.mensajes ?? 0} msj · ${s.reconexiones ?? 0} reconexiones`)),
+                    crece((s.tipo === 'principal' ? '⭐ ' : '🤖 ') + (s.nombre || s.id), `${s.numero || 'sin número'} · ${est} · ${s.mensajes ?? 0} msj · ${s.reconexiones ?? 0} reconexiones`)),
                 s.ultimo_error ? h('div', { clase: 'suave', estilo: 'color:var(--rojo)' }, s.ultimo_error) : null,
                 h('div', { clase: 'acciones' },
                     h('button', { clase: 'btn', onclick: () => editarBot(s.id) }, '⚙️ Configurar'),

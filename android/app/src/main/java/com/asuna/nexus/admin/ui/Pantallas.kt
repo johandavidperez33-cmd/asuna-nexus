@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.asuna.nexus.admin.data.EstadoApp
 import com.asuna.nexus.admin.data.EstadoUi
 import com.asuna.nexus.admin.data.Fase
@@ -92,7 +93,22 @@ private fun AvisoActualizacion() {
     var progreso by remember { mutableStateOf<Float?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var apk by remember { mutableStateOf<java.io.File?>(null) }
-    LaunchedEffect(Unit) { nueva = com.asuna.nexus.admin.data.Actualizador.buscar(com.asuna.nexus.admin.BuildConfig.VERSION_CODE) }
+    val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Revisa al abrir, al volver a la app y cada 5 minutos; si hay nueva, la baja sola en segundo plano.
+    LaunchedEffect(Unit) {
+        ciclo.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val hay = com.asuna.nexus.admin.data.Actualizador.buscar(com.asuna.nexus.admin.BuildConfig.VERSION_CODE)
+                if (hay != null && hay.codigo != nueva?.codigo) {
+                    nueva = hay; apk = null; error = null; progreso = 0f
+                    runCatching { com.asuna.nexus.admin.data.Actualizador.descargar(ctx, hay) { p -> progreso = p } }
+                        .onSuccess { apk = it }.onFailure { error = "No se pudo bajar: ${it.message}" }
+                    progreso = null
+                }
+                kotlinx.coroutines.delay(5 * 60_000L)
+            }
+        }
+    }
     val v = nueva ?: return
     AlertDialog(
         onDismissRequest = { if (progreso == null) nueva = null },
@@ -110,7 +126,7 @@ private fun AvisoActualizacion() {
                 apk?.let { com.asuna.nexus.admin.data.Actualizador.instalar(ctx, it); return@TextButton }
                 error = null; progreso = 0f
                 alcance.launch {
-                    runCatching { com.asuna.nexus.admin.data.Actualizador.descargar(ctx, v.url) { p -> progreso = p } }
+                    runCatching { com.asuna.nexus.admin.data.Actualizador.descargar(ctx, v) { p -> progreso = p } }
                         .onSuccess { apk = it; progreso = null; com.asuna.nexus.admin.data.Actualizador.instalar(ctx, it) }
                         .onFailure { error = "No se pudo bajar: ${it.message}"; progreso = null }
                 }
@@ -368,7 +384,7 @@ private fun Subbots(ui: EstadoUi, estado: EstadoApp) {
                 Box(Modifier.size(10.dp).background(colorEstado(est), CircleShape))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (s.optString("tipo") == "principal") "⭐ Principal" else id, fontWeight = FontWeight.SemiBold)
+                    Text((if (s.optString("tipo") == "principal") "⭐ " else "🤖 ") + s.optString("nombre").ifBlank { id }, fontWeight = FontWeight.SemiBold)
                     Text("${s.optString("numero").ifBlank { "sin número" }} · $est · ${s.optInt("mensajes")} msj · ${s.optInt("reconexiones")} reconexiones",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     s.optString("ultimo_error").takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Rojo, maxLines = 2) }

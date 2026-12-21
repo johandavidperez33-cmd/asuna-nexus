@@ -15,8 +15,8 @@ android {
         applicationId = "com.asuna.nexus.admin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.0.15"
+        versionCode = 17
+        versionName = "2.0.17"
     }
 
     signingConfigs {

@@ -110,7 +110,7 @@ export class Nexus implements Nucleo {
             media: this.media,
             control: {
                 sesiones: () => this.db.listarSesiones({ limite: 200 }).items.map((s) => ({
-                    id: s.id, tipo: s.tipo, numero: s.numero, dueno: s.dueno, estado: this.sesiones.conexion(s.id)?.estado ?? s.estado,
+                    id: s.id, tipo: s.tipo, numero: s.numero, dueno: s.dueno, nombre: this.nombreSesion(s), estado: this.sesiones.conexion(s.id)?.estado ?? s.estado,
                 })),
                 accionSesion: (id, accion, actor) => this.accionSesion(id, accion, actor),
                 configSesion: (id, c, actor) => { const r = this.cambiarConfigSesion(id, c, actor); return r.ok ? { ok: true } : { ok: false, error: r.error }; },
@@ -222,7 +222,9 @@ export class Nexus implements Nucleo {
                 this.#saludados.add(clave);
                 setTimeout(() => this.#saludados.delete(clave), 60_000).unref();
                 const nombre = this.db.grupo(c.id)?.nombre || 'el grupo';
-                const base = typeof texto === 'string' ? texto : c.action === 'add' ? '🌸 ¡Bienvenido/a {usuario} a *{grupo}*! Escribe *#menu* para ver mis comandos.' : '👋 {usuario} se fue del grupo. ¡Suerte!';
+                const base = typeof texto === 'string' ? texto : c.action === 'add'
+                    ? '✦ ━━ 『 🌸 *BIENVENID@* 』 ━━ ✦\n\n> Hola {usuario} 👋\n> Ahora eres parte de *{grupo}* ✨\n\n📜 Lee las reglas del grupo\n🤖 Escribe *#menu* para ver lo que sé hacer\n\n━━━━━━━━━━━━━━━━━━━━\n> 🌹 _Que la pases increíble_'
+                    : '✦ ━━ 『 🥀 *HASTA PRONTO* 』 ━━ ✦\n\n> {usuario} salió de *{grupo}* 👋\n> Las puertas quedan abiertas 🚪\n\n━━━━━━━━━━━━━━━━━━━━\n> 🌹 _Suerte en tu camino_';
                 const t = base.replace(/\{grupo\}/g, nombre).replace(/\{usuario\}/g, jids.map((j) => '@' + j.split('@')[0]!.split(':')[0]).join(', '));
                 void (sock as unknown as { sendMessage: (j: string, m: Record<string, unknown>) => Promise<unknown> }).sendMessage(c.id, { text: t, mentions: jids }).catch(() => {});
             });
@@ -548,9 +550,17 @@ export class Nexus implements Nucleo {
         };
     }
 
+    /** Nombre visible: el de perfil de WhatsApp; si no hay, "Sub-bot ••1234". */
+    nombreSesion(s: { id: string; tipo: string; numero?: string | null }): string {
+        const perfil = this.sesiones.conexion(s.id)?.socket?.user?.name?.trim();
+        if (perfil) return perfil.slice(0, 40);
+        if (s.tipo === 'principal') return 'Principal';
+        return s.numero ? `Sub-bot ••${s.numero.slice(-4)}` : 'Sub-bot';
+    }
+
     listarSesiones(q: { cursor?: string | null; limite?: number; estado?: string; tipo?: string }): unknown {
         const p = this.db.listarSesiones(q);
-        return { ...p, items: p.items.map((s) => ({ ...s, numero: s.numero ? '•••' + s.numero.slice(-4) : '', enMemoria: this.sesiones.conexion(s.id)?.estado ?? null })) };
+        return { ...p, items: p.items.map((s) => ({ ...s, nombre: this.nombreSesion(s), numero: s.numero ? '•••' + s.numero.slice(-4) : '', enMemoria: this.sesiones.conexion(s.id)?.estado ?? null })) };
     }
 
     async accionSesion(id: string, accion: 'reiniciar' | 'detener' | 'borrar', actor: string): Promise<boolean> {

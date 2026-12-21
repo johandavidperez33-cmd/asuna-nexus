@@ -224,6 +224,11 @@ export class Almacen {
             .run(jid, nombre.slice(0, 60), t, t);
     }
 
+    /** Mismo usuario visto antes con LID: su fila pasa a su número, si el número aún no tenía fila. */
+    unirLid(lid: string, pn: string): void {
+        this.db.prepare('UPDATE usuarios SET jid = ? WHERE jid = ? AND NOT EXISTS (SELECT 1 FROM usuarios WHERE jid = ?)').run(pn, lid, pn);
+    }
+
     usuario(jid: string): Usuario | undefined {
         return this.db.prepare('SELECT * FROM usuarios WHERE jid = ?').get(jid) as Usuario | undefined;
     }

@@ -60,6 +60,8 @@ const TODOS: Registro[] = [
         ['admin.bienvenida', ['bienvenida', 'welcome'], 'Saludo a los que entran.', 'bienvenida on/off/[texto]', { permiso: 'admin', grupo: true }],
         ['admin.despedida', ['despedida'], 'Mensaje cuando alguien sale.', 'despedida on/off/[texto]', { permiso: 'admin', grupo: true }],
         ['admin.bot', ['bot'], 'Apaga o prende el bot en este grupo.', 'bot off / bot on', { permiso: 'admin', grupo: true }],
+        ['admin.mas18', ['18on', '18off'], 'Activa o apaga los +18 en el grupo.', '18on / 18off', { permiso: 'admin', grupo: true }],
+        ['admin.mayor18', ['mayor18'], 'Confirma que eres mayor de 18 (necesario para los +18).', 'mayor18 / mayor18 no'],
         ['admin.admins', ['admins'], 'Llama a los admins del grupo.', 'admins [motivo]', { grupo: true, espera: 60_000 }],
     ]),
     ...paquete('Owner', admin, [
@@ -374,7 +376,7 @@ const TODOS: Registro[] = [
 /** Categoría final de cada comando (para el menú). Lo que no aparece aquí conserva la suya. */
 const DIVERSION = new Set(['util.dado', 'util.elegir', 'util.bola8', 'util.chiste', 'util.simp', 'util.otaku', 'util.sigma', 'util.gamer', 'util.top5', 'util.frase', 'util.horoscopo', 'ia.roast', 'util.probar']);
 function categoriaFinal(id: string, actual: string): string {
-    if (id.startsWith('gif18.')) return 'Interacciones +18';
+    if (id.startsWith('gif18.') || id.endsWith('18') && id.startsWith('juego.') || id === 'admin.mayor18') return 'Interacciones +18';
     if (DIVERSION.has(id)) return 'Diversión';
     if (id === 'util.sub') return 'Sub-bots';
     if (id === 'img.pdf') return 'Herramientas';
