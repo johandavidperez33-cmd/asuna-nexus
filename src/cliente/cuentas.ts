@@ -6,11 +6,12 @@ export type Preferencias = {
     apagado?: boolean; enlaces?: boolean; spam?: boolean; privado?: boolean; categorias?: string[];
     entrada?: string; salida?: string; fotoEntrada?: string; fotoSalida?: string;
 };
+type Entrega = { veces: number; siguiente: number; lista?: boolean };
 export interface Cuenta {
     numero: string; dueno: string; fase: 'vinculo'|'pendiente'|'activa'|'revocada';
     pin?: string; sal?: string; fallos?: number; bloqueo?: number;
     otp?: { solicitud: string; firma: string; vence: number; intentos: number; pin: string; sal: string };
-    envios?: number[]; entrega?: { veces: number; siguiente: number; lista?: boolean };
+    envios?: number[]; entrega?: Entrega; avisoWeb?: Entrega;
     general?: Preferencias; grupos?: Record<string, Preferencias>;
 }
 export const cuenta = (db: Almacen, id: string) => db.dato<Cuenta|null>('cliente', id, null);

@@ -9,7 +9,23 @@ Rama local `piloto-cliente`, basada en `652e027`. La aplicación de administraci
 3. Revisar y validar deploy/Caddyfile antes de recargar Caddy. Solo el proxy HTTPS debe alcanzar la API de cliente en 127.0.0.1 puerto 8788. El proxy de administración sigue en 8787. No registrar cabeceras de autenticación ni cuerpos. El cliente recuerda por defecto un dispositivo durante 30 días mediante una cookie HTTPS HttpOnly. Un nuevo inicio de sesión sustituye el dispositivo recordado. Cerrar sesión requiere conexión y revoca el acceso. En teléfonos compartidos desmarcar la opción para usar la sesión en memoria de una hora. No se guarda el PIN ni el código de registro.
 4. Compilar con JDK 17, Android SDK plataforma 35 y Build Tools 35.0.0. Configurar ANDROID_HOME, KEYSTORE externo con un solo alias y KS_PASS desde el gestor de secretos. Ejecutar `cliente/compilar.sh`. También se incluye proyecto Gradle independiente para Android Studio con Gradle 8.9. La compilación comprobada usa el script y una clave temporal. Verificar el certificado oficial con apksigner antes de autorizar la distribución.
 5. En el piloto instalar manualmente la compilación validada en Android real. Verificar Play Protect y detenerse si Android la bloquea. Probar #code, #serbot, #subbot, fallo de privado, coincidencia de número, envío de OTP, reenvío, activación, grupos cruzados, imágenes, reinicio y desvinculación. Confirmar que no se exponen secretos en grupos ni registros. El propietario de otro número debe enviar el comando personalmente al principal.
-6. Solo tras validar el piloto, fijar APK_CLIENTE a la ruta absoluta del archivo oficial firmado, SHA256_CLIENTE a su digest hexadecimal en minúsculas y PILOTO_VALIDADO a si. Reiniciar el servicio controladamente. La entrega revisa pendientes cada 30 segundos, procesa uno por turno y admite tres intentos con diez minutos de separación. El estado persiste en SQLite. Si WhatsApp acepta un envío y el proceso cae antes de registrar el éxito podría repetirse. No se garantiza entrega exactamente una vez. Usar una sola instancia para esta cola.
+6. Tras validar el piloto, instala el APK oficial de cliente con el procedimiento siguiente.
+
+## Entrega de Asuna.apk
+
+Usa el paquete `app.asunanexus.cliente`. En el equipo de compilación, comprueba el identificador con `aapt dump badging Asuna.apk` y la firma con `apksigner verify --print-certs Asuna.apk`. Compara el certificado con el oficial y conserva el SHA-256 del archivo validado. No distribuyas la aplicación de administración.
+
+En el VPS con el piloto ya instalado y la clave de cliente configurada, ejecuta desde la raíz de esta revisión:
+
+```bash
+sudo bash deploy/habilitar-apk.sh /ruta/Asuna.apk SHA256_OFICIAL
+```
+
+Sustituye el último argumento por los 64 dígitos hexadecimales en minúsculas del APK validado en el equipo de compilación. El script comprueba el resumen, instala una copia legible por el servicio y respalda el entorno antes de ajustar `APK_CLIENTE`, `SHA256_CLIENTE` y `PILOTO_VALIDADO=si`. Reinicia Asuna Nexus y comprueba el contenido en el puerto local 8788 y en HTTPS. Si falla la carga local restaura el entorno anterior. Si falla solo la comprobación pública, conserva el envío privado y avisa para revisar HTTPS. El script no cambia la versión del código instalada.
+
+Con esta revisión, una sola instancia revisa la cola cada 30 segundos con el principal conectado. Atiende una cuenta por turno, solo después de confirmar el número vinculado. Si falta el APK verificado, la descarga devuelve HTTP 503 y el panel registra un incidente `cliente.apk`. El titular recibe un aviso con la activación web. Si falla el envío del documento, el aviso incluye también el enlace al APK disponible. Se permiten tres intentos por canal separados por diez minutos. El aviso web no consume intentos del documento. Al restaurar el archivo se procesan las cuentas aún pendientes con intentos disponibles. Las cuentas activas quedan fuera.
+
+Comprueba con un número de prueba que tras vincularlo llega el documento por privado y que tras activar la cuenta no vuelve a llegar. Un envío aceptado por WhatsApp no garantiza recepción en el dispositivo. La cola persiste en SQLite. Si el servicio cae entre el envío y el registro del resultado, podría repetirse.
 
 ## Operación y reversión
 
