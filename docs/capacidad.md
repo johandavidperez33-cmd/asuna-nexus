@@ -32,6 +32,18 @@ Los primeros escalones salen más lentos porque el motor de JavaScript todavía 
 En la corrida seguida el heap por sesión sale ruidoso (incluso negativo), por eso la RAM por sesión se mide
 en corridas sueltas: 1.000 → 1,7 KB (RSS 171 MB), 9.000 → 1,6 KB (RSS 195 MB).
 
+### 100.000 usuarios distintos (21 dic 2026, mismo contenedor)
+
+`USUARIOS=100000 MSJ=200000 npm run bench -- 1000`: 1.000 sesiones falsas, 200.000 mensajes de 100.000 usuarios
+distintos (100.000 comandos `#balance`, cada usuario nuevo se crea en la base).
+
+| Sesiones | Usuarios | Mensajes | Tiempo | CPU | p50 | p95 | p99 | Errores | Heap | RSS |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1.000 | 100.000 | 200.000 | 23,1 s | 22,3 s | 115 ms | 213 ms | 233 ms | 0 | 49,6 MB | 222 MB |
+
+Unos 8.700 mensajes por segundo en un núcleo, solo el núcleo de Nexus. No incluye WhatsApp real, descargas
+ni IA: eso depende del VPS y de los límites de WhatsApp, y sigue sin medirse.
+
 ## NO medido todavía
 
 - **RAM por sesión real de Baileys.** Este entorno no puede conectarse a WhatsApp (red bloqueada). Hay que
