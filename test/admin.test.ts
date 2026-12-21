@@ -155,6 +155,21 @@ test('API: PATCH por cabecera (Android) y jid con @ codificado', async (t) => {
     assert.equal(nx.db.usuario('573000000088@s.whatsapp.net')!.activo, 0);
 });
 
+test('API: dar y quitar dinero a un usuario o a un número nuevo', async (t) => {
+    const { nx, pedir } = await levantar(t);
+    nx.db.tocarUsuario('573000000077@s.whatsapp.net', 'Ana');
+    const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token as string;
+    const dar = (destino: string, cantidad: unknown) => pedir(`/v1/usuarios/${encodeURIComponent(destino)}/dinero`, { metodo: 'POST', token, cuerpo: { cantidad } });
+    assert.equal((await dar('573000000077@s.whatsapp.net', 5000)).json.monedas, 5000);
+    assert.equal((await dar('573000000077@s.whatsapp.net', -2000)).json.monedas, 3000);
+    assert.equal((await dar('573000000077@s.whatsapp.net', -9000)).estado, 400, 'no queda en negativo');
+    const nuevo = await dar('+57 300 000 0066', 1000);
+    assert.equal(nuevo.json.jid, '573000000066@s.whatsapp.net');
+    assert.equal(nx.db.usuario('573000000066@s.whatsapp.net')!.monedas, 1000);
+    assert.equal((await dar('573000000077@s.whatsapp.net', 1.5)).estado, 400);
+    assert.equal((await pedir('/v1/usuarios/573000000077/dinero', { metodo: 'POST', cuerpo: { cantidad: 5 } })).estado, 401, 'pide token');
+});
+
 test('API: incidentes, grupos y copias', async (t) => {
     const { nx, pedir } = await levantar(t);
     const token = (await pedir('/v1/sesion', { metodo: 'POST', cuerpo: { clave: 'clave-de-prueba-123' } })).json.token;

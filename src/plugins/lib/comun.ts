@@ -6,7 +6,7 @@ import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 import type { Almacen } from '../../storage/db.ts';
 
-export const dinero = (n: number) => `¥${Math.floor(n).toLocaleString('es-CO')}`;
+export const dinero = (n: number) => `$${Math.floor(n).toLocaleString('es-CO')}`;
 export const azar = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
 export const elegir = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 export const prob = (p: number) => Math.random() < p;
@@ -117,7 +117,7 @@ export function objetivo(ctx: Contexto): string | null {
 /** Número entero de los argumentos ("10k", "1.000", "todo" → saldo). */
 export function cantidad(arg: string | undefined, todo?: number): number | null {
     if (!arg) return null;
-    const a = arg.toLowerCase().replace(/[.,¥$]/g, '');
+    const a = arg.toLowerCase().replace(/[.,$]/g, '');
     if ((a === 'todo' || a === 'all') && todo !== undefined) return todo;
     const m = a.match(/^(\d+)(k|m)?$/);
     if (!m) return null;
@@ -185,7 +185,7 @@ export async function traerJson<T>(url: string, senal: AbortSignal): Promise<T> 
 
 /**
  * Temporada semanal por grupo: se guarda una foto del top 3 en cada volcado. Cuando cambia la semana,
- * se paga a los de la última foto (¥100.000 / ¥50.000 / ¥25.000) una sola vez.
+ * se paga a los de la última foto ($100.000 / $50.000 / $25.000) una sola vez.
  */
 export function cerrarTemporada(db: Almacen, grupo: string, semana: number): void {
     const premios = [100_000, 50_000, 25_000];

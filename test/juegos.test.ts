@@ -13,15 +13,15 @@ const GRUPO = '120363000000000123@g.us';
 
 test('economía: trabajar, banco, transferir y tienda', async () => {
     const { nx, decir } = banco();
-    assert.match(await decir('#work'), /ganaste \*¥/);
+    assert.match(await decir('#work'), /ganaste \*\$/);
     assert.match(await decir('#work'), /Vuelve en/);
     nx.db.sumarMonedas(ANA, 100_000);
     const antes = nx.db.usuario(ANA)!.monedas;
-    assert.match(await decir('#depositar 50000'), /Depositaste \*¥50\.000\*/);
+    assert.match(await decir('#depositar 50000'), /Depositaste \*\$50\.000\*/);
     assert.equal(nx.db.usuario(ANA)!.monedas, antes - 50_000);
     assert.match(await decir('#retirar 20000'), /Retiraste/);
     assert.match(await decir('#retirar 999999999'), /Uso/);
-    assert.match(await decir('#transferir @x 1000', ANA, { menciones: [BETO] }), /Le pasaste \*¥1\.000\*/);
+    assert.match(await decir('#transferir @x 1000', ANA, { menciones: [BETO] }), /Le pasaste \*\$1\.000\*/);
     assert.equal(nx.db.usuario(BETO)!.monedas, 1_000);
     assert.match(await decir('#transferir @x 999999999', ANA, { menciones: [BETO] }), /No te alcanza/);
     await nx.apagar();
@@ -71,7 +71,7 @@ test('millonario: se responde SIN # y otro usuario no puede responder por ti', a
     assert.match(q, /Pregunta 1\/10/);
     assert.equal(await decir('a', BETO), '', 'Beto no juega: se ignora');
     const r = await decir('retirarme');
-    assert.match(r, /Te retiraste con \*¥0\*/);
+    assert.match(r, /Te retiraste con \*\$0\*/);
     assert.equal(await decir('a'), '', 'ya no hay juego: un "a" normal no se responde');
     await nx.apagar();
 });

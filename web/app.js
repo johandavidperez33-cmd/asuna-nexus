@@ -338,18 +338,33 @@ async function vComandos() {
     dibujar();
 }
 
+const dolares = (n) => '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO');
 async function vUsuarios() {
     let buscar = '';
+    // Cantidad positiva = dar, negativa = quitar
+    async function darDinero(destino, nombre) {
+        const txt = prompt(`💵 Dinero para ${nombre}\nEscribe la cantidad (con - adelante para quitar):`);
+        const cantidad = Math.trunc(Number(String(txt || '').replace(/[.,$\s]/g, '')));
+        if (!cantidad) return;
+        const r = await intentar(() => api('POST', '/v1/usuarios/' + enc(destino) + '/dinero', { cantidad }));
+        if (r) { aviso('💵 Listo. Saldo: ' + dolares(r.monedas)); await cargar(); }
+    }
+    const numero = h('input', { type: 'tel', placeholder: 'Número con código (57…)', estilo: 'max-width:240px' });
     const cuerpo = h('div', { clase: 'tarjeta' });
     async function cargar() {
         const r = await api('GET', '/v1/usuarios?limite=100' + (buscar ? '&buscar=' + enc(buscar) : ''));
         cuerpo.replaceChildren(...(r.items || []).map((u) => fila(
-            crece(u.nombre || u.jid, `${u.jid} · ${u.rol || 'usuario'}`),
+            crece(u.nombre || u.jid, `${u.jid} · ${u.rol || 'usuario'} · ${dolares(u.monedas)}`),
+            h('button', { clase: 'btn borde', title: 'Dar o quitar dinero', onclick: () => darDinero(u.jid, u.nombre || u.jid) }, '💵'),
             interruptor(u.activo !== 0 && u.activo !== false, (v) => intentar(() => api('PATCH', '/v1/usuarios/' + enc(u.jid), { activo: v }), v ? '✅ Activado' : '🚫 Bloqueado')))));
         if (!cuerpo.children.length) cuerpo.append(h('div', { clase: 'suave' }, 'Sin resultados.'));
     }
     let t;
-    $main.replaceChildren(cabecera('Usuarios', 'Buscar y bloquear usuarios'),
+    $main.replaceChildren(cabecera('Usuarios', 'Buscar, bloquear y dar dinero'),
+        tarjeta('💵 Dar dinero a cualquier número', fila(numero, h('button', { clase: 'btn', onclick: () => {
+            const n = numero.value.replace(/\D/g, '');
+            if (n.length >= 8) darDinero(n, '+' + n); else aviso('⚠️ Escribe el número con código de país');
+        } }, 'Dar'))),
         h('input', { type: 'text', clase: 'buscar', placeholder: '🔎 Nombre o número', estilo: 'max-width:360px', oninput: (e) => { buscar = e.target.value.trim(); clearTimeout(t); t = setTimeout(cargar, 300); } }),
         cuerpo);
     await cargar();

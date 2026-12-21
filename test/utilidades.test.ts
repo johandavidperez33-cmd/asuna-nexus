@@ -185,8 +185,8 @@ test('varias IA: si la principal falla, responde la de respaldo y queda primera'
 
 test('juegos: los resultados salen con GIF (ganar, perder, acertar)', async (t) => {
     const { momentoDe } = await import('../src/plugins/lib/comun.ts');
-    assert.ok(['cry', 'facepalm', 'pout'].includes(momentoDe('😢 Perdiste ¥500')!));
-    assert.ok(['dance', 'happy', 'highfive'].includes(momentoDe('🏆 ¡Ganaste ¥1.000!')!));
+    assert.ok(['cry', 'facepalm', 'pout'].includes(momentoDe('😢 Perdiste $500')!));
+    assert.ok(['dance', 'happy', 'highfive'].includes(momentoDe('🏆 ¡Ganaste $1.000!')!));
     assert.ok(['thumbsup', 'nod', 'smile'].includes(momentoDe('✅ ¡Correcto!')!));
     assert.equal(momentoDe('📖 Uso: #slot 100'), null, 'mensajes normales sin GIF');
     const { nx, s, decir } = banco();

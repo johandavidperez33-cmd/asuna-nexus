@@ -79,9 +79,9 @@ test('economía: daily una vez al día y el saldo nunca es raro', async () => {
     nx.mensajes.recibir('principal', s, msg('#balance', '573000000011@s.whatsapp.net', '573000000011@s.whatsapp.net'));
     await esperar(20);
     const t = textos(s);
-    assert.match(t[0]!, /Reclamaste \*¥30\.000\*/);
+    assert.match(t[0]!, /Reclamaste \*\$30\.000\*/);
     assert.match(t[1]!, /Ya reclamaste/);
-    assert.match(t[2]!, /¥30\.000/);
+    assert.match(t[2]!, /\$30\.000/);
     await nx.apagar();
 });
 

@@ -14,7 +14,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
 
 const claveClan = (n: string) => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '').slice(0, 20);
 
-/** Guerra semanal: al empezar semana nueva, el clan con más puntos paga ¥50.000 a cada miembro. */
+/** Guerra semanal: al empezar semana nueva, el clan con más puntos paga $50.000 a cada miembro. */
 function cerrarGuerra(ctx: Contexto): string | null {
     return ctx.db.transaccion(() => {
         const estado = ctx.db.dato<{ semana: number; ganador?: string }>('clanes', '_guerra', { semana: semanaActual() });
@@ -33,10 +33,10 @@ async function clan(ctx: Contexto): Promise<void> {
     const u = leerU(ctx.db, ctx.remitente);
     if (s === 'crear') {
         const nombre = resto.join(' ').trim().slice(0, 20), k = claveClan(nombre);
-        if (!k) return ctx.responder('🛡️ Uso: *#clan crear [nombre]* (cuesta ¥50.000)');
+        if (!k) return ctx.responder('🛡️ Uso: *#clan crear [nombre]* (cuesta $50.000)');
         if (u.clan) return ctx.responder('🛡️ Ya estás en un clan. Sal con *#clan salir*.');
         if (ctx.db.dato<Clan | null>('clan', k, null)) return ctx.responder('🛡️ Ese nombre ya existe.');
-        if (!cobrar(ctx, 50_000)) return ctx.responder('💸 Crear un clan cuesta *¥50.000*.');
+        if (!cobrar(ctx, 50_000)) return ctx.responder('💸 Crear un clan cuesta *$50.000*.');
         ctx.db.guardarDato('clan', k, { nombre, lider: ctx.remitente, miembros: [ctx.remitente], banco: 0, puntos: 0, semana: semanaActual(), creado: Date.now() } satisfies Clan);
         cambiarU(ctx.db, ctx.remitente, (x) => { x.clan = k; });
         return ctx.responder(`🛡️ Fundaste el clan *${nombre}*. Invita con *#clan unirme ${nombre}*.`);
@@ -102,7 +102,7 @@ async function clanes(ctx: Contexto): Promise<void> {
     if (!l.length) return ctx.responder('🛡️ No hay clanes. Crea uno con *#clan crear [nombre]*.');
     await ctx.responder(`⚔️ *Guerra de clanes* (el 1º gana ${dinero(PREMIO_GUERRA)} por miembro el lunes)\n\n`
         + l.map((c, i) => `${i + 1}. *${c.nombre}* — ${c.semana === semanaActual() ? c.puntos : 0} pts · ${c.miembros.length} miembros · ${dinero(c.banco)}`).join('\n')
-        + (ganador ? `\n\n🏆 Ganó la semana pasada: *${ganador}*` : '') + '\n\n_Puntos: 1 por cada ¥100 depositados esta semana._');
+        + (ganador ? `\n\n🏆 Ganó la semana pasada: *${ganador}*` : '') + '\n\n_Puntos: 1 por cada $100 depositados esta semana._');
 }
 
 // ── Mazmorra ──────────────────────────────────────────────────

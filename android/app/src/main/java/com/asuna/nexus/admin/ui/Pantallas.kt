@@ -291,11 +291,22 @@ private fun ListaPaginada(lista: Lista, alFinal: () -> Unit, cabecera: @Composab
 @Composable
 private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
     var texto by rememberSaveable { mutableStateOf(ui.buscar) }
+    var dar by remember { mutableStateOf<Pair<String, String>?>(null) } // (destino, nombre)
+    var numero by rememberSaveable { mutableStateOf("") }
+    dar?.let { (destino, nombre) -> DialogoDinero(nombre, { dar = null }) { estado.darDinero(destino, it); dar = null } }
     LaunchedEffect(Unit) { if (ui.usuarios.items.isEmpty()) estado.cargarUsuarios() }
     LaunchedEffect(texto) { if (texto != ui.buscar) { kotlinx.coroutines.delay(400); estado.buscarUsuarios(texto) } }
     ListaPaginada(ui.usuarios, estado::cargarUsuarios, cabecera = {
         Column {
             Encabezado("Usuarios", ui)
+            Tarjeta {
+                Text("💵 Dar dinero a cualquier número", fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(numero, { numero = it.filter(Char::isDigit).take(15) }, label = { Text("Número con código (57…)") },
+                        singleLine = true, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone), modifier = Modifier.weight(1f))
+                    TextButton({ if (numero.length >= 8) dar = numero to "+$numero" }) { Text("Dar") }
+                }
+            }
             OutlinedTextField(texto, { texto = it.take(40) }, label = { Text("Buscar por número o nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
     }) { u ->
@@ -306,12 +317,27 @@ private fun Usuarios(ui: EstadoUi, estado: EstadoApp) {
                     Text(u.optString("nombre").ifBlank { "Sin nombre" }, fontWeight = FontWeight.SemiBold)
                     Text("${u.optString("jid").substringBefore("@")} · ${u.optString("rol")} · ${u.optInt("mensajes")} comandos",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("¥${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
+                    Text("$${"%,d".format(Locale("es", "CO"), u.optLong("monedas"))}", style = MaterialTheme.typography.bodySmall)
                 }
+                TextButton({ dar = u.optString("jid") to u.optString("nombre").ifBlank { u.optString("jid").substringBefore("@") } }) { Text("💵") }
                 Switch(activo, { estado.cambiarUsuario(u.optString("jid"), it) })
             }
         }
     }
+}
+
+/** Pide la cantidad. "Dar" suma; "Quitar" resta. */
+@Composable
+private fun DialogoDinero(nombre: String, cerrar: () -> Unit, listo: (Long) -> Unit) {
+    var cantidad by remember { mutableStateOf("") }
+    val n = cantidad.toLongOrNull() ?: 0L
+    AlertDialog(onDismissRequest = cerrar, title = { Text("💵 Dinero para $nombre") },
+        text = {
+            OutlinedTextField(cantidad, { cantidad = it.filter(Char::isDigit).take(12) }, label = { Text("Cantidad en $") }, singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+        },
+        confirmButton = { TextButton({ if (n > 0) listo(n) }) { Text("Dar") } },
+        dismissButton = { TextButton({ if (n > 0) listo(-n) }) { Text("Quitar") } })
 }
 
 @Composable

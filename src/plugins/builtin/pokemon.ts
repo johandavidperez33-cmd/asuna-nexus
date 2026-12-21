@@ -133,7 +133,7 @@ async function entrenar(ctx: Contexto): Promise<void> {
         p.v = valorDe(p.id, p.cp);
         return { p: { ...p }, max: false, evo };
     });
-    if (!r) { pagar(ctx, costo); return ctx.responder('🏋️ Uso: *#entrenar [nº de tu #pokedex]* (cuesta ¥1.500)'); }
+    if (!r) { pagar(ctx, costo); return ctx.responder('🏋️ Uso: *#entrenar [nº de tu #pokedex]* (cuesta $1.500)'); }
     if (r.max) { pagar(ctx, costo); return ctx.responder(`🏆 *${r.p.n}* ya está en nivel 100.`); }
     if (r.evo) return conImagen(ctx, r.p.id, `🏋️ Entrenaste a tu Pokémon: Nv.${r.p.nv} · CP ${r.p.cp}${r.evo}`);
     await ctx.responder(`🏋️ *${r.p.n}* subió a Nv.${r.p.nv} · CP *${r.p.cp}*`);

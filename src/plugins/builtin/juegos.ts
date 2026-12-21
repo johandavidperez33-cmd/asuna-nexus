@@ -299,7 +299,7 @@ async function secuestrar(ctx: Contexto): Promise<void> {
     if (secuestros.get(k)) return ctx.responder('🦹 Ya está secuestrado/a.');
     const dv = leerU(ctx.db, v);
     if (dv.protegidoHasta > Date.now()) return ctx.responder(`🛡️ ${arroba(v)} está protegido/a.`, [v]);
-    if (!cobrar(ctx, 3_000)) return ctx.responder('💸 Secuestrar cuesta *¥3.000* (la camioneta no es gratis).');
+    if (!cobrar(ctx, 3_000)) return ctx.responder('💸 Secuestrar cuesta *$3.000* (la camioneta no es gratis).');
     const rescate = Math.min(100_000, cantidad(ctx.args.find((a) => /^\d/.test(a))) ?? 5_000);
     const ms = 10 * MIN;
     secuestros.set(k, { captor: ctx.remitente, rescate }, ms);
@@ -319,7 +319,7 @@ async function rescatar(ctx: Contexto): Promise<void> {
 }
 
 async function protegerme(ctx: Contexto): Promise<void> {
-    if (!cobrar(ctx, 2_000)) return ctx.responder('💸 El escudo cuesta *¥2.000*.');
+    if (!cobrar(ctx, 2_000)) return ctx.responder('💸 El escudo cuesta *$2.000*.');
     const hasta = cambiarU(ctx.db, ctx.remitente, (u) => (u.protegidoHasta = Math.max(Date.now(), u.protegidoHasta) + 10 * MIN));
     await ctx.responder(`🛡️ Protegido/a por *${tiempo(hasta - Date.now())}*. Saldo: ${verSaldo(ctx)}`);
 }

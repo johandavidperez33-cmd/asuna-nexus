@@ -485,7 +485,7 @@ async function misiones(ctx: Contexto): Promise<void> {
     });
     if (r.pago) pagar(ctx, r.pago);
     const filas = hoy.map((m) => { const n = Math.min(m.meta, r.hechas[m.id] ?? 0); return `${n >= m.meta ? '✅' : '⬜'} ${m.txt} (${n}/${m.meta})`; });
-    await ctx.responder('🎯 *Misiones de hoy* (¥10.000 c/u, bono ¥20.000 por las 3)\n\n' + filas.join('\n') + (r.pago ? `\n\n💰 Cobraste *${dinero(r.pago)}*` : ''));
+    await ctx.responder('🎯 *Misiones de hoy* ($10.000 c/u, bono $20.000 por las 3)\n\n' + filas.join('\n') + (r.pago ? `\n\n💰 Cobraste *${dinero(r.pago)}*` : ''));
 }
 
 // ── Mascota ───────────────────────────────────────────────────
@@ -507,7 +507,7 @@ async function mascota(ctx: Contexto): Promise<void> {
             return 'ADOPTAR';
         }
         const m = u.mascota;
-        if (!m) return '🐾 No tienes mascota. Adopta una con *#mascota adoptar [nombre]* (¥10.000).';
+        if (!m) return '🐾 No tienes mascota. Adopta una con *#mascota adoptar [nombre]* ($10.000).';
         envejecer(m);
         if (m.hambre <= 0 || m.feliz <= 0 || m.limpio <= 0) { u.mascota = null; return `😢 *${m.nombre}* se escapó porque no la cuidaste…`; }
         if (sub === 'alimentar') { m.hambre = Math.min(100, m.hambre + 35); return `🍖 *${m.nombre}* comió feliz.`; }
@@ -517,7 +517,7 @@ async function mascota(ctx: Contexto): Promise<void> {
         return `${m.tipo.split(' ')[0]} *${m.nombre}*\n🍖 Hambre ${barra(m.hambre)}\n😊 Felicidad ${barra(m.feliz)}\n🛁 Limpieza ${barra(m.limpio)}\n\n#mascota alimentar · jugar · bañar`;
     });
     if (r !== 'ADOPTAR') return ctx.responder(r);
-    if (!cobrar(ctx, 10_000)) return ctx.responder('💸 Adoptar cuesta *¥10.000*.');
+    if (!cobrar(ctx, 10_000)) return ctx.responder('💸 Adoptar cuesta *$10.000*.');
     const tipo = elegir(MASCOTAS);
     const nombre = ctx.args.slice(1).join(' ').slice(0, 20) || 'Pelusa';
     cambiarU(ctx.db, ctx.remitente, (u) => { u.mascota = { nombre, tipo, hambre: 100, feliz: 100, limpio: 100, t: Date.now() }; });

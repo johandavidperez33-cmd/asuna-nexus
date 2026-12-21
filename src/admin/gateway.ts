@@ -45,6 +45,7 @@ export interface Nucleo {
     vincular(id: string, numero: string, actor: string): Promise<{ codigo: string }>;
     listarUsuarios(q: { cursor?: string | null; limite?: number; buscar?: string }): unknown;
     cambiarUsuario(jid: string, c: { rol?: string; activo?: boolean }, actor: string): boolean;
+    darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null;
     listarPlugins(): unknown;
     activarPlugin(id: string, activo: boolean, actor: string): boolean;
     auditoria(limite: number): unknown;
@@ -275,6 +276,14 @@ export class PuertaAdmin {
                 }
                 if (!this.#n.cambiarUsuario(decodeURIComponent(m[1]!), cambios, actor)) throw new ErrorHttp(404, 'Usuario no encontrado o sin cambios');
                 return responder(200, { ok: true });
+            }
+            if (metodo === 'POST' && (m = ruta.match(/^\/v1\/usuarios\/([\w.:@%+-]{3,120})\/dinero$/))) {
+                const c = await this.#leer(req);
+                const cantidad = Number(c.cantidad);
+                if (!Number.isSafeInteger(cantidad) || cantidad === 0 || Math.abs(cantidad) > 1e12) throw new ErrorHttp(400, 'Cantidad inválida');
+                const r = this.#n.darDinero(decodeURIComponent(m[1]!), cantidad, actor);
+                if (!r) throw new ErrorHttp(400, 'Número inválido o no tiene tanto dinero para quitar');
+                return responder(200, r);
             }
             if (metodo === 'GET' && ruta === '/v1/plugins') return responder(200, this.#n.listarPlugins());
             if (metodo === 'POST' && (m = ruta.match(/^\/v1\/plugins\/([a-z0-9.-]{1,60})$/))) {

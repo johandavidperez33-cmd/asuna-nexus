@@ -23,7 +23,7 @@ async function casar(ctx: Contexto): Promise<void> {
     const yo = leerU(ctx.db, ctx.remitente), el = leerU(ctx.db, v);
     if (yo.pareja) return ctx.responder('💍 Ya estás casado/a. 👀');
     if (el.pareja) return ctx.responder(`💔 ${arroba(v)} ya está casado/a.`, [v]);
-    if (!(yo.inv.anillo! > 0) && !ctx.esOwner) return ctx.responder('💍 Necesitas un anillo: *#comprar anillo* (¥50.000).');
+    if (!(yo.inv.anillo! > 0) && !ctx.esOwner) return ctx.responder('💍 Necesitas un anillo: *#comprar anillo* ($50.000).');
     propuestas.set(v + '|' + ctx.chat, { de: ctx.remitente, tipo: 'casar' }, 5 * MIN);
     await ctx.responder(`💍 ${arroba(ctx.remitente)} le propone matrimonio a ${arroba(v)} 💐\n${arroba(v)}: *#acepto* o *#rechazo*`, [ctx.remitente, v]);
 }
@@ -120,7 +120,7 @@ async function cumple(ctx: Contexto): Promise<void> {
             if (u.esp.regaloCumple !== año) {
                 cambiarU(ctx.db, ctx.remitente, (x) => { x.esp.regaloCumple = año; });
                 pagar(ctx, 50_000);
-                return ctx.responder(`🎂🎉 *¡FELIZ CUMPLEAÑOS* ${arroba(ctx.remitente)}! Tu regalo: *¥50.000* 🎁`, [ctx.remitente]);
+                return ctx.responder(`🎂🎉 *¡FELIZ CUMPLEAÑOS* ${arroba(ctx.remitente)}! Tu regalo: *$50.000* 🎁`, [ctx.remitente]);
             }
         }
         return ctx.responder(u.cumple ? `🎂 Tu cumpleaños: *${u.cumple}*. Ese día escribe *#cumple* para tu regalo 🎁` : '🎂 Uso: *#cumple dd/mm* (ej: #cumple 25/12)');
@@ -165,7 +165,7 @@ const LOGROS: [string, string, (s: Record<string, number>, u: ReturnType<typeof 
     ['🐾', 'Entrenador: 50 Pokémon', (s) => (s.pokemon ?? 0) >= 50],
     ['🌸', 'Coleccionista: 25 waifus', (s) => (s.waifu ?? 0) >= 25],
     ['🔥', 'Constante: racha de 7 días', (_s, u) => u.racha >= 7],
-    ['🏦', 'Ahorrador: ¥1.000.000 en el banco', (_s, u) => u.banco >= 1_000_000],
+    ['🏦', 'Ahorrador: $1.000.000 en el banco', (_s, u) => u.banco >= 1_000_000],
     ['💍', 'Casado/a', (_s, u) => !!u.pareja],
     ['🏰', 'Escalador: piso 50 de Aincrad', (_s, u) => u.mazmorra.piso >= 50],
 ];

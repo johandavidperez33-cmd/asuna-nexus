@@ -202,6 +202,14 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         alCodigo(pedir("POST", "/v1/sesiones/principal/vincular", JSONObject().put("numero", numero)).optString("codigo"))
     }
 
+    /** Dar (o quitar, con número negativo) dinero a un usuario o a un número. */
+    fun darDinero(destino: String, cantidad: Long) = tarea {
+        val r = pedir("POST", "/v1/usuarios/" + URLEncoder.encode(destino, "UTF-8") + "/dinero", JSONObject().put("cantidad", cantidad))
+        val jid = r.optString("jid"); val saldo = r.optLong("monedas")
+        _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("monedas", saldo) else it })) }
+        avisar("💵 Listo. Saldo: $" + "%,d".format(java.util.Locale("es", "CO"), saldo))
+    }
+
     fun cambiarUsuario(jid: String, activo: Boolean) = tarea {
         pedir("PATCH", "/v1/usuarios/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("activo", activo))
         _ui.update { s -> s.copy(usuarios = s.usuarios.copy(items = s.usuarios.items.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", if (activo) 1 else 0) else it })) }

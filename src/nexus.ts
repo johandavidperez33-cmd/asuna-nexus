@@ -507,6 +507,21 @@ export class Nexus implements Nucleo {
         return ok;
     }
 
+    /** Dar (o quitar, si es negativo) dinero a un usuario desde la app. Si es un número nuevo, se crea. */
+    darDinero(destino: string, cantidad: number, actor: string): { jid: string; monedas: number } | null {
+        const d = destino.trim();
+        const jid = d.includes('@') ? d : `${d.replace(/\D/g, '')}@s.whatsapp.net`;
+        if (!/^[\w.:-]{3,80}@[\w.]{3,40}$/.test(jid)) return null;
+        if (!this.db.usuario(jid)) {
+            if (cantidad < 0) return null;
+            this.db.tocarUsuario(jid, '');
+        }
+        const saldo = this.db.sumarMonedas(jid, cantidad);
+        if (saldo === null) return null;
+        this.db.auditar(actor, 'usuario.dinero', jid, String(cantidad));
+        return { jid, monedas: saldo };
+    }
+
     listarPlugins(): unknown {
         return this.plugins.metricas();
     }

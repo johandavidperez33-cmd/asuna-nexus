@@ -141,12 +141,12 @@ async function coinflip(ctx: Contexto): Promise<void> {
 
 async function loteria(ctx: Contexto): Promise<void> {
     const elegido = Number(ctx.args[0]);
-    if (!Number.isInteger(elegido) || elegido < 1 || elegido > 20) return ctx.responder('🎟️ Uso: *#loteria [1-20]* (boleto ¥1.000, premio ¥15.000)');
-    if (!cobrar(ctx, 1_000)) return ctx.responder('💸 El boleto cuesta *¥1.000*.');
+    if (!Number.isInteger(elegido) || elegido < 1 || elegido > 20) return ctx.responder('🎟️ Uso: *#loteria [1-20]* (boleto $1.000, premio $15.000)');
+    if (!cobrar(ctx, 1_000)) return ctx.responder('💸 El boleto cuesta *$1.000*.');
     anotar(ctx, 'apuesta');
     const sale = azar(1, 20);
     if (sale === elegido) pagar(ctx, 15_000);
-    await ctx.responder(`🎟️ Número ganador: *${sale}*. ${sale === elegido ? '🎉 ¡Ganaste *¥15.000*!' : 'Suerte para la próxima.'}`);
+    await ctx.responder(`🎟️ Número ganador: *${sale}*. ${sale === elegido ? '🎉 ¡Ganaste *$15.000*!' : 'Suerte para la próxima.'}`);
 }
 
 // ── Ruleta del grupo ──────────────────────────────────────────
@@ -289,7 +289,7 @@ async function ppt(ctx: Contexto): Promise<void> {
     const e = { piedra: '🪨', papel: '📄', tijera: '✂️' } as Record<string, string>;
     const gana = (a: string, b: string) => (a === 'piedra' && b === 'tijera') || (a === 'papel' && b === 'piedra') || (a === 'tijera' && b === 'papel');
     let fin = '🤝 ¡Empate!';
-    if (gana(yo, bot)) { fin = '🎉 ¡Ganaste! +¥500'; pagar(ctx, 500); anotar(ctx, 'juego'); }
+    if (gana(yo, bot)) { fin = '🎉 ¡Ganaste! +$500'; pagar(ctx, 500); anotar(ctx, 'juego'); }
     else if (gana(bot, yo)) fin = '😝 ¡Gané yo!';
     await ctx.responder(`${e[yo]} vs ${e[bot]}\n${fin}`);
 }
