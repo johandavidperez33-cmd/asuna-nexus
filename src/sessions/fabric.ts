@@ -53,6 +53,8 @@ export class TejidoSesiones extends EventEmitter<{
     #apagando = false;
     /** Sesiones con arriendo de este nodo (abiertas o en cola). */
     #propias = new Set<string>();
+    /** Pidiendo código ahora mismo (cuántas veces a la vez). */
+    #vinculando = new Map<string, number>();
     #ultimoReclamo = 0;
     #turno = 0;
     /** Cambios de estado pasajeros: se escriben juntos cada 200 ms, no uno por uno. */
@@ -205,12 +207,7 @@ export class TejidoSesiones extends EventEmitter<{
         // Solo un cierre confirmado por WhatsApp (401) invalida estas credenciales.
         if (s.tipo === 'subbot' && s.estado === 'cerrada_sesion' && (!c || c.estado === 'cerrada_sesion' || c.estado === 'detenida')) {
             try {
-                const base = path.join(this.#db.dirSesiones, id + '.db');
-                const archivos = ['-wal', '-shm', ''].filter(ext => fs.existsSync(base + ext));
-                if (archivos.length) {
-                    const respaldo = fs.mkdtempSync(base + '.revocada-');
-                    for (const ext of archivos) fs.renameSync(base + ext, path.join(respaldo, 'auth.db' + ext));
-                }
+                this.#borrarArchivos(id);
             } catch (error) {
                 this.#soltar(id);
                 throw error;
@@ -328,6 +325,15 @@ export class TejidoSesiones extends EventEmitter<{
 
     /** Arranca la sesión (si hace falta) y pide el código de vinculación cuando el socket esté listo. */
     async pedirCodigo(id: string, numero: string, esperaMs = 20_000): Promise<string> {
+        this.#vinculando.set(id, (this.#vinculando.get(id) ?? 0) + 1);
+        try { return await this.#pedirCodigo(id, numero, esperaMs); }
+        finally {
+            const n = this.#vinculando.get(id)! - 1;
+            if (n) this.#vinculando.set(id, n); else this.#vinculando.delete(id);
+        }
+    }
+
+    async #pedirCodigo(id: string, numero: string, esperaMs: number): Promise<string> {
         this.volcarEstados(id);
         const anterior = this.#conexiones.get(id);
         const verificarAnterior = this.#db.sesion(id)?.estado === 'abierta';
@@ -413,13 +419,47 @@ export class TejidoSesiones extends EventEmitter<{
         this.#propias.delete(id);
         this.#db.auditar(actor, 'sesion.borrar', id);
         this.#db.borrarSesion(id);
-        for (const sufijo of ['.db', '.db-wal', '.db-shm']) {
-            fs.rmSync(path.join(this.#db.dirSesiones, id + sufijo), { force: true });
+        this.#borrarArchivos(id);
+    }
+
+    /** Credenciales en disco, incluidos los restos de vínculos anteriores (id.db.revocada-…, id.db.bak). */
+    #borrarArchivos(id: string): void {
+        const dir = this.#db.dirSesiones;
+        for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+            if (/^\.db($|[-.])/.test(f.slice(id.length)) && f.startsWith(id)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
         }
-        // También los respaldos de credenciales de vínculos anteriores (id.db.revocada-…, id.db.bak).
-        for (const f of fs.existsSync(this.#db.dirSesiones) ? fs.readdirSync(this.#db.dirSesiones) : []) {
-            if (f.startsWith(id + '.db.')) fs.rmSync(path.join(this.#db.dirSesiones, f), { recursive: true, force: true });
+    }
+
+    /** WhatsApp confirmó que el dueño desvinculó este sub-bot: no queda nada de él. Si se está volviendo a vincular, no se toca. */
+    limpiarDesvinculado(id: string): boolean {
+        const s = this.#db.sesion(id);
+        if (this.#apagando || s?.tipo !== 'subbot' || s.estado !== 'cerrada_sesion' || this.#vinculando.has(id)) return false;
+        const c = this.#conexiones.get(id);
+        if ((c && !ESTADOS_FINALES.has(c.estado)) || !this.#tomar(id)) return false;
+        this.borrar(id, 'desvinculado');
+        this.#log.info({ sesion: id }, 'sub-bot desvinculado: borrado con todos sus archivos');
+        return true;
+    }
+
+    limpiarDesvinculados(): number {
+        let n = 0;
+        for (const id of this.#db.desvinculados()) {
+            try { if (this.limpiarDesvinculado(id)) n++; } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude borrar un sub-bot desvinculado: se reintenta'); }
         }
+        return n;
+    }
+
+    /** Al encender: quita archivos y datos de sub-bots que ya no existen y copias de vínculos viejos. */
+    limpiarRestos(): void {
+        const dir = this.#db.dirSesiones;
+        let archivos = 0;
+        for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+            const m = /^(sb-[0-9a-f]{12})\.db(\.(revocada-|bak)|$|-(wal|shm)$)/.exec(f);
+            if (!m || (!m[3] && this.#db.sesion(m[1]!))) continue;
+            try { fs.rmSync(path.join(dir, f), { recursive: true, force: true }); archivos++; } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude borrar un resto'); }
+        }
+        const datos = this.#db.limpiarDatosHuerfanos(), sesiones = this.limpiarDesvinculados();
+        if (archivos || datos || sesiones) this.#log.info({ archivos, datos, sesiones }, 'restos de sub-bots desvinculados borrados');
     }
 
     /** Apagado ordenado: no arranca nada más, cierra todas y suelta los arriendos. */

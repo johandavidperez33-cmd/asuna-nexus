@@ -21,7 +21,7 @@ function cerrarGuerra(ctx: Contexto): string | null {
         if (estado.semana === semanaActual()) return estado.ganador ?? null;
         const todos = ctx.db.datosDe<Clan>('clan').map((x) => x.valor).filter((c) => c.semana === estado.semana && c.puntos > 0).sort((a, b) => b.puntos - a.puntos);
         const g = todos[0];
-        if (g) for (const m of g.miembros) { ctx.db.tocarUsuario(m, ''); ctx.db.sumarMonedas(m, PREMIO_GUERRA); }
+        if (g) for (const m of g.miembros) { ctx.db.asegurarUsuario(m); ctx.db.sumarMonedas(m, PREMIO_GUERRA); }
         ctx.db.guardarDato('clanes', '_guerra', { semana: semanaActual(), ganador: g?.nombre });
         return g?.nombre ?? null;
     });

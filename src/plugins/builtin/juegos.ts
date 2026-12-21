@@ -10,7 +10,7 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, 
 
 /** Premio al que gana un juego de grupo (dinero + misión "juego"). */
 function premiar(ctx: Contexto, jid: string, n: number): void {
-    ctx.db.tocarUsuario(jid, '');
+    ctx.db.asegurarUsuario(jid);
     ctx.db.sumarMonedas(jid, n);
     cambiarU(ctx.db, jid, (u) => {
         u.stats.juego = (u.stats.juego ?? 0) + 1;

@@ -173,7 +173,7 @@ async function aceptar(ctx: Contexto): Promise<void> {
     if (!suyo || !del) return ctx.responder('⚔️ Elige un guerrero que tengas: *#dbzaceptar [nº]*');
     if (r.apuesta) {
         if (!cobrar(ctx, r.apuesta)) return ctx.responder('💸 No tienes para la apuesta.');
-        ctx.db.tocarUsuario(r.de, '');
+        ctx.db.asegurarUsuario(r.de);
         if (ctx.db.sumarMonedas(r.de, -r.apuesta) === null) { pagar(ctx, r.apuesta); retos.delete(k); return ctx.responder('💸 El retador ya no tiene la apuesta.'); }
     }
     retos.delete(k);

@@ -83,7 +83,7 @@ async function divorcio(ctx: Contexto): Promise<void> {
     const otro = u.pareja, k = [ctx.remitente, otro].sort().join('|');
     const c = ctx.db.dato('pareja', k, { banco: 0, desde: 0 });
     const mitad = Math.floor(c.banco / 2);
-    for (const j of [ctx.remitente, otro]) { cambiarU(ctx.db, j, (x) => { x.pareja = ''; }); if (mitad) { ctx.db.tocarUsuario(j, ''); ctx.db.sumarMonedas(j, mitad); } }
+    for (const j of [ctx.remitente, otro]) { cambiarU(ctx.db, j, (x) => { x.pareja = ''; }); if (mitad) { ctx.db.asegurarUsuario(j); ctx.db.sumarMonedas(j, mitad); } }
     ctx.db.borrarDato('pareja', k);
     await ctx.responder(`💔 ${arroba(ctx.remitente)} y ${arroba(otro)} se divorciaron.${mitad ? ` La cuenta se repartió: ${dinero(mitad)} c/u.` : ''}`, [ctx.remitente, otro]);
 }

@@ -127,7 +127,7 @@ export class Nexus implements Nucleo {
                 grupoActivo: (jid, activo, actor) => { this.db.guardarGrupo(jid, { activo }); this.db.auditar(actor, activo ? 'grupo.activar' : 'grupo.apagar', jid); },
                 gruposDeBot: (id) => this.gruposDeBot(id) ?? [],
                 bloquear: (jid, activo, actor) => {
-                    if (!this.db.usuario(jid)) this.db.tocarUsuario(jid, '');
+                    if (!this.db.usuario(jid)) this.db.asegurarUsuario(jid);
                     return this.cambiarUsuario(jid, { activo }, actor);
                 },
                 darDinero: (d, n, actor) => this.darDinero(d, n, actor),
@@ -250,6 +250,14 @@ export class Nexus implements Nucleo {
         this.sesiones.on('estado', (id, estado, motivo) => {
             if (['cerrada_sesion','reemplazada','bloqueada'].includes(estado)) revocar(this.db,id);
             this.#bus.emit('evento', 'sesion', { id, estado, motivo });
+            // Desvinculado desde el teléfono: se borra apenas termina este aviso. Si falla, lo reintenta el mantenimiento.
+            if (estado === 'cerrada_sesion') setImmediate(() => {
+                try {
+                    if (!this.sesiones.limpiarDesvinculado(id)) return;
+                    this.mensajes.olvidarConfigSesion();
+                    this.#bus.emit('evento', 'sesion', { id, estado, motivo: 'borrada' });
+                } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude borrar el sub-bot desvinculado: se reintenta'); }
+            });
             // Estados finales: quedan en el historial de incidentes (no se reintentan solos).
             if (['cerrada_sesion', 'bloqueada', 'reemplazada', 'cuarentena'].includes(estado)) {
                 this.#incidente(estado === 'cerrada_sesion' ? 'aviso' : 'grave', `sesion.${estado}`, `${id}${motivo ? ': ' + motivo : ''}`);
@@ -262,6 +270,7 @@ export class Nexus implements Nucleo {
         this.gob.iniciar();
         this.#asegurarPrincipal();
         this.sesiones.iniciarTodas();
+        try { this.sesiones.limpiarRestos(); } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude limpiar restos'); }
         this.#relojMantenimiento = setInterval(() => this.#mantenimiento(), 60_000);
         this.#relojMantenimiento.unref();
         this.#relojNodo = setInterval(() => { this.revisarNodo().catch((e: Error) => this.#log.error({ err: e.message }, 'falló la revisión entre nodos')); }, 2_000);
@@ -503,6 +512,7 @@ export class Nexus implements Nucleo {
                 this.db.limpiarIncidentes(30);
                 this.db.limpiarProcesados(6 * 3_600_000);
                 this.#vigilarPlugins();
+                this.sesiones.limpiarDesvinculados();
             },
         }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
     }
@@ -668,7 +678,7 @@ export class Nexus implements Nucleo {
         if (!u) {
             // Un LID que nunca escribió no se puede comprobar: solo se aceptan números nuevos.
             if (!numero && !jid.endsWith('@s.whatsapp.net')) return { ok: false, error: 'Usuario no encontrado', codigo: 404 };
-            this.db.tocarUsuario(jid, '');
+            this.db.asegurarUsuario(jid);
         }
         this.db.actualizarUsuario(jid, { rol: si ? 'owner' : 'usuario' });
         this.db.auditar(actor, si ? 'owner.dar' : 'owner.quitar', jid);
@@ -693,7 +703,7 @@ export class Nexus implements Nucleo {
         if (!/^[\w.:-]{3,80}@[\w.]{3,40}$/.test(jid)) return null;
         if (!this.db.usuario(jid)) {
             if (cantidad < 0) return null;
-            this.db.tocarUsuario(jid, '');
+            this.db.asegurarUsuario(jid);
         }
         // Quitar a alguien con dinero infinito: el Owner sí puede (en el juego no baja nunca)
         // (quitarle a quien tiene ∞ lo deja en $0)
@@ -750,6 +760,7 @@ export class Nexus implements Nucleo {
         await this.mensajes.unirOcultos(sock as unknown as EnvioMinimo, Object.values(todos));
         const lista = Object.values(todos).map((g) => ({ jid: g.id, nombre: (g.subject ?? '').slice(0, 100), miembros: g.size ?? g.participants?.length ?? 0 }));
         // Cada bot guarda SUS grupos (la app los muestra por bot). El principal además llena la tabla de grupos.
+        if (!this.db.sesion(sesionId)) return { grupos: 0 }; // se desvinculó mientras tanto
         this.db.guardarDato('gruposbot', sesionId, lista.slice(0, 2_000));
         if (sesionId === 'principal') {
             this.db.transaccion(() => {

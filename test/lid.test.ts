@@ -125,3 +125,17 @@ test('una sola cuenta: el mismo saldo en otro grupo, y otro sub-bot', async () =
         assert.match(sub.enviados.map((e) => String(e.contenido.text ?? e.contenido.caption ?? '')).join(), /777[.,]123/);
     } finally { await nx.apagar(); }
 });
+
+test('quien solo recibe dinero no sale como usuario hasta que usa el bot, y no pierde su premio', async () => {
+    const { nx, decir } = banco();
+    const lista = () => nx.db.listarUsuarios({}).items.map((u) => u.jid);
+    try {
+        nx.db.asegurarUsuario(OTRO); nx.db.sumarMonedas(OTRO, 100_000);
+        assert.ok(!lista().includes(OTRO));
+        assert.equal(nx.db.contarUsuarios(), 0);
+        assert.equal(nx.db.masRicos([OTRO]).length, 0);
+        assert.equal(nx.db.listarUsuarios({ buscar: '573000000082' }).items.length, 1, 'buscándolo sí aparece');
+        assert.match(await decir('#balance', OTRO), /100[.,]000/);
+        assert.ok(lista().includes(OTRO));
+    } finally { await nx.apagar(); }
+});

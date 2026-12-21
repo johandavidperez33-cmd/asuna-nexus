@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cambiarIdentidad, fusionarJuego } from './fusion.ts';
 
+/** Lo que se guarda por sub-bot y se va con él. */
+const DATOS_DE_SESION = "'cliente', 'dispositivoCliente', 'cfgsesion', 'gruposbot', 'reenvioCliente'";
+
 // Migraciones versionadas: nunca se edita una ya publicada, solo se agregan nuevas al final.
 const MIGRACIONES: string[] = [
     `CREATE TABLE usuarios (
@@ -127,7 +130,9 @@ const MIGRACIONES: string[] = [
     `CREATE TABLE identidades (lid TEXT PRIMARY KEY, pn TEXT NOT NULL) STRICT, WITHOUT ROWID;
     CREATE INDEX usuarios_ocultos ON usuarios(jid) WHERE substr(jid, -4) = '@lid';
     CREATE INDEX juego_ocultos ON datos(clave) WHERE ambito = 'u' AND substr(clave, -4) = '@lid';
-    CREATE INDEX actividad_jid ON actividad(jid);`,
+    CREATE INDEX actividad_jid ON actividad(jid);
+    -- Quien solo recibió un premio o un regalo no ha usado el bot (WhatsApp siempre manda el nombre de quien escribe).
+    UPDATE usuarios SET mensajes = 0 WHERE nombre = '';`,
 ];
 
 export interface Dispositivo {
@@ -252,6 +257,13 @@ export class Almacen {
 
     // ── Usuarios ─────────────────────────────────────────────
     /** Registra que el usuario escribió (lo crea si no existe). Una sola sentencia. */
+    /** Le abre cuenta a alguien que recibe dinero sin haber usado el bot: no cuenta como usuario hasta que lo use. */
+    asegurarUsuario(jid: string): void {
+        const t = Date.now();
+        this.db.prepare('INSERT OR IGNORE INTO usuarios(jid, nombre, creado, visto, mensajes) VALUES(?, ?, ?, ?, 0)').run(this.persona(jid), '', t, t);
+    }
+
+    /** Alguien usó un comando. */
     tocarUsuario(jid: string, nombre: string): void {
         const t = Date.now();
         this.db.prepare(`INSERT INTO usuarios(jid, nombre, creado, visto, mensajes) VALUES(?, ?, ?, ?, 1)
@@ -386,15 +398,17 @@ export class Almacen {
     }
 
     contarUsuarios(desdeVisto = 0): number {
-        return (this.db.prepare('SELECT COUNT(*) AS n FROM usuarios WHERE visto >= ?').get(desdeVisto) as { n: number }).n;
+        return (this.db.prepare('SELECT COUNT(*) AS n FROM usuarios WHERE visto >= ? AND mensajes > 0').get(desdeVisto) as { n: number }).n;
     }
 
     /** Paginación por cursor (clave jid): no carga toda la tabla. */
+    /** Sin búsqueda, solo quienes usan el bot (y Owners o bloqueados). Buscando aparecen todos. */
     listarUsuarios(o: { cursor?: string | null; limite?: number; buscar?: string }): Pagina<Usuario> {
         const limite = Math.min(200, Math.max(1, o.limite ?? 50));
         const desde = o.cursor ? dec(o.cursor) : '';
         const patron = o.buscar ? `%${o.buscar.replace(/[%_\\]/g, (c) => '\\' + c)}%` : '%';
-        const filas = this.db.prepare(`SELECT * FROM usuarios WHERE jid > ? AND (jid LIKE ? ESCAPE '\\' OR nombre LIKE ? ESCAPE '\\')
+        const solo = o.buscar ? '' : "AND (mensajes > 0 OR rol <> 'usuario' OR activo = 0)";
+        const filas = this.db.prepare(`SELECT * FROM usuarios WHERE jid > ? ${solo} AND (jid LIKE ? ESCAPE '\\' OR nombre LIKE ? ESCAPE '\\')
             ORDER BY jid LIMIT ?`).all(desde, patron, patron, limite + 1) as unknown as Usuario[];
         const hayMas = filas.length > limite;
         if (hayMas) filas.pop();
@@ -456,8 +470,25 @@ export class Almacen {
     }
 
     borrarSesion(id: string): void {
-        this.db.prepare('DELETE FROM sesiones WHERE id = ?').run(id);
+        this.transaccion(() => {
+            this.db.prepare('DELETE FROM sesiones WHERE id = ?').run(id);
+            this.db.prepare(`DELETE FROM datos WHERE ambito IN (${DATOS_DE_SESION}) AND clave = ?`).run(id);
+            this.db.prepare(`UPDATE datos SET valor = (SELECT json_group_array(value) FROM json_each(datos.valor) WHERE value <> ?1)
+                WHERE ambito = 'suboff' AND instr(valor, ?1)`).run(id);
+        });
         this.#oyentesDato.get('cliente')?.(id);
+        this.#oyentesDato.get('cfgsesion')?.(id);
+    }
+
+    /** Sub-bots que su dueño desvinculó desde WhatsApp. */
+    desvinculados(): string[] {
+        return (this.db.prepare("SELECT id FROM sesiones WHERE tipo = 'subbot' AND estado = 'cerrada_sesion' LIMIT 1000").all() as { id: string }[]).map((f) => f.id);
+    }
+
+    /** Datos de sub-bots que ya no existen. */
+    limpiarDatosHuerfanos(): number {
+        return Number(this.db.prepare(`DELETE FROM datos WHERE ambito IN (${DATOS_DE_SESION}) AND clave GLOB 'sb-*'
+            AND NOT EXISTS (SELECT 1 FROM sesiones WHERE id = datos.clave)`).run().changes);
     }
 
     contarSesiones(): { tipo: string; estado: string; n: number }[] {
@@ -740,7 +771,7 @@ export class Almacen {
     masRicos(jids: string[], limite = 10): { jid: string; nombre: string; monedas: number }[] {
         if (!jids.length) return [];
         const out: { jid: string; nombre: string; monedas: number }[] = [];
-        const st = this.db.prepare('SELECT jid, nombre, monedas FROM usuarios WHERE jid = ?');
+        const st = this.db.prepare('SELECT jid, nombre, monedas FROM usuarios WHERE jid = ? AND mensajes > 0');
         for (const j of new Set(jids.slice(0, 2000).map((x) => this.persona(x)))) { const f = st.get(j) as { jid: string; nombre: string; monedas: number } | undefined; if (f) out.push(f); }
         return out.sort((a, b) => b.monedas - a.monedas).slice(0, limite);
     }

@@ -83,13 +83,13 @@ export function saldo(ctx: Contexto, jid = ctx.remitente): number {
 export function cobrar(ctx: Contexto, n: number, jid = ctx.remitente): boolean {
     if (n <= 0) return true;
     if (jid === ctx.remitente && ctx.esOwner) return true;
-    ctx.db.tocarUsuario(jid, '');
+    ctx.db.asegurarUsuario(jid);
     return ctx.db.sumarMonedas(jid, -Math.floor(n)) !== null;
 }
 
 export function pagar(ctx: Contexto, n: number, jid = ctx.remitente): number {
     if (jid === ctx.remitente && ctx.esOwner) return Infinity;
-    ctx.db.tocarUsuario(jid, '');
+    ctx.db.asegurarUsuario(jid);
     return ctx.db.sumarMonedas(jid, Math.max(0, Math.floor(n))) ?? 0;
 }
 
@@ -193,7 +193,7 @@ export function cerrarTemporada(db: Almacen, grupo: string, semana: number): voi
         const foto = db.dato<{ semana: number; top?: string[]; ganadores?: string[] }>('temporada', grupo, { semana: 0 });
         let ganadores = foto.ganadores;
         if (foto.semana && foto.semana !== semana && foto.top?.length) {
-            foto.top.forEach((j, i) => { db.tocarUsuario(j, ''); db.sumarMonedas(j, premios[i]!); });
+            foto.top.forEach((j, i) => { db.asegurarUsuario(j); db.sumarMonedas(j, premios[i]!); });
             ganadores = foto.top;
         }
         const top = db.actividad(grupo, 'semana', 3, semana).map((a) => a.jid);

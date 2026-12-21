@@ -144,3 +144,50 @@ test('borrar un sub-bot elimina también las credenciales de vínculos anteriore
     nx.sesiones.borrar('sb-uno', 'prueba');
     assert.deepEqual(fs.readdirSync(nx.db.dirSesiones).filter(f => f.startsWith('sb-')), ['sb-dos.db.revocada-abc']);
 });
+
+test('al desvincular desde WhatsApp se borra todo al instante, y se puede volver a vincular', async t => {
+    const { nx, sockets, principal, vincular, apks } = await montar(t);
+    principal.abrir();
+    const { id, s } = await vincular();
+    const dir = nx.db.dirSesiones;
+    for (const f of ['.db', '.db-wal', '.db.bak']) fs.writeFileSync(path.join(dir, id + f), 'x');
+    fs.mkdirSync(path.join(dir, id + '.db.revocada-abc'));
+    fs.writeFileSync(path.join(dir, 'principal.db'), 'x');
+    for (const a of ['cfgsesion', 'gruposbot', 'dispositivoCliente', 'reenvioCliente']) nx.db.guardarDato(a, id, {});
+    nx.db.guardarDato('suboff', 'g@g.us', [id, 'sb-otro']);
+    // Un corte normal no borra nada.
+    s.cerrar(428);
+    await esperar(20);
+    assert.ok(nx.db.sesion(id));
+    await nx.sesiones.reiniciar(id, 'prueba');
+    const nuevo = sockets.get(id)!;
+    nuevo.user = s.user;
+    nuevo.abrir();
+    nuevo.cerrar(401);
+    await esperar(30);
+    assert.equal(nx.db.sesion(id), undefined);
+    assert.deepEqual(fs.readdirSync(dir).filter(f => f.startsWith(id)), []);
+    assert.ok(fs.existsSync(path.join(dir, 'principal.db')), 'el principal no se toca');
+    assert.equal((nx.db.db.prepare('SELECT count(*) n FROM datos WHERE clave = ?').get(id) as { n: number }).n, 0);
+    assert.deepEqual(nx.db.dato('suboff', 'g@g.us', []), ['sb-otro']);
+    const otra = await vincular();
+    assert.notEqual(otra.id, id);
+    assert.equal(apks().length, 2, 'es un vínculo nuevo: recibe el APK');
+});
+
+test('al encender se quitan los restos de sub-bots que ya no existen', async t => {
+    const { nx } = await montar(t);
+    const dir = nx.db.dirSesiones, vivo = 'sb-aaaaaaaaaaaa', ido = 'sb-bbbbbbbbbbbb', cerrado = 'sb-cccccccccccc';
+    nx.db.crearSesion({ id: vivo, tipo: 'subbot', numero: '573000000031', dueno: 'x' });
+    nx.db.crearSesion({ id: cerrado, tipo: 'subbot', numero: '573000000032', dueno: 'x' });
+    nx.db.actualizarSesion(cerrado, { estado: 'cerrada_sesion' });
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of [vivo + '.db', vivo + '.db-wal', vivo + '.db.bak', ido + '.db', ido + '.db-shm', cerrado + '.db', 'principal.db.bak']) fs.writeFileSync(path.join(dir, f), 'x');
+    fs.mkdirSync(path.join(dir, vivo + '.db.revocada-abc'));
+    nx.db.guardarDato('gruposbot', ido, []); nx.db.guardarDato('gruposbot', vivo, []); nx.db.guardarDato('cfgsesion', '*subbots', ['a']);
+    nx.sesiones.limpiarRestos();
+    assert.deepEqual(fs.readdirSync(dir).filter(f => /^(sb|principal\.db\.bak)/.test(f)).sort(), ['principal.db.bak', vivo + '.db', vivo + '.db-wal']);
+    assert.equal(nx.db.sesion(cerrado), undefined);
+    assert.deepEqual(nx.db.datosDe('gruposbot').map(d => d.clave), [vivo]);
+    assert.deepEqual(nx.db.dato('cfgsesion', '*subbots', []), ['a']);
+});
