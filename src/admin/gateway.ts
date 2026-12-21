@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 // Sin frameworks: node:http. Respuestas JSON compactas, paginación por cursor, límite de peticiones,
 // tokens de corta duración, auditoría de cada acción que cambia algo e idempotencia en los POST.
 
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import http from 'node:http';
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
@@ -13,6 +16,13 @@ const PANEL = new Map<string, [string, Buffer]>(
         .flatMap(([f, tipo]) => { try { return [[`/owner/${f}`, [tipo, readFileSync(new URL(f, DIR_WEB))]] as [string, [string, Buffer]]]; } catch { return []; } }),
 );
 import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
+
+const DIR_APP = new URL('../../app/', import.meta.url);
+const APK = 'application/vnd.android.package-archive';
+const APP = new Map<string, [string, string]>([
+    ['/app', ['asuna-nexus-admin.apk', APK]], ['/app/asuna-nexus-admin.apk', ['asuna-nexus-admin.apk', APK]],
+    ['/app/version.json', ['version.json', 'application/json; charset=utf-8']],
+]);
 
 /** Versión del código que está corriendo (commit corto), para saber si el servidor ya se actualizó. */
 const VERSION = (() => {
@@ -152,6 +162,11 @@ export class PuertaAdmin {
             if (metodo === 'GET' && ruta === '/v1/listo') return this.#json(res, this.#n.listo() ? 200 : 503, { listo: this.#n.listo() });
 
             if (!this.#dentroDelLimite(this.#peticiones, ip, 60)) throw new ErrorHttp(429, 'Demasiadas peticiones');
+
+            // App de administrar: su versión y su APK son públicos (sin la clave no sirve de nada). Se leen del disco para
+            // publicar una versión nueva sin reiniciar el bot.
+            const archivoApp = metodo === 'GET' || metodo === 'HEAD' ? APP.get(ruta) : undefined;
+            if (archivoApp) return await this.#archivoApp(archivoApp, metodo === 'HEAD', res);
 
             if (metodo === 'POST' && ruta === '/v1/sesion') {
                 if (!this.#dentroDelLimite(this.#intentos, ip, 5)) throw new ErrorHttp(429, 'Demasiados intentos. Espera un minuto.');
@@ -345,6 +360,16 @@ export class PuertaAdmin {
             this.#log.error({ err: err.message }, 'error en la API de administración');
             return this.#json(res, 500, { error: 'Error interno' });
         }
+    }
+
+    async #archivoApp([nombre, tipo]: [string, string], soloCabeceras: boolean, res: http.ServerResponse): Promise<void> {
+        const ruta = new URL(nombre, DIR_APP);
+        const info = await stat(ruta).catch(() => null);
+        if (!info?.isFile()) throw new ErrorHttp(404, 'La app no está publicada');
+        res.writeHead(200, { 'Content-Type': tipo, 'Content-Length': info.size, ...(nombre.endsWith('.apk') ? { 'Content-Disposition': 'attachment; filename="AsunaNexusAdmin.apk"' } : {}) });
+        if (soloCabeceras) { res.end(); return; }
+        // Si el teléfono corta la descarga, pipeline cierra el archivo.
+        await pipeline(createReadStream(ruta), res).catch(() => {});
     }
 
     #autenticar(req: http.IncomingMessage): DatosToken {

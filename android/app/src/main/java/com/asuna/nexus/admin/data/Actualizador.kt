@@ -14,11 +14,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * La app se actualiza sola: mira la última versión publicada en GitHub Releases (etiqueta "app-v<versionCode>"),
- * la baja por HTTPS y abre el instalador de Android. Android solo la acepta si viene firmada con la misma llave.
+ * La app se actualiza sola: mira la última versión publicada en asunabot.com/app/version.json, la baja por HTTPS y abre el instalador de Android. Android solo la acepta si viene firmada con la misma llave.
  */
 object Actualizador {
-    private const val ULTIMA = "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/version.json"
+    private const val ULTIMA = "https://asunabot.com/app/version.json"
 
     data class Version(val codigo: Int, val nombre: String, val url: String, val notas: String, val sha256: String)
 
@@ -34,7 +33,7 @@ object Actualizador {
                 val codigo = j.optInt("codigo", 0)
                 if (codigo <= actual) return@runCatching null
                 val url = j.optString("apk")
-                if (!url.startsWith("https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/")) return@runCatching null
+                if (!url.startsWith("https://asunabot.com/app/")) return@runCatching null
                 val sha = j.optString("sha256").lowercase()
                 if (!Regex("^[0-9a-f]{64}$").matches(sha)) return@runCatching null
                 Version(codigo, j.optString("nombre").ifBlank { "v$codigo" }, url, j.optString("notas").take(600), sha)
@@ -42,7 +41,7 @@ object Actualizador {
         }.getOrNull()
     }
 
-    /** Baja el APK (sigue las redirecciones de GitHub). `progreso` va de 0 a 1. */
+    /** Baja el APK (sigue redirecciones). `progreso` va de 0 a 1. */
     suspend fun descargar(ctx: Context, v: Version, progreso: (Float) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "actualizacion").apply { mkdirs() }
         val destino = File(dir, "asuna-nexus-${v.codigo}.apk")

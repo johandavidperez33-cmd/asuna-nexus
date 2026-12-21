@@ -38,7 +38,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName(if (rootProject.file("firma/nexus.jks").exists()) "nexus" else "debug")
         }
-        debug { if (rootProject.file("firma/nexus.jks").exists()) signingConfig = signingConfigs.getByName("nexus") }
+        // Es la que se publica: sin acceso de depuración desde un computador.
+        debug { isDebuggable = false; if (rootProject.file("firma/nexus.jks").exists()) signingConfig = signingConfigs.getByName("nexus") }
     }
 
     compileOptions {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Nexus } from '../src/nexus.ts';
 import { REGISTROS } from '../src/plugins/index.ts';
 import { crearLogger } from '../src/core/logger.ts';
@@ -242,4 +243,15 @@ test('API: dar y quitar Owner; el principal no se toca, pide confirmación y que
     assert.equal((await poner('573000000088', 'DELETE')).json.items.length, 1);
     assert.equal((await poner('573000000088', 'DELETE')).estado, 404);
     assert.deepEqual(nx.db.ultimaAuditoria(10).map((a: any) => a.accion).filter((a: string) => a.startsWith('owner.')).sort(), ['owner.dar', 'owner.quitar']);
+});
+
+test('app de administrar: versión y APK públicos, el archivo coincide con su huella y nada más queda expuesto', async (t) => {
+    const { base } = await levantar(t);
+    const v = await (await fetch(base + '/app/version.json')).json() as { codigo: number; apk: string; sha256: string };
+    assert.ok(v.apk.startsWith('https://asunabot.com/app/'), 'la app solo acepta descargas de su página');
+    const r = await fetch(base + new URL(v.apk).pathname);
+    assert.equal(r.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'), v.sha256);
+    assert.equal((await fetch(base + '/app', { method: 'HEAD' })).status, 200);
+    for (const mala of ['/app/..%2fpackage.json', '/app/firma/nexus.jks', '/app/otro.txt']) assert.notEqual((await fetch(base + mala)).status, 200, mala);
 });
