@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asuna Nexus · Mi bot</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#342151,transparent 440px),#110f19;color:#fbf8ff;font:16px/1.5 system-ui;min-height:100vh}
+main{max-width:480px;margin:auto;padding:36px 18px}
+header{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:1px;margin-bottom:24px}
+b{background:#c8afff;color:#23153c;border-radius:14px;padding:6px 14px;font-size:24px}
+section{background:#1c1928;border:1px solid #433853;border-radius:24px;padding:22px}
+h1{margin:0;font-size:26px}p,small{color:#cec6de}label{display:block;margin-top:14px}
+input,textarea,select,button{display:block;width:100%;font:inherit;padding:12px;border-radius:12px;border:1px solid #615478;background:#12101b;color:inherit;margin-top:6px}
+button{background:#d4bcff;color:#26153e;border:0;font-weight:700;margin-top:18px;cursor:pointer}
+button.alt{background:#342b49;color:#ecdeff}button:disabled{opacity:.6}
+input[type=checkbox]{display:inline;width:20px;height:20px;vertical-align:middle;accent-color:#cfacff;margin:0 9px 0 0}
+#msg{color:#ffdfab}summary{margin-top:20px}small{display:block;margin-top:20px}
+</style>
+<main>
+<header><b>✧</b> ASUNA NEXUS</header>
+<section>
+<form id="inicio" method="post">
+<h1>Configura tu bot</h1>
+<p>Usa el número que vinculaste en WhatsApp. Incluye el código de país.</p>
+<label>Número de WhatsApp<input id="numero" type="tel" autocomplete="tel" placeholder="+57 300 000 0000" required></label>
+<label>PIN de 4 dígitos<input id="pin" type="password" pattern="[0-9]{4}" maxlength="4" inputmode="numeric" required autocomplete="off"></label>
+<button value="login">Iniciar sesión</button>
+<p>¿Primera vez? Elige un PIN arriba y solicita tu código por WhatsApp.</p>
+<button class="alt" value="registro">Registrarme</button>
+</form>
+<form id="verificar" hidden method="post">
+<h1>Revisa WhatsApp</h1>
+<p>Si tu número está habilitado, recibirás un código privado válido durante 5 minutos. Introdúcelo aquí.</p>
+<label>Código de 6 dígitos<input id="codigo" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+<button>Confirmar código</button>
+<button type="button" class="alt" id="volver">Volver al inicio</button>
+</form>
+<div id="activar" hidden><h1>Cuenta confirmada</h1><p>Activa el bot para configurar sus respuestas en WhatsApp.</p><button id="activarBot">Activar bot</button></div>
+<div id="panel" hidden>
+<h1>Mi bot</h1>
+<label>Configuración<select id="grupo"></select></label>
+<p>Los límites generales también se aplican a todos los grupos.</p>
+<div id="opciones"></div>
+<details><summary>Categorías desactivadas</summary><div id="categorias"></div></details>
+<div id="textos"><label>Bienvenida<textarea id="entrada" maxlength="1000"></textarea></label><label>Despedida<textarea id="salida" maxlength="1000"></textarea></label></div>
+<button id="guardar">Guardar cambios</button>
+<button id="reiniciar" class="alt">Reiniciar bot</button>
+</div>
+<p id="msg" role="status" aria-live="polite"></p>
+<button id="salir" class="alt" hidden>Cerrar sesión</button>
+</section>
+<small>Tu PIN y tus códigos son privados. En Safari puedes usar Compartir → Añadir a pantalla de inicio.</small>
+</main>
+<script>
+'use strict'
+const el=id=>document.getElementById(id)
+let token='',numero='',solicitud='',datos={},grupo='',ocupado=false
+function mostrar(id){
+  for(const vista of ['inicio','verificar','activar','panel']) el(vista).hidden=vista!==id
+  el('salir').hidden=!token
+}
+function limpiar(){
+  token=numero=solicitud=grupo=''
+  datos={}
+  el('inicio').reset()
+  el('verificar').reset()
+  for(const id of ['grupo','opciones','categorias']) el(id).replaceChildren()
+  el('entrada').value=el('salida').value=''
+  mostrar('inicio')
+}
+async function api(accion,extra={}){
+  const headers={'Content-Type':'application/json'}
+  if(token) headers.Authorization='Bearer '+token
+  const res=await fetch('/cliente/api',{method:'POST',headers,body:JSON.stringify({accion,...extra})})
+  if(res.status===401){limpiar();throw Error('Sesión vencida. Vuelve a entrar.')}
+  if(res.status===429) throw Error('Espera un minuto antes de volver a intentarlo.')
+  const r=await res.json()
+  if(!res.ok||!r) throw Error(accion==='verificar'?'Código incorrecto o vencido. Revisa el último mensaje.':token?'Comprueba que el bot esté conectado e inténtalo de nuevo.':'Revisa el número y el PIN. Si ya te registraste, inicia sesión.')
+  return r
+}
+function ejecutar(fn){
+  return async e=>{
+    e.preventDefault()
+    if(ocupado)return
+    ocupado=true
+    const controles=document.querySelectorAll('button,input,select,textarea')
+    const accion=e.submitter?.value
+    controles.forEach(c=>c.disabled=true)
+    el('msg').textContent='Un momento…'
+    try{el('msg').textContent=await fn(accion)||''}
+    catch(error){el('msg').textContent=error instanceof TypeError?'Revisa tu conexión e inténtalo otra vez.':error.message}
+    finally{ocupado=false;controles.forEach(c=>c.disabled=false)}
+  }
+}
+function casilla(id,nombre,valor){
+  const label=document.createElement('label'),c=document.createElement('input')
+  c.type='checkbox';c.value=nombre;c.checked=!!valor
+  label.append(c,nombre);el(id).append(label)
+  return c
+}
+function pintar(r,id){
+  datos=r.datos;grupo=id
+  el('grupo').replaceChildren(new Option('General',''))
+  for(const g of r.grupos)el('grupo').add(new Option(g.nombre,g.id))
+  el('grupo').value=id
+  el('opciones').replaceChildren()
+  for(const [k,t] of Object.entries({apagado:'Pausar respuestas',privado:'Ignorar chats privados',spam:'Filtrar spam',enlaces:'Ignorar enlaces'})){
+    if(id&&k==='privado')continue
+    casilla('opciones',t,datos[k]).value=k
+  }
+  el('categorias').replaceChildren()
+  for(const cat of r.categorias)casilla('categorias',cat,datos.categorias?.includes(cat))
+  el('textos').hidden=!id
+  for(const k of ['entrada','salida'])el(k).value=datos[k]||''
+  mostrar('panel')
+}
+async function entrar(r){
+  token=r.token
+  mostrar('activar')
+  if(r.activa)pintar(await api('panel'),'')
+}
+el('inicio').onsubmit=ejecutar(async accion=>{
+  numero='+'+el('numero').value.replace(/[ ()-]/g,'').replace(/^\+/,'')
+  if(!/^\+[1-9]\d{7,14}$/.test(numero))return 'Incluye el código de país y el número completo.'
+  const r=await api(accion||'login',{numero,pin:el('pin').value})
+  el('pin').value=''
+  if(accion==='registro'){solicitud=r.solicitud;mostrar('verificar')}
+  else await entrar(r)
+})
+el('verificar').onsubmit=ejecutar(async()=>{
+  const r=await api('verificar',{numero,solicitud,codigo:el('codigo').value})
+  el('codigo').value=''
+  await entrar(r)
+})
+el('volver').onclick=ejecutar(limpiar)
+el('activarBot').onclick=ejecutar(async()=>{
+  await api('activar')
+  pintar(await api('panel'),'')
+  return 'Bot activo'
+})
+el('grupo').onchange=ejecutar(async()=>{
+  const id=el('grupo').value
+  el('grupo').value=grupo
+  pintar(await api('panel',{grupo:id}),id)
+})
+el('guardar').onclick=ejecutar(async()=>{
+  const d={...datos}
+  for(const c of el('opciones').querySelectorAll('input'))d[c.value]=c.checked
+  d.categorias=Array.from(el('categorias').querySelectorAll(':checked'),c=>c.value)
+  if(grupo)for(const k of ['entrada','salida'])d[k]=el(k).value
+  pintar(await api('guardar',{grupo,datos:d}),grupo)
+  return 'Cambios guardados'
+})
+el('reiniciar').onclick=ejecutar(async()=>{
+  if(confirm('¿Reiniciar tu bot?'))return (await api('reiniciar')).ok?'Reinicio solicitado':'No se pudo reiniciar.'
+})
+el('salir').onclick=ejecutar(async()=>{try{await api('salir')}finally{limpiar()}})
+</script>
+</html>
