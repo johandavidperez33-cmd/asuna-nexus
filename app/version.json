@@ -1,6 +1,6 @@
 {
- "codigo": 12,
- "nombre": "2.0.12",
- "notas": "💵 Dinero en dólares y dar o quitar dinero a cualquiera (Usuarios)",
+ "codigo": 13,
+ "nombre": "2.0.13",
+ "notas": "∞ Dinero sin límite: botón Infinito al dar dinero",
  "apk": "https://raw.githubusercontent.com/johandavidperez33-cmd/asuna-nexus/main/app/asuna-nexus-admin.apk"
 }
