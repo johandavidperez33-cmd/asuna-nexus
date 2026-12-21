@@ -6,6 +6,8 @@ Todas las rutas salvo `/v1/salud`, `/v1/listo` y `POST /v1/sesion` piden `Author
 | Método | Ruta | Qué hace |
 |---|---|---|
 | GET | `/v1/salud` | Vivo (sin token) |
+| GET | `/`, `/vincular` | Página para vincular un número (sin token) |
+| POST | `/cliente/vincular` | API de esa página, en el puerto de clientes: `{accion: crear\|estado\|otro, ticket}`. El número lo confirma el mensaje `#vincular 123456` |
 | GET | `/v1/listo` | Listo para atender (sin token) |
 | POST | `/v1/sesion` | `{clave}` → `{token, vence}` (5 intentos/min por IP) |
 | POST | `/v1/sesion/revocar` | Invalida todos los tokens emitidos |

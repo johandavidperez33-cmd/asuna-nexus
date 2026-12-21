@@ -489,7 +489,7 @@ export class MotorMensajes {
                 if (cfg.soloAdmins && esGrupo && !esAdmin && !this.#esDueno(sesionId, cfg, numero)) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
-                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
+                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' || ficha.id === 'subbot.web' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
                     enviar: async (contenido) => { await sock.sendMessage(chat, this.#vestirContenido(contenido, ficha), { quoted: msg }); },

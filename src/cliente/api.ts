@@ -5,6 +5,7 @@ import type { Nexus } from '../nexus.ts';
 import { Cuentas, type Preferencias } from './cuentas.ts';
 import { dispositivo } from './dispositivo.ts';
 import { ajuste } from '../core/ajustes.ts';
+import { Turnos, ponerTurnos } from './vincular.ts';
 
 type Socket = {
     sendMessage(jid:string,body:Record<string,unknown>):Promise<unknown>;
@@ -46,6 +47,8 @@ export function cliente(n:Nexus,clave:string) {
         if (!await conectado(n,'principal').sendMessage(numero+'@s.whatsapp.net',body)) throw Error('Envío sin confirmar');
     };
     const cancelarEntrega=iniciarEntregas(n,auth,apk,privado);
+    const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno),abierta:id=>n.sesiones.estaAbierta(id)});
+    ponerTurnos(turnos);
     const limites=new Map<string,number>();
     const limpiar=setInterval(()=>limites.clear(),60000);
     limpiar.unref();
@@ -67,6 +70,38 @@ export function cliente(n:Nexus,clave:string) {
         res.setHeader('Content-Type','application/json');
         const enviar=(x:unknown)=>{res.end(JSON.stringify(x));};
         const ip=String(req.headers['x-real-ip']??'local');
+        // Página para vincular: consulta seguido, así que lleva su propio límite por minuto.
+        if(req.url==='/cliente/vincular'){
+            const no=(estado:number,error:string)=>{res.writeHead(estado);enviar({error});};
+            const k='v|'+ip, van=(limites.get(k)??0)+1;
+            if(van>200||limites.size>10000) return no(429,'Demasiados intentos. Espera un minuto.');
+            limites.set(k,van);
+            if(req.method!=='POST'||req.headers['content-type']!=='application/json') return no(400,'Petición inválida');
+            try {
+                let raw='';
+                for await(const chunk of req){raw+=chunk;if(raw.length>500)throw Error();}
+                const {accion,ticket}=JSON.parse(raw);
+                if(accion==='crear'){
+                    if(!ajuste<boolean>('subbots.pagina')) return no(403,'Vincular desde la página está apagado por ahora.');
+                    const kc='c|'+ip, creados=(limites.get(kc)??0)+1;
+                    if(creados>10) return no(429,'Demasiados intentos. Espera un minuto.');
+                    limites.set(kc,creados);
+                    const con=n.sesiones.conexion('principal');
+                    const bot=con?.estado==='abierta'?String((con.socket as unknown as {user?:{id?:string}}|undefined)?.user?.id??'').split(/[:@]/)[0]:'';
+                    if(!bot||!/^\d{8,15}$/.test(bot)) return no(503,'El bot se está conectando. Intenta en un momento.');
+                    const adm=n.sesiones.admision();
+                    if(!adm.ok) return no(503,'El bot está lleno en este momento. Intenta más tarde.');
+                    const t=turnos.crear();
+                    if(!t) return no(503,'Hay mucha gente vinculando. Intenta en unos minutos.');
+                    const texto=(n.mensajes.configSesion('principal').prefijo||'#')+'vincular '+t.clave;
+                    return enviar({ticket:t.ticket,texto,bot,enlace:`https://wa.me/${bot}?text=${encodeURIComponent(texto)}`});
+                }
+                if(typeof ticket!=='string'||!/^[a-f0-9]{32}$/.test(ticket)) return no(400,'Petición inválida');
+                if(accion==='estado'){const e=turnos.estado(ticket);return e?enviar(e):no(404,'Ese turno venció');}
+                if(accion==='otro') return enviar({ok:ajuste<boolean>('subbots.pagina')&&await turnos.otro(ticket)});
+                return no(400,'Petición inválida');
+            } catch {return no(400,'Petición inválida');}
+        }
         const total=(limites.get(ip)??0)+1;
         if(total>45||limites.size>10000||ocupados>=12){res.writeHead(429);enviar(null);return;}
         limites.set(ip,total);ocupados++;
@@ -148,6 +183,6 @@ export function cliente(n:Nexus,clave:string) {
         } catch {res.writeHead(400);enviar(null);}
         finally {ocupados--;}
     });
-    server.on('close',()=>{cancelarEntrega();clearInterval(limpiar);});
+    server.on('close',()=>{ponerTurnos(null);cancelarEntrega();clearInterval(limpiar);});
     return server;
 }

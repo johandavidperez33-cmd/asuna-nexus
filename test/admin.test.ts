@@ -260,3 +260,17 @@ test('app de administrar: versión y APK públicos, el archivo coincide con su h
     assert.equal((await fetch(base + '/app', { method: 'HEAD' })).status, 200);
     for (const mala of ['/app/..%2fpackage.json', '/app/firma/nexus.jks', '/app/otro.txt']) assert.notEqual((await fetch(base + mala)).status, 200, mala);
 });
+
+test('página de vincular: es pública y no abre nada más', async (t) => {
+    const { base } = await levantar(t);
+    for (const r of ['/', '/vincular']) {
+        const p = await fetch(base + r); assert.equal(p.status, 200);
+        assert.match(p.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+        assert.match(await p.text(), /\/vincular\.js/);
+    }
+    const js = await (await fetch(base + '/vincular.js')).text();
+    assert.doesNotMatch(js, /\.innerHTML\s*=|insertAdjacentHTML|outerHTML/);
+    for (const [r, tipo] of [['/vincular.css', /text\/css/], ['/vincular.jpg', /image\/jpeg/]] as const) assert.match((await fetch(base + r)).headers.get('content-type') ?? '', tipo);
+    assert.equal((await fetch(base + '/vincular.html')).status, 401);
+    assert.equal((await fetch(base + '/v1/resumen')).status, 401);
+});

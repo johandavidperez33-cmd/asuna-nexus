@@ -59,6 +59,7 @@ export const CATALOGO: DefAjuste[] = [
     { id: 'descargas.maxMinutos', seccion: '📥 Descargas', titulo: 'Duración máxima (minutos)', ayuda: 'Más largo se rechaza. Lo largo tarda más en llegar, pero no frena al resto del bot.', tipo: 'numero', defecto: 90, min: 1, max: 240 },
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
+    { id: 'subbots.pagina', seccion: '🤖 Sub-bots', titulo: 'Vincular desde la página web', ayuda: 'Cualquiera puede vincular SU número en asunabot.com/vincular, aunque #code sea solo en grupos elegidos.', tipo: 'bool', defecto: true },
     { id: 'subbots.pausa', seccion: '🤖 Sub-bots', titulo: 'Pausar TODOS los sub-bots', ayuda: 'Siguen conectados pero no responden (a ti sí). El principal sigue normal.', tipo: 'bool', defecto: false },
     { id: 'subbots.diasInactivo', seccion: '🤖 Sub-bots', titulo: 'Borrar sub-bots inactivos (días)', ayuda: 'Si un sub-bot pasa tantos días sin activarse o sin conectarse, se borra solo. El dinero de la persona no se toca. 0 = nunca.', tipo: 'numero', defecto: 10, min: 0, max: 365 },
     // GIF

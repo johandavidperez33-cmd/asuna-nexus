@@ -104,6 +104,10 @@ const TODOS: Registro[] = [
         cargar: () => import('./builtin/subbot.ts'),
     },
     {
+        ficha: { id: 'subbot.web', version: '1.0.0', nombres: ['vincular'], descripcion: 'Vincula tu número desde la página asunabot.com/vincular.', uso: 'vincular', categoria: 'Sub-bots', permiso: 'todos', timeoutMs: 90_000, prioridad: 2, enfriamientoMs: 5_000 },
+        cargar: () => import('./builtin/vincular.ts'),
+    },
+    {
         ficha: { id: 'sistema.estado', version: '1.0.0', nombres: ['estado', 'status'], descripcion: 'Estado del servidor: memoria, sesiones y colas.', uso: 'estado', categoria: 'Owner', permiso: 'owner', timeoutMs: 5_000, prioridad: 2 },
         cargar: () => import('./builtin/estado.ts'),
     },

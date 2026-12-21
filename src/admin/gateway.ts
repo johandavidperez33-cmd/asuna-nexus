@@ -17,6 +17,12 @@ const PANEL = new Map<string, [string, Buffer]>(
         .flatMap(([f, tipo]) => { try { return [[`/owner/${f}`, [tipo, readFileSync(new URL(f, DIR_WEB))]] as [string, [string, Buffer]]]; } catch { return []; } }),
 );
 import { claveCorrecta, firmarToken, verificarToken, type DatosToken } from './auth.ts';
+/** Página pública para vincular un número (la API está en cliente/api.ts). */
+const PUBLICAS = new Map<string, [string, Buffer]>(
+    ([['/vincular', 'vincular.html', 'text/html; charset=utf-8'], ['/vincular.js', 'vincular.js', 'text/javascript; charset=utf-8'],
+        ['/vincular.css', 'vincular.css', 'text/css; charset=utf-8'], ['/vincular.jpg', '../assets/banner.jpg', 'image/jpeg']] as const)
+        .flatMap(([r, f, tipo]) => { try { return [[r, [tipo, readFileSync(new URL(f, DIR_WEB))]] as [string, [string, Buffer]]]; } catch { return []; } }),
+);
 
 const DIR_APP = new URL('../../app/', import.meta.url);
 const APK = 'application/vnd.android.package-archive';
@@ -150,8 +156,9 @@ export class PuertaAdmin {
             const metodo = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH' ? 'PATCH' : (req.method ?? 'GET');
 
             // Panel web del Owner: tres archivos fijos, con política de seguridad estricta (solo código propio).
-            if (metodo === 'GET' && (ruta === '/owner' || PANEL.has(ruta))) {
-                const [tipo, cuerpo] = PANEL.get(ruta === '/owner' ? '/owner/index.html' : ruta)!;
+            const publica = metodo === 'GET' || metodo === 'HEAD' ? PUBLICAS.get(ruta === '/' ? '/vincular' : ruta) : undefined;
+            if (publica || (metodo === 'GET' && (ruta === '/owner' || PANEL.has(ruta)))) {
+                const [tipo, cuerpo] = publica ?? PANEL.get(ruta === '/owner' ? '/owner/index.html' : ruta)!;
                 res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
                 res.setHeader('X-Frame-Options', 'DENY');
                 res.setHeader('Referrer-Policy', 'no-referrer');

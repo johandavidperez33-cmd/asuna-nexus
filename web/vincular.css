@@ -1,0 +1,22 @@
+:root{--noche:#07040c;--carbon:#150c22;--borde:#3c2560;--violeta:#9d4edd;--lila:#d09bff;--texto:#f3ecff;--suave:#bdaed8;--verde:#4ade80}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:var(--texto);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 480px at 50% -120px,#5a189a88,transparent),var(--noche)}
+main{max-width:520px;margin:auto;padding:20px 18px 40px}
+header img{display:block;width:100%;height:auto;aspect-ratio:1182/470;border-radius:16px}
+h1{font-size:30px;line-height:1.15;margin:20px 0 6px;letter-spacing:-.5px}h2{font-size:21px;margin:0 0 6px}
+p{margin:0 0 14px}header p,footer,small{color:var(--suave)}
+.pasos{display:flex;gap:8px;list-style:none;padding:0;margin:22px 0 14px;counter-reset:p}
+.pasos li{flex:1;border-top:4px solid var(--borde);padding-top:8px;font-size:14px;color:var(--suave)}
+.pasos li.hecho,.pasos li.ahora{border-color:var(--violeta);color:var(--texto)}.pasos li.ahora{font-weight:700}
+section{background:var(--carbon);border:1px solid var(--borde);border-radius:24px;padding:22px}
+button,.boton{display:block;width:100%;min-height:54px;padding:14px;border:1px solid var(--borde);border-radius:16px;background:transparent;color:var(--texto);font:inherit;font-weight:650;text-align:center;text-decoration:none;cursor:pointer;margin-top:12px}
+.principal{background:var(--violeta);background:linear-gradient(135deg,#8b35d1,#6d1fb3);border-color:transparent;color:#fff}
+button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid var(--lila);outline-offset:3px}
+.codigo{font:700 clamp(28px,10vw,42px)/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:3px;text-align:center;padding:18px 6px;margin:14px 0 4px;border-radius:16px;background:var(--noche);border:1px dashed var(--lila);user-select:all;overflow-wrap:anywhere}
+.reloj{text-align:center;color:var(--suave);font-size:15px;margin:0}
+.lista{padding-left:22px;margin:18px 0 0}.lista li{margin:8px 0}
+.mensaje{background:var(--noche);border-radius:12px;padding:12px 14px;overflow-wrap:anywhere;user-select:all}
+.espera{display:flex;align-items:center;gap:12px;margin-top:18px;color:var(--suave)}
+.espera::before{content:"";flex:none;width:20px;height:20px;border-radius:50%;border:3px solid var(--borde);border-top-color:var(--lila);animation:g 1s linear infinite}
+@keyframes g{to{transform:rotate(1turn)}}@media (prefers-reduced-motion:reduce){.espera::before{animation-duration:4s}}
+.bien{color:var(--verde)}nav{text-align:center;margin:20px 0}nav a{color:var(--lila);display:inline-block;padding:10px}footer{font-size:14px}
