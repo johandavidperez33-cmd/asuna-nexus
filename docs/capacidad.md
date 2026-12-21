@@ -44,6 +44,18 @@ distintos (100.000 comandos `#balance`, cada usuario nuevo se crea en la base).
 Unos 8.700 mensajes por segundo en un núcleo, solo el núcleo de Nexus. No incluye WhatsApp real, descargas
 ni IA: eso depende del VPS y de los límites de WhatsApp, y sigue sin medirse.
 
+### Estabilidad con cortes (21 dic 2026, mismo contenedor)
+
+`node --expose-gc bench/estabilidad.ts 300 360`: 300 sesiones falsas durante 6 minutos. Cada 200 ms se cortan 5
+conexiones (códigos 408, 428, 515, 503 y sin código) y llegan 200 mensajes; un tercio llega con número oculto (LID).
+
+| Duración | Cortes | Mensajes | Errores | Sesiones al final | Recuperación | Heap inicio | Heap final |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6 min | 7.980 | 313.653 | 0 | 301/301 abiertas | 1,0 s | 10,8 MB | 32,8 MB |
+
+El heap sube hasta que se llenan las cachés con tope (mensajes vistos, LID) y no sigue creciendo.
+Con WhatsApp real no está medido.
+
 ## NO medido todavía
 
 - **RAM por sesión real de Baileys.** Este entorno no puede conectarse a WhatsApp (red bloqueada). Hay que
