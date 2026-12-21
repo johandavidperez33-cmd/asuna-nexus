@@ -60,9 +60,11 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         if (ctx.esGrupo && !habilitado()) throw new Error('Grupo deshabilitado');
         await ctx.enviar(contenido);
     };
-    await ctx.reaccionar('⏳');
+    await ctx.reaccionar('⏳').catch(() => {});
+    let generado = false;
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
+        generado = true;
         const instrucciones =
             '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
             '│ 1️⃣ Toca *Copiar código* 👇\n' +
@@ -78,11 +80,14 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         }
         // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
         await entregar({ text: codigo });
-        await ctx.reaccionar('✅');
+        await ctx.reaccionar('✅').catch(() => {});
     } catch (error) {
         const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
         if (motivo === 'ya_vinculado') return ctx.responder('Tu cuenta ya está vinculada.');
         if (motivo === 'sin_capacidad') return ctx.responder('El bot no tiene capacidad para otra vinculación en este momento.');
-        await ctx.responder('No se pudo completar la vinculación. Espera dos minutos y vuelve a intentarlo aquí.');
+        if (motivo === 'sin_socket') return ctx.responder('WhatsApp no respondió a tiempo. Puedes volver a pedir #code aquí.');
+        if (motivo === 'no_disponible') return ctx.responder('La sesión no está disponible. Pide al administrador que revise su estado.');
+        if (generado) return ctx.responder('Se generó el código, pero falló el envío. Si no lo recibiste, vuelve a pedirlo en dos minutos.');
+        await ctx.responder('No se pudo generar el código. Vuelve a pedir #code aquí. Si se repite, avisa al administrador.');
     }
 }
