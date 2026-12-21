@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { Turnos } from '../src/cliente/vincular.ts';
+import { Turnos, turnos } from '../src/cliente/vincular.ts';
+import { leerNumero } from '../src/plugins/builtin/subbot.ts';
 import { cliente } from '../src/cliente/api.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { Nexus } from '../src/nexus.ts';
@@ -116,15 +117,37 @@ test('turnos por número: límites y limpieza de lo que quedó a medias', async 
     ahora += 3_600_000; assert.ok('ticket' in t.directo('573000000021'));
 });
 
-test('#code con el número oculto (nombre de usuario): manda a la página en vez de fallar', async (t) => {
-    const s = new SocketFalso();
-    const nx = new Nexus(configPrueba(dirTemporal()), async () => s, REGISTROS, crearLogger('silent'));
-    t.after(() => nx.apagar());
+test('#code con el número oculto: lo pide y da el código en el mismo grupo', async (t) => {
+    const sockets = new Map<string, SocketFalso>();
+    const nx = new Nexus(configPrueba(dirTemporal()), async (id) => { const s = new SocketFalso(); sockets.set(id, s); if (id !== 'principal') setTimeout(() => s.pedirQr(), 5); return s; }, REGISTROS, crearLogger('silent'));
+    const server = cliente(nx, 'a'.repeat(32), 0).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => { server.close(); await nx.apagar(); });
+    nx.db.crearSesion({ id: 'principal', tipo: 'principal', numero: '573000000099', dueno: 'owner' });
+    await nx.sesiones.reiniciar('principal', 'prueba');
+    const s = sockets.get('principal')!; s.abrir();
     nx.db.tocarGrupo('9@g.us'); nx.db.guardarGrupo('9@g.us', { ajustes: { code: true } });
-    const pedir = async () => {
-        nx.mensajes.recibir('principal', s, { key: { id: 'U' + Math.random(), remoteJid: '9@g.us', participant: '99988877766@lid', fromMe: false }, pushName: 'Cris', message: { conversation: '#code' }, messageTimestamp: Math.floor(Date.now() / 1000) });
-        for (let i = 0; i < 60 && !s.enviados.some((e) => /oculto/.test(String(e.contenido.text))); i++) await esperar(50);
-        return s.enviados.map((e) => String(e.contenido.text ?? '')).join('\n');
+    const decir = async (texto: string, espera: RegExp, quien = '99988877766@lid') => {
+        const antes = s.enviados.length, ver = () => JSON.stringify(s.enviados.slice(antes));
+        nx.mensajes.recibir('principal', s, { key: { id: 'U' + Math.random(), remoteJid: '9@g.us', participant: quien, fromMe: false }, pushName: 'Cris', message: { conversation: texto }, messageTimestamp: Math.floor(Date.now() / 1000) });
+        for (let i = 0; i < 80 && !espera.test(ver()); i++) await esperar(50);
+        assert.match(ver(), espera); return s.enviados.slice(antes);
     };
-    assert.match(await pedir(), /https:\/\/asunabot\.com/);
+    await decir('#code', /Cuál es tu número/);
+    nx.mensajes.recibir('principal', s, { key: { id: 'X1', remoteJid: '9@g.us', participant: '55566677788@lid', fromMe: false }, message: { conversation: '3000000077' }, messageTimestamp: Math.floor(Date.now() / 1000) });
+    await esperar(60);
+    assert.equal(nx.db.sesionPorNumero('573000000077'), undefined, 'otra persona no contesta por ella');
+    const r = await decir('300 000 0021', /ABCD1234/);
+    assert.ok(r.filter((e) => e.contenido.text || e.contenido.interactive).every((e) => e.jid === '9@g.us'), 'todo en el mismo grupo');
+    const ses = nx.db.sesionPorNumero('573000000021')!;
+    assert.equal(ses.dueno, '573000000021@s.whatsapp.net');
+    const sk = sockets.get(ses.id)!; sk.user = { id: '573000000021:4@s.whatsapp.net' }; sk.abrir(); await esperar(40);
+    assert.equal(nx.db.dato<any>('cliente', ses.id, null).fase, 'pendiente');
+    const { codigoPara } = { codigoPara: (n: string) => turnos()!.codigoPara(n) };
+    assert.match(JSON.stringify(await codigoPara('573000000021')), /ya tuvo un bot/, 'no se puede tumbar el bot de otro');
+});
+
+test('número escrito en el chat: formatos que se aceptan', () => {
+    for (const x of ['+57 300 123 4567', '573001234567', '300-123-4567', '0057 3001234567']) assert.equal(leerNumero(x), '573001234567', x);
+    for (const x of ['4', 'hola 3001234567', '12345', '']) assert.equal(leerNumero(x), '', x);
 });

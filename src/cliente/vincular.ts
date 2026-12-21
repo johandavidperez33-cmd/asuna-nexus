@@ -12,6 +12,8 @@ export interface Vinculador {
     abierta(sesion: string): boolean;
     /** El número ya se vinculó alguna vez: pide confirmación del titular. */
     conocido?(numero: string): boolean;
+    /** El número como lo tiene registrado WhatsApp; null si no tiene WhatsApp. */
+    real?(numero: string): Promise<string | null>;
     /** El turno murió sin vincularse. */
     descartar?(numero: string): void;
 }
@@ -62,6 +64,21 @@ export class Turnos {
         this.#hora.push(ahora);
         void this.confirmar(t.clave, numero, numero + '@s.whatsapp.net');
         return { ticket: t.ticket };
+    }
+
+    /** Lo mismo que la página, pero de una vez: espera el código. Para quien pide #code con el número oculto. */
+    async codigoPara(escrito: string, esperaMs = 80_000): Promise<{ codigo: string } | { motivo: string }> {
+        const numero = this.#v.real ? await this.#v.real(escrito) : escrito;
+        if (!numero) return { motivo: 'Ese número no tiene WhatsApp. Revísalo y escríbelo con el código de país.' };
+        const r = this.directo(numero);
+        if ('motivo' in r) return { motivo: r.confirmar ? 'Ese número ya tuvo un bot. Pídele al administrador que lo revise para volver a vincularlo.' : r.motivo };
+        for (const fin = Date.now() + esperaMs; Date.now() < fin;) {
+            const e = this.estado(r.ticket);
+            if (e?.codigo) return { codigo: e.codigo };
+            if (!e || e.fase === 'error') return { motivo: e?.motivo ?? 'No se pudo generar el código. Intenta de nuevo.' };
+            await new Promise((ok) => setTimeout(ok, 250));
+        }
+        return { motivo: 'WhatsApp tardó en responder. Intenta de nuevo en un minuto.' };
     }
 
     /** Llegó "#vincular 123456" desde `numero`. La clave sirve una sola vez. */

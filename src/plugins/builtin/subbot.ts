@@ -1,5 +1,6 @@
 import { pedirReenvio } from '../../cliente/entrega.ts';
 import { cuenta } from '../../cliente/cuentas.ts';
+import { turnos } from '../../cliente/vincular.ts';
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 
@@ -38,6 +39,61 @@ async function apagarPrender(ctx: Contexto, prender: boolean): Promise<void> {
         + `Préndelo aquí con *${ctx.prefijo}subbot on*. Para apagarlo en todos lados: *${ctx.prefijo}subbot off todo*.`);
 }
 
+/** Manda el código con sus pasos, y otra vez solo, para copiarlo fácil aunque el botón no se vea. */
+async function darCodigo(codigo: string, entregar: (c: Record<string, unknown>) => Promise<void>): Promise<void> {
+    const instrucciones =
+        '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
+        '│ 1️⃣ Toca *Copiar código* 👇\n' +
+        '│ 2️⃣ WhatsApp → ⋮ → *Dispositivos vinculados*\n' +
+        '│ 3️⃣ *Vincular un dispositivo*\n' +
+        '│ 4️⃣ *Vincular con número de teléfono*\n' +
+        '│ 5️⃣ Pega el código y listo ✅\n' +
+        '╰──── ⏳ vence en 1 min ────╯';
+    try {
+        await entregar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+    } catch {
+        await entregar({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
+    }
+    // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
+    await entregar({ text: codigo });
+}
+
+/** Número escrito por la persona: con +, espacios o guiones. Un celular de Colombia sin el 57 también vale. */
+export function leerNumero(texto: string): string {
+    if (!/^[+\d][\d\s().-]{6,24}$/.test(texto.trim())) return '';
+    const n = texto.replace(/\D/g, '').replace(/^00/, '');
+    const completo = /^3\d{9}$/.test(n) ? '57' + n : n;
+    return /^[1-9]\d{7,14}$/.test(completo) ? completo : '';
+}
+
+/**
+ * Quien usa nombre de usuario (@alguien) tiene el número oculto: WhatsApp no se lo da al bot. Se le pide y el código
+ * sale en el mismo chat. Un número que ya tuvo bot no se toca (ver cliente/vincular.ts), y el código solo sirve en su teléfono.
+ */
+async function pedirNumero(ctx: Contexto, habilitado: () => boolean): Promise<void> {
+    const t = turnos();
+    if (!t) return ctx.responder('🔒 WhatsApp tiene oculto tu número y no pude generar el código. Avísale al administrador.');
+    const generar = async (numero: string, enviar: (c: Record<string, unknown>) => Promise<void>, responder: (x: string) => Promise<void>) => {
+        await ctx.reaccionar('⏳').catch(() => {});
+        const r = await t.codigoPara(numero);
+        if (ctx.esGrupo && !habilitado()) return;
+        if ('motivo' in r) { await ctx.reaccionar('❌').catch(() => {}); return responder(`⚠️ ${r.motivo}`); }
+        await darCodigo(r.codigo, enviar);
+        await ctx.reaccionar('✅').catch(() => {});
+    };
+    const escrito = leerNumero(ctx.args.join(' '));
+    if (escrito) return generar(escrito, ctx.enviar, ctx.responder);
+    const clave = 'code:' + ctx.remitente;
+    ctx.escuchar(clave, 180_000, (r) => {
+        const numero = r.remitente === ctx.remitente ? leerNumero(r.texto) : '';
+        if (!numero) return false;
+        ctx.dejarDeEscuchar(clave);
+        void generar(numero, r.enviar, r.responder).catch((e: Error) => console.warn('subbot_code: ' + e.message));
+        return true;
+    });
+    return ctx.responder('📱 *¿Cuál es tu número?*\n\nWhatsApp me lo oculta porque usas nombre de usuario. Escríbelo aquí con el código de país y te doy tu código:\n\n*57 300 123 4567*');
+}
+
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const op = (ctx.args[0] ?? '').toLowerCase();
     if (APAGAR.includes(op)) return apagarPrender(ctx, false);
@@ -53,10 +109,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
 
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    // Quien usa nombre de usuario (@alguien) tiene el número oculto para el bot: en la página lo escribe y ahí sale su código.
-    if (!numero) return ctx.responder(ajuste<boolean>('subbots.pagina')
-        ? '🔒 WhatsApp tiene oculto tu número (usas nombre de usuario), así que aquí no puedo darte el código.\n\n👉 Entra a https://asunabot.com\nEscribe tu número y el código sale ahí mismo, en un minuto.'
-        : '🔒 WhatsApp tiene oculto tu número (usas nombre de usuario), así que no puedo darte el código. Avísale al administrador.');
+    if (!numero) return pedirNumero(ctx, habilitado);
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
     const entregar = async (contenido: Record<string, unknown>) => {
@@ -68,21 +121,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     try {
         const { codigo } = await ctx.servicios.crearSubbot(numero, ctx.remitente);
         generado = true;
-        const instrucciones =
-            '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
-            '│ 1️⃣ Toca *Copiar código* 👇\n' +
-            '│ 2️⃣ WhatsApp → ⋮ → *Dispositivos vinculados*\n' +
-            '│ 3️⃣ *Vincular un dispositivo*\n' +
-            '│ 4️⃣ *Vincular con número de teléfono*\n' +
-            '│ 5️⃣ Pega el código y listo ✅\n' +
-            '╰──── ⏳ vence en 1 min ────╯';
-        try {
-            await entregar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
-        } catch {
-            await entregar({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
-        }
-        // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
-        await entregar({ text: codigo });
+        await darCodigo(codigo, entregar);
         await ctx.reaccionar('✅').catch(() => {});
     } catch (error) {
         const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
