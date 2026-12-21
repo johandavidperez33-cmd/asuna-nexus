@@ -1,3 +1,4 @@
+import { cuenta } from '../../cliente/cuentas.ts';
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 
@@ -53,7 +54,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
 
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder('WhatsApp no permitió verificar tu cuenta. No publiques tu número. Pide al administrador que revise la vinculación.');
+    if (!numero) return ctx.responder('WhatsApp todavía no confirmó tu cuenta. No se generó ningún código.');
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
     const entregar = async (contenido: Record<string, unknown>) => {
@@ -83,7 +84,26 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         await ctx.reaccionar('✅').catch(() => {});
     } catch (error) {
         const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
-        if (motivo === 'ya_vinculado') return ctx.responder('Tu cuenta ya está vinculada.');
+        if (motivo === 'ya_vinculado') {
+            const sesion = ctx.db.sesionPorNumero(numero);
+            const c = sesion && cuenta(ctx.db, sesion.id);
+            if (sesion?.activa && sesion.tipo === 'subbot' && c?.fase === 'pendiente' &&
+                c.numero === numero && c.dueno === sesion.dueno && !process.env.ASUNA_PRUEBA_ID) {
+                const ahora = Date.now();
+                const ultimo = ctx.db.dato<number>('reenvioCliente', sesion.id, 0);
+                if (ahora - ultimo < 120_000) return ctx.responder('Tu cuenta ya está vinculada. Revisa el privado del bot.');
+                ctx.db.guardarDato('reenvioCliente', sesion.id, ahora);
+                try {
+                    await ctx.enviarA(numero + '@s.whatsapp.net', {
+                        text: '💜 Tu número ya está vinculado. Descarga Asuna.apk en https://asunabot.com/cliente/Asuna.apk o activa tu sub-bot en https://asunabot.com/cliente/\nNunca compartas tu PIN ni tus códigos.',
+                    });
+                } catch {
+                    return ctx.responder('Tu cuenta ya está vinculada. Puedes activarla en https://asunabot.com/cliente/');
+                }
+                return ctx.responder('Tu cuenta ya está vinculada. Revisa el enlace de activación en el privado del bot.');
+            }
+            return ctx.responder('Tu cuenta ya está vinculada.');
+        }
         if (motivo === 'sin_capacidad') return ctx.responder('El bot no tiene capacidad para otra vinculación en este momento.');
         if (motivo === 'sin_socket') return ctx.responder('La conexión sigue pendiente. Puedes volver a pedir #code aquí.');
         if (motivo === 'no_disponible') return ctx.responder('La sesión no está disponible. Pide al administrador que revise su estado.');

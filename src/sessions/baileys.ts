@@ -7,6 +7,7 @@
 // No se desactiva nada del cifrado ni de la consistencia de sesiones.
 
 import path from 'node:path';
+import { recordarTelefonos } from '../messages/telefono-subbot.ts';
 import { makeWASocket, useSqliteAuthState, fetchLatestBaileysVersion, Browsers, type WAMessageKey, type GroupMetadata, type proto } from 'baileys';
 import { CacheLRU } from '../core/cache.ts';
 import type { Logger } from '../core/logger.ts';
@@ -60,6 +61,18 @@ export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, l
             cachedGroupMetadata: async (jid: string) => caches.grupos.get(jid),
             getMessage: async (key: WAMessageKey) => (key.id ? caches.enviados.get(key.id) : undefined),
         });
+        if (sesionId === 'principal') {
+            recordarTelefonos(sock, []);
+            sock.ev.on('contacts.upsert', contactos => recordarTelefonos(sock, contactos));
+            sock.ev.on('contacts.update', contactos => recordarTelefonos(sock, contactos));
+            sock.ev.on('lid-mapping.update', m => recordarTelefonos(sock, [{ lid: m.lid, phoneNumber: m.pn }]));
+            sock.ev.on('group-participants.update', m => {
+                if (m.action === 'add') recordarTelefonos(sock, m.participants);
+            });
+            sock.ev.on('group.join-request', m => {
+                recordarTelefonos(sock, [{ id: m.participant, phoneNumber: m.participantPn }]);
+            });
+        }
         sock.ev.on('creds.update', () => { void saveCreds(); });
         sock.ev.on('groups.update', (cambios) => { for (const c of cambios) if (c.id) caches.grupos.delete(c.id); });
         sock.ev.on('group-participants.update', (c) => { caches.grupos.delete(c.id); });

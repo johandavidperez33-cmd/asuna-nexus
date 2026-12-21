@@ -72,7 +72,23 @@ export class Cuentas {
             return 'ok';
         });
         if(registro) {
-            if(resultado==='enviar') void enviar(numero,'💜 Asuna Nexus · Código de registro '+codigo+' · Válido 5 minutos. No lo compartas.').catch(()=>{});
+            if(resultado==='enviar') {
+                try {
+                    await enviar(numero,'💜 Asuna Nexus · Código de registro '+codigo+' · Válido 5 minutos. No lo compartas.');
+                    console.info('registro_otp: envío aceptado');
+                } catch {
+                    console.warn('registro_otp: fallo al enviar por WhatsApp');
+                    this.db.transaccion(()=>{
+                        const actual=this.resolver(id);
+                        if(actual?.otp?.solicitud!==solicitud) return;
+                        delete actual.otp;
+                        this.db.guardarDato('cliente',id,actual);
+                    });
+                    throw Error('No se pudo enviar el mensaje');
+                }
+            } else {
+                console.info('registro_otp: '+(!antes?'sin vínculo válido':antes.pin?'cuenta registrada':'límite o bloqueo'));
+            }
             return {solicitud};
         }
         return resultado==='ok'?this.emitir(id,sal):null;

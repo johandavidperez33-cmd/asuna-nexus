@@ -241,7 +241,14 @@ export class TejidoSesiones extends EventEmitter<{
         }
         const socket = c.socket;
         try {
-            return await c.pedirCodigoVinculo(numero);
+            const codigo = await c.pedirCodigoVinculo(numero);
+            // Un sub-bot anterior al registro que se vuelve a vincular también debe activarse:
+            // sin esta ficha quedaría encendido solo y sin recibir el APK.
+            const s = this.#db.sesion(id);
+            if (s?.tipo === 'subbot' && !this.#db.dato('cliente', id, null)) {
+                this.#db.guardarDato('cliente', id, { numero: s.numero, dueno: s.dueno, fase: 'vinculo' });
+            }
+            return codigo;
         } catch (error) {
             // El próximo intento abrirá un socket nuevo sin borrar credenciales ni cortar una reconexión.
             if (c.estado === 'esperando_vinculo' && c.socket === socket) {
