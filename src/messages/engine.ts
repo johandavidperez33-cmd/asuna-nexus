@@ -188,6 +188,8 @@ export class MotorMensajes {
     alContar?: (sesionId: string) => void;
     /** Cada mensaje de grupo (también los que no son comandos): para #mensajes, #nivel, #temporada. Sin contenido. */
     alActividad?: (grupo: string, remitente: string) => void;
+    /** Busca un LID en lo que ya saben los demás bots conectados. Devuelve el JID telefónico o ''. */
+    buscarEnBots?: (lid: string) => Promise<string>;
     descargador?: Descargador;
 
     constructor(o: OpcionesMotor, plugins: MotorPlugins, plan: Planificador, db: Almacen, servicios: Servicios, log: Logger) {
@@ -489,7 +491,7 @@ export class MotorMensajes {
                 if (cfg.soloAdmins && esGrupo && !esAdmin && !this.#esDueno(sesionId, cfg, numero)) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
-                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' || ficha.id === 'subbot.web' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
+                    sesionId, chat, remitente, numero: ficha.id === 'subbot.code' || ficha.id === 'subbot.web' ? await this.#numeroParaCodigo(sock, msg.key) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
                     enviar: async (contenido) => { await sock.sendMessage(chat, this.#vestirContenido(contenido, ficha), { quoted: msg }); },
@@ -882,6 +884,24 @@ export class MotorMensajes {
         } catch (e) {
             this.#log.warn({ err: (e as Error).message }, 'no pude averiguar el número oculto del Owner; se reintenta al reconectar');
         } finally { this.#buscandoOwners = false; }
+    }
+
+    /**
+     * Número de quien pide #code. Orden: el propio mensaje, lo ya identificado (guardado), lo que sabe esta sesión
+     * o el grupo, y lo que saben los demás bots. '' si WhatsApp no se lo dio a ninguno: nunca se adivina.
+     */
+    async #numeroParaCodigo(sock: EnvioMinimo, key: MensajeEntrante['key']): Promise<string> {
+        const directo = telefonoSubbot(key);
+        if (directo) return directo;
+        const jid = (key.remoteJid?.endsWith('@g.us') ? key.participant : key.remoteJid) ?? '';
+        if (!jid.endsWith('@lid')) return '';
+        const lid = numeroDe(jid);
+        const guardado = telefonoSubbot({ remoteJid: this.#conocido(lid) });
+        if (guardado) return guardado;
+        const numero = await resolverTelefonoSubbot(key, sock as unknown as FuenteTelefono)
+            || telefonoSubbot({ remoteJid: await this.buscarEnBots?.(lid + '@lid').catch(() => '') });
+        if (numero) this.#aprender(lid, numero + '@s.whatsapp.net');
+        return numero;
     }
 
     /** ¿Alguna de estas identidades es admin? null = WhatsApp no contestó (no es lo mismo que "no"). */

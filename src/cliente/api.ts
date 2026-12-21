@@ -48,6 +48,16 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
         if (!await conectado(n,n.db.sesionPorNumero(numero)?.id??'').sendMessage(numero+'@s.whatsapp.net',body)) throw Error('Envío sin confirmar');
     };
     const cancelarEntrega=iniciarEntregas(n,auth,apk,privado,esperaEntregaMs);
+    const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno).catch((e:Error&{codigo?:string})=>{
+        if(e.codigo==='ya_vinculado') pedirReenvio(n.db,numero);
+        throw e;
+    }),abierta:id=>n.sesiones.estaAbierta(id),
+        // Solo es "nuevo" si no tiene sesión o la que tiene nunca llegó a vincularse.
+        conocido:numero=>{const s=n.db.sesionPorNumero(numero);return !!s&&(n.sesiones.estaAbierta(s.id)||cuenta(n.db,s.id)?.fase!=='vinculo');},
+        descartar:numero=>{
+            const s=n.db.sesionPorNumero(numero);
+            if(s?.tipo==='subbot'&&cuenta(n.db,s.id)?.fase==='vinculo'&&!n.sesiones.estaAbierta(s.id)) n.sesiones.borrar(s.id,'pagina');
+        }});
     // Cómo tiene WhatsApp registrado el número (México lleva un 1 y Argentina un 9 que la gente no escribe).
     // Es una consulta: no le llega nada a nadie. null = no tiene WhatsApp.
     const enWhatsApp=async(numero:string):Promise<string|null>=>{
@@ -61,17 +71,6 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
             return x?/^(\d{8,15})@s\.whatsapp\.net$/.exec(x.jid??'')?.[1]??numero:null;
         } catch {return numero;}
     };
-    const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno).catch((e:Error&{codigo?:string})=>{
-        if(e.codigo==='ya_vinculado') pedirReenvio(n.db,numero);
-        throw e;
-    }),abierta:id=>n.sesiones.estaAbierta(id),
-        real:enWhatsApp,
-        // Solo es "nuevo" si no tiene sesión o la que tiene nunca llegó a vincularse.
-        conocido:numero=>{const s=n.db.sesionPorNumero(numero);return !!s&&(n.sesiones.estaAbierta(s.id)||cuenta(n.db,s.id)?.fase!=='vinculo');},
-        descartar:numero=>{
-            const s=n.db.sesionPorNumero(numero);
-            if(s?.tipo==='subbot'&&cuenta(n.db,s.id)?.fase==='vinculo'&&!n.sesiones.estaAbierta(s.id)) n.sesiones.borrar(s.id,'pagina');
-        }});
     ponerTurnos(turnos);
     const limites=new Map<string,number>();
     const limpiar=setInterval(()=>{limites.clear();turnos.limpiar();},60000);

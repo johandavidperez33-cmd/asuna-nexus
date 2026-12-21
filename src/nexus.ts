@@ -1,3 +1,4 @@
+import type { FuenteTelefono } from './messages/telefono-subbot.ts';
 import { CLAVES_PROTECCION, claveAjuste } from './messages/proteccion.ts';
 import { confirmar, cuenta, cuentaLectura, revocar } from './cliente/cuentas.ts';
 // Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
@@ -155,6 +156,14 @@ export class Nexus implements Nucleo {
         aplicarAjustes();
         this.ajustes.alCambiar(aplicarAjustes);
         this.#versionConfig = this.db.versionConfig();
+        this.mensajes.buscarEnBots = async (lid) => {
+            for (const { id } of this.db.listarSesiones({ limite: 200 }).items) {
+                const mapa = (this.sesiones.conexion(id)?.socket as unknown as FuenteTelefono | undefined)?.signalRepository?.lidMapping;
+                const pn = await mapa?.getPNForLID?.(lid).catch(() => null);
+                if (pn?.endsWith('@s.whatsapp.net')) return pn;
+            }
+            return '';
+        };
         this.mensajes.alActividad = (g, j) => {
             const k = g + '|' + j;
             const a = this.#actividad.get(k);
