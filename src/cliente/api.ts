@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { cargarApk, iniciarEntregas, MIME_APK } from './entrega.ts';
 import { readFileSync } from 'node:fs';
 import type { Nexus } from '../nexus.ts';
 import { Cuentas, type Preferencias } from './cuentas.ts';
@@ -33,49 +33,16 @@ function preferencias(p:Preferencias,categorias:string[],grupo:boolean) {
     }
     return r;
 }
-export function cliente(n:Nexus,clave:string) {
+export function cliente(n:Nexus,clave:string,env: NodeJS.ProcessEnv = process.env) {
     const pagina=readFileSync(new URL('./movil.html',import.meta.url));
     const auth=new Cuentas(n.db,clave);
     const categorias=[...new Set(n.plugins.fichas().map(f=>f.categoria))];
-    const archivo=process.env.APK_CLIENTE;
-    const apk=archivo && process.env.PILOTO_VALIDADO==='si'?readFileSync(archivo):null;
-    if(apk && createHash('sha256').update(apk).digest('hex')!==process.env.SHA256_CLIENTE) throw Error('APK inesperada');
-    const privado=async(numero:string,body:Record<string,unknown>)=>{
-        await conectado(n,'principal').sendMessage(numero+'@s.whatsapp.net',body);
+    const apk = cargarApk(env, motivo => n.db.incidente('aviso', 'cliente.apk', motivo));
+    const privado = async (numero: string, body: Record<string, unknown>) => {
+        const enviado = await conectado(n, 'principal').sendMessage(numero + '@s.whatsapp.net', body);
+        if (!enviado) throw Error('WhatsApp no confirmó el envío');
     };
-    const reloj=setInterval(async()=>{
-        if(!apk || n.sesiones.conexion('principal')?.estado!=='abierta') return;
-        for(const s of n.db.sesionesActivas()) {
-            const c=auth.resolver(s.id);
-            if(c?.fase!=='pendiente'||c.pin||c.entrega?.lista||(c.entrega?.veces??0)>=3||(c.entrega?.siguiente??0)>Date.now()) continue;
-            const entrega={veces:(c.entrega?.veces??0)+1,siguiente:Date.now()+600000};
-            n.db.guardarDato('cliente',s.id,{...c,entrega});
-            try {
-                await privado(c.numero,{document:apk,fileName:'Asuna.apk',mimetype:'application/vnd.android.package-archive',
-                    caption:`💜 *Asuna Nexus · Tu número ya está vinculado*
-
-🍎 *iPhone o versión web*
-Abre este enlace en Safari. No necesitas el APK.
-https://asunabot.com/cliente/
-Para tenerlo a mano, toca *Compartir → Añadir a pantalla de inicio*.
-
-🔐 *Activa tu bot*
-1. Elige *Registrarme*. Usa el número vinculado con el código de país una sola vez.
-2. Crea un PIN de 4 dígitos y solicita el código.
-3. Revisa tu WhatsApp privado. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
-4. Toca *Activar bot* y abre el panel para configurar tus grupos.
-
-¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.
-
-🤖 *Android*
-Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si Android bloquea la instalación, usa la versión web sin cambiar la seguridad del teléfono.`});
-                const actual=auth.resolver(s.id);
-                if(actual?.entrega?.siguiente===entrega.siguiente) n.db.guardarDato('cliente',s.id,{...actual,entrega:{...entrega,lista:true}});
-            } catch { /* próximo intento limitado */ }
-            break;
-        }
-    },30000);
-    reloj.unref();
+    const cancelar = env.ASUNA_PRUEBA_ID ? () => {} : iniciarEntregas(n, auth, apk, privado);
     const limites=new Map<string,number>();
     const limpiar=setInterval(()=>limites.clear(),60000);
     limpiar.unref();
@@ -91,8 +58,15 @@ Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si A
             });
             res.end(pagina);return;
         }
-        if(apk && req.method==='GET' && req.url==='/cliente/Asuna.apk') {
-            res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive'});res.end(apk);return;
+        if (req.method === 'GET' && req.url === '/cliente/Asuna.apk') {
+            if (!apk) {
+                res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end('APK no disponible. Activa tu sub-bot en https://asunabot.com/cliente/');
+                return;
+            }
+            res.writeHead(200, { 'Content-Type': MIME_APK, 'Content-Disposition': 'attachment; filename="Asuna.apk"' });
+            res.end(apk);
+            return;
         }
         res.setHeader('Content-Type','application/json');
         const enviar=(x:unknown)=>{res.end(JSON.stringify(x));};
@@ -172,6 +146,6 @@ Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si A
         } catch {res.writeHead(400);enviar(null);}
         finally {ocupados--;}
     });
-    server.on('close',()=>{clearInterval(reloj);clearInterval(limpiar);});
+    server.on('close',()=>{cancelar();clearInterval(limpiar);});
     return server;
 }

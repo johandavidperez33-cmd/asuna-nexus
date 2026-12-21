@@ -1,0 +1,120 @@
+import type { Nexus } from '../nexus.ts';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { Cuenta, Cuentas } from './cuentas.ts';
+
+export const MIME_APK = 'application/vnd.android.package-archive';
+const instrucciones = `💜 *Asuna Nexus · Tu número ya está vinculado*
+
+🍎 *iPhone o versión web*
+Abre este enlace en Safari. No necesitas el APK.
+https://asunabot.com/cliente/
+Para tenerlo a mano, toca *Compartir → Añadir a pantalla de inicio*.
+
+🔐 *Activa tu bot*
+1. Elige *Registrarme*. Usa el número vinculado con el código de país una sola vez.
+2. Crea un PIN de 4 dígitos y solicita el código.
+3. Revisa tu WhatsApp privado. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
+4. Toca *Activar bot* y abre el panel para configurar tus grupos.
+
+¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.
+
+🤖 *Android*
+Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si Android bloquea la instalación, usa la versión web sin cambiar la seguridad del teléfono.`;
+
+export function cargarApk(env: NodeJS.ProcessEnv, avisar: (motivo: string) => void): Buffer | null {
+    const { APK_CLIENTE, SHA256_CLIENTE, PILOTO_VALIDADO } = env;
+    let motivo = '';
+    if (env.ASUNA_PRUEBA_ID) motivo = 'La entrega general requiere salir del modo de prueba';
+    else if (PILOTO_VALIDADO !== 'si') motivo = 'Falta PILOTO_VALIDADO=si';
+    else if (!APK_CLIENTE) motivo = 'Falta APK_CLIENTE';
+    else if (!SHA256_CLIENTE) motivo = 'Falta SHA256_CLIENTE';
+    else {
+        try {
+            const apk = readFileSync(APK_CLIENTE);
+            if (apk.length && createHash('sha256').update(apk).digest('hex') === SHA256_CLIENTE) return apk;
+            motivo = 'APK vacío o SHA256_CLIENTE incorrecto';
+        } catch {
+            motivo = 'No se puede leer APK_CLIENTE';
+        }
+    }
+    avisar(motivo);
+    return null;
+}
+
+type ConAviso = Cuenta & { avisoWeb?: Cuenta['entrega'] };
+type Privado = (numero: string, mensaje: Record<string, unknown>) => Promise<void>;
+
+// Un aviso web nunca consume intentos del documento. Al habilitar el APK se
+// reanuda la entrega a las cuentas que aún no han completado la activación.
+export async function entregarPendiente(auth: Cuentas, apk: Buffer | null, privado: Privado, recienVinculado?: string) {
+    const ahora = Date.now();
+    const sesiones = recienVinculado ? [{ id: recienVinculado }] : auth.db.sesionesActivas();
+    for (const { id } of sesiones) {
+        const c: ConAviso | null = auth.resolver(id);
+        if (c?.fase !== 'pendiente' || c.entrega?.lista) continue;
+        const documento = apk && (c.entrega?.veces ?? 0) < 3 && (c.entrega?.siguiente ?? 0) <= ahora;
+        const canal = documento ? 'entrega' : 'avisoWeb';
+        const previo = c[canal];
+        if (previo?.lista || (previo?.veces ?? 0) >= 3 || (previo?.siguiente ?? 0) > ahora) continue;
+        const intento = { veces: (previo?.veces ?? 0) + 1, siguiente: ahora + 600_000 };
+        auth.db.guardarDato('cliente', id, { ...c, [canal]: intento });
+        const enlace = apk ? '\nDescarga para Android: https://asunabot.com/cliente/Asuna.apk' : '';
+        try {
+            await privado(c.numero, documento ? {
+                document: apk, fileName: 'Asuna.apk', mimetype: MIME_APK, caption: instrucciones,
+            } : {
+                text: '💜 Tu número ya está vinculado. Activa tu sub-bot en https://asunabot.com/cliente/' +
+                    '\nElige Registrarme o inicia sesión con tu PIN y toca Activar bot. Nunca compartas tus códigos.' + enlace,
+            });
+        } catch {
+            auth.db.incidente('aviso', 'cliente.envio', `Falló ${canal}, intento ${intento.veces} de 3`);
+            return;
+        }
+        const actual: ConAviso | null = auth.resolver(id);
+        if (actual?.[canal]?.siguiente === intento.siguiente) {
+            auth.db.guardarDato('cliente', id, { ...actual, [canal]: { ...intento, lista: true } });
+        }
+        return;
+    }
+}
+
+export function iniciarEntregas(n: Nexus, auth: Cuentas, apk: Buffer | null, privado: Privado) {
+    // La confirmación de WhatsApp dispara el envío. SQLite mantiene los
+    // pendientes si el principal está desconectado o se reinicia el servidor.
+    const nuevos = new Set<string>();
+    let ocupado = false;
+    async function procesar() {
+        if (cerrado || ocupado || n.sesiones.conexion('principal')?.estado !== 'abierta') return;
+        ocupado = true;
+        try {
+            do {
+                const id = nuevos.values().next().value;
+                if (id !== undefined) nuevos.delete(id);
+                await entregarPendiente(auth, apk, privado, id);
+            } while (!cerrado && nuevos.size && n.sesiones.conexion('principal')?.estado === 'abierta');
+        } finally {
+            ocupado = false;
+        }
+    }
+    let cerrado = false;
+    const alAbrir = (id: string, estado: string) => {
+        if (estado !== 'abierta') return;
+        // ConexionSesion emite el estado antes de que Nexus valide al titular
+        // en el mismo evento de WhatsApp. Esperamos a que acabe ese evento.
+        queueMicrotask(() => {
+            if (cerrado) return;
+            if (id !== 'principal') {
+                const c = auth.resolver(id);
+                if (c?.fase !== 'pendiente' || c.entrega?.lista) return;
+                nuevos.add(id);
+            }
+            void procesar();
+        });
+    };
+    n.sesiones.on('estado', alAbrir);
+    const cancelar = () => { cerrado = true; n.sesiones.off('estado', alAbrir); };
+    const reloj = setInterval(procesar, 30_000);
+    reloj.unref();
+    return () => { cancelar(); nuevos.clear(); clearInterval(reloj); };
+}
