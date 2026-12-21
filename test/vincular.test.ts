@@ -115,3 +115,16 @@ test('turnos por número: límites y limpieza de lo que quedó a medias', async 
     assert.deepEqual(borrados, ['573000000021']);
     ahora += 3_600_000; assert.ok('ticket' in t.directo('573000000021'));
 });
+
+test('#code con el número oculto (nombre de usuario): manda a la página en vez de fallar', async (t) => {
+    const s = new SocketFalso();
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => s, REGISTROS, crearLogger('silent'));
+    t.after(() => nx.apagar());
+    nx.db.tocarGrupo('9@g.us'); nx.db.guardarGrupo('9@g.us', { ajustes: { code: true } });
+    const pedir = async () => {
+        nx.mensajes.recibir('principal', s, { key: { id: 'U' + Math.random(), remoteJid: '9@g.us', participant: '99988877766@lid', fromMe: false }, pushName: 'Cris', message: { conversation: '#code' }, messageTimestamp: Math.floor(Date.now() / 1000) });
+        for (let i = 0; i < 60 && !s.enviados.some((e) => /oculto/.test(String(e.contenido.text))); i++) await esperar(50);
+        return s.enviados.map((e) => String(e.contenido.text ?? '')).join('\n');
+    };
+    assert.match(await pedir(), /https:\/\/asunabot\.com/);
+});

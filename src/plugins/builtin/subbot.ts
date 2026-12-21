@@ -53,7 +53,10 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
 
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder('WhatsApp todavía no confirmó tu cuenta. No se generó ningún código.');
+    // Quien usa nombre de usuario (@alguien) tiene el número oculto para el bot: en la página lo escribe y ahí sale su código.
+    if (!numero) return ctx.responder(ajuste<boolean>('subbots.pagina')
+        ? '🔒 WhatsApp tiene oculto tu número (usas nombre de usuario), así que aquí no puedo darte el código.\n\n👉 Entra a https://asunabot.com\nEscribe tu número y el código sale ahí mismo, en un minuto.'
+        : '🔒 WhatsApp tiene oculto tu número (usas nombre de usuario), así que no puedo darte el código. Avísale al administrador.');
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
     const entregar = async (contenido: Record<string, unknown>) => {
