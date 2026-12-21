@@ -123,3 +123,14 @@ test('#s convierte la foto del mensaje; sin foto explica cómo se usa; #play fun
     assert.equal(s.enviados[iAudio]!.contenido.contextInfo, undefined, 'el audio va solo, en su propio mensaje');
     await nx.apagar();
 });
+
+test('#play: ningún renglón de la carátula es más ancho que el audio, aunque el título sea largo', async () => {
+    const { fichaMusica } = await import('../src/plugins/builtin/descargas.ts');
+    const base = { duracionS: 206, vistas: 6_900_000, likes: 33_900, fecha: '20240924', link: 'https://www.youtube.com/watch?v=nbsRgSMzsL4' };
+    const f = fichaMusica({ ...base, titulo: 'La Arrolladora Banda El Limón De René Camacho - El Final De Nuestra Historia', canal: 'LatinHype' });
+    assert.match(f.replace(/\*\n\*/g, ' '), /La Arrolladora Banda El Limón De René Camacho - El Final De Nuestra Historia/, 'el título sale completo');
+    assert.match(f, /https:\/\/youtu\.be\/nbsRgSMzsL4/);
+    const largo = fichaMusica({ ...base, titulo: '*Título* ' + 'palabra '.repeat(40) + 'x'.repeat(80), canal: 'Canal '.repeat(20) });
+    for (const l of (f + '\n' + largo).split('\n')) assert.ok([...l].length <= 31, l);
+    assert.ok([...largo.split('\n').at(-1)!].length <= 16, 'queda sitio para la hora');
+});
