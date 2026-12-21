@@ -712,10 +712,14 @@ export class Almacen {
         this.db.prepare(`INSERT INTO grupos(jid, actualizado) VALUES(?, ?) ON CONFLICT(jid) DO NOTHING`).run(jid, Date.now());
     }
 
+    /** Solo los grupos donde está el bot principal; los de cada sub-bot se ven en su ficha. Antes de la primera sincronización, todos. */
     listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number; proteccion: Record<string, boolean> }> {
         const limite = Math.min(200, Math.max(1, o.limite ?? 50));
         const desde = o.cursor ? dec(o.cursor) : '';
-        const filas = this.db.prepare('SELECT jid, nombre, activo, actualizado, ajustes FROM grupos WHERE jid > ? ORDER BY jid LIMIT ?').all(desde, limite + 1) as unknown as
+        const filas = this.db.prepare(`SELECT jid, nombre, activo, actualizado, ajustes FROM grupos WHERE jid > ?1
+            AND (NOT EXISTS (SELECT 1 FROM datos WHERE ambito = 'gruposbot' AND clave = 'principal')
+                OR jid IN (SELECT json_extract(j.value, '$.jid') FROM datos d, json_each(d.valor) j WHERE d.ambito = 'gruposbot' AND d.clave = 'principal'))
+            ORDER BY jid LIMIT ?2`).all(desde, limite + 1) as unknown as
             { jid: string; nombre: string; activo: number; actualizado: number; ajustes: string }[];
         const hayMas = filas.length > limite;
         if (hayMas) filas.pop();

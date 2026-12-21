@@ -206,6 +206,15 @@ export class Nexus implements Nucleo {
                 const r = sock as unknown as { rejectCall?: (id: string, de: string) => Promise<void> };
                 for (const c of l) if (c.status === 'offer') void r.rejectCall?.(c.id, c.from).catch(() => {});
             });
+            // Entró a un grupo o lo sacaron: la lista de la app se actualiza sola a los pocos segundos.
+            const relistar = () => { const t = Date.now() + 3_000; if ((this.#porSincronizar.get(id) ?? Infinity) > t) this.#porSincronizar.set(id, t); };
+            ev.on('groups.upsert', relistar);
+            ev.on('group-participants.update', (c: { action: string; participants?: (string | { id?: string; phoneNumber?: string })[] }) => {
+                if (c.action !== 'add' && c.action !== 'remove') return;
+                const yo = s as unknown as { user?: { id?: string; lid?: string } };
+                const mios = [yo.user?.id, yo.user?.lid].filter(Boolean).map((j) => j!.replace(/:\d+@/, '@'));
+                if (c.participants?.some((p) => (typeof p === 'string' ? [p] : [p.id, p.phoneNumber]).some((j) => !!j && mios.includes(j)))) relistar();
+            });
             ev.on('groups.update', (l: { id?: string; subject?: string }[]) => {
                 if(!permitido()) return;
                 for (const g of l) if (g.id && g.subject && this.db.grupo(g.id)) this.db.guardarGrupo(g.id, { nombre: g.subject.slice(0, 100) });

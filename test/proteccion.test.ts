@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { banco } from './banco.ts';
-import { SocketFalso, esperar } from './falso.ts';
+import { SocketFalso, configPrueba, dirTemporal, esperar } from './falso.ts';
+import { Nexus } from '../src/nexus.ts';
+import { REGISTROS } from '../src/plugins/index.ts';
+import { crearLogger } from '../src/core/logger.ts';
 import { esSpam, tieneLink, tipoDe } from '../src/messages/proteccion.ts';
 
 const GRUPO = '120363000000000123@g.us', ADMIN = 'admin@s.whatsapp.net', NORMAL = 'normal@s.whatsapp.net', OWNER = '573000000001@s.whatsapp.net';
@@ -116,5 +119,40 @@ test('sub-bots: a los 10 días sin activarse o sin conectarse se borran; con el 
         assert.equal(await pasar(2), 2);
         assert.deepEqual(['sb-activo', 'sb-viejo', 'sb-sinactivar', 'sb-caido'].map((i) => !!db.sesion(i)), [true, true, false, false]);
         assert.equal(db.usuario(NORMAL)!.monedas, 500, 'el dinero no se toca');
+    } finally { await nx.apagar(); }
+});
+
+test('la lista de grupos de la app solo trae los del bot principal, sin borrar los demás', async () => {
+    const { nx } = banco();
+    const lista = () => (nx.listarGrupos({}) as { items: { jid: string }[] }).items.map((g) => g.jid);
+    try {
+        nx.db.tocarGrupo('1@g.us'); nx.db.tocarGrupo('2@g.us');
+        assert.deepEqual(lista(), ['1@g.us', '2@g.us'], 'antes de traerlos de WhatsApp, todos');
+        nx.db.guardarDato('gruposbot', 'sb-x', [{ jid: '2@g.us' }]);
+        nx.db.guardarDato('gruposbot', 'principal', [{ jid: '1@g.us' }]);
+        assert.deepEqual(lista(), ['1@g.us']);
+        nx.db.guardarDato('gruposbot', 'principal', []);
+        assert.deepEqual(lista(), []);
+        assert.ok(nx.db.grupo('2@g.us'), 'los ajustes de los otros grupos no se borran');
+
+    } finally { await nx.apagar(); }
+});
+
+test('si agregan o sacan al bot principal de un grupo, la lista de la app se actualiza sola', async () => {
+    const s = new SocketFalso();
+    const grupos: Record<string, unknown> = { a: { id: '1@g.us', subject: 'Uno', size: 3 }, b: { id: '2@g.us', subject: 'Dos', size: 3 } };
+    Object.assign(s, { user: { id: '573000000099:4@s.whatsapp.net' }, groupFetchAllParticipating: async () => ({ ...grupos }) });
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => s, REGISTROS, crearLogger('silent'));
+    const lista = () => (nx.listarGrupos({}) as { items: { jid: string }[] }).items.map((g) => g.jid);
+    try {
+        nx.iniciar();
+        for (let i = 0; i < 40 && !s.ev.listenerCount('groups.upsert'); i++) await esperar(25);
+        s.abrir();
+        await nx.sincronizarGrupos('prueba');
+        assert.deepEqual(lista(), ['1@g.us', '2@g.us']);
+        delete grupos.b;
+        s.ev.emit('group-participants.update', { id: '2@g.us', action: 'remove', participants: [{ id: '573000000099@s.whatsapp.net' }] });
+        await esperar(3_500);
+        assert.deepEqual(lista(), ['1@g.us']);
     } finally { await nx.apagar(); }
 });
