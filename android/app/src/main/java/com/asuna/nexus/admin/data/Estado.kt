@@ -262,6 +262,10 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("mas18", si))
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("mas18", si) else it }) }
     }
+    fun protegerGrupo(jid: String, clave: String, si: Boolean) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("proteccion", JSONObject().put(clave, si)))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") != jid) it else JSONObject(it.toString()).also { g -> g.put("proteccion", (g.optJSONObject("proteccion") ?: JSONObject()).put(clave, si)) } }) }
+    }
     fun salirDeGrupo(jid: String) = tarea {
         pedir("POST", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8") + "/salir", JSONObject(), mapOf("X-Confirmar" to "salir"))
         _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("activo", 0) else it }) }

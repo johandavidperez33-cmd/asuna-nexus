@@ -845,6 +845,7 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
                         Interruptor("🤖 #code", g.optBoolean("code")) { estado.codeEnGrupo(g.optString("jid"), it) }
                         Interruptor("🔞 +18", g.optBoolean("mas18")) { estado.mas18EnGrupo(g.optString("jid"), it) }
                     }
+                    ProteccionGrupo(g) { clave, si -> estado.protegerGrupo(g.optString("jid"), clave, si) }
                 }
             }
         }
@@ -857,6 +858,32 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
             confirmButton = { TextButton({ estado.salirDeGrupo(g.optString("jid")); salir = null }) { Text("Sí, salir", color = Rojo) } },
             dismissButton = { TextButton({ salir = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+private val PROTECCION = listOf(
+    "links" to "🔗 Anti links (todos)", "spam" to "🌀 Anti spam", "imagenes" to "🖼️ Anti imágenes", "videos" to "🎬 Anti videos",
+    "stickers" to "🎭 Anti stickers", "audios" to "🎙️ Anti audios", "documentos" to "📄 Anti archivos", "contactos" to "👤 Anti contactos",
+    "expulsar" to "🚪 Sacar a la 3.ª advertencia",
+)
+
+/** Qué está prohibido en el grupo: el bot lo borra y manda una advertencia. */
+@Composable
+private fun ProteccionGrupo(g: JSONObject, cambiar: (String, Boolean) -> Unit) {
+    var abierto by rememberSaveable(g.optString("jid")) { mutableStateOf(false) }
+    val p = g.optJSONObject("proteccion") ?: JSONObject()
+    val activas = PROTECCION.count { it.first != "expulsar" && p.optBoolean(it.first) }
+    TextButton({ abierto = !abierto }, Modifier.fillMaxWidth()) {
+        Text("🛡️ Protección" + (if (activas > 0) " · $activas activas" else "") + (if (abierto) "  ▲" else "  ▼"))
+    }
+    if (!abierto) return
+    Text("Borra lo prohibido y manda una advertencia. No aplica a los admins. El bot debe ser admin del grupo.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PROTECCION.forEach { (clave, titulo) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(titulo, Modifier.weight(1f))
+            Switch(p.optBoolean(clave), { cambiar(clave, it) }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Violeta, checkedThumbColor = Color.White))
+        }
     }
 }
 

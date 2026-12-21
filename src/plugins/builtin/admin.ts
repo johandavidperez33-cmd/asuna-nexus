@@ -132,9 +132,9 @@ async function deGrupo(ctx: Contexto): Promise<void> {
         case 'antilink': {
             const a = ctx.args[0]?.toLowerCase();
             const modo = a === 'kick' ? 'kick' : encendido(a);
-            if (modo === null) return ctx.responder(`🔗 Uso: *${P(ctx)}antilink on* (borra links de otros grupos), *${P(ctx)}antilink kick* (además saca al que lo mande) o *${P(ctx)}antilink off*`);
+            if (modo === null) return ctx.responder(`🔗 Uso: *${P(ctx)}antilink on* (prohíbe todos los links), *${P(ctx)}antilink kick* (además saca al que lo mande) o *${P(ctx)}antilink off*`);
             ctx.db.guardarGrupo(ctx.chat, { ajustes: { antilink: modo || false } });
-            return ctx.responder(modo === 'kick' ? '🔗 Antilink *con expulsión* activado.' : modo ? '🔗 Antilink activado: borro links de otros grupos.' : '🔗 Antilink apagado.');
+            return ctx.responder(modo === 'kick' ? '🔗 Antilink *con expulsión* activado.' : modo ? '🔗 Antilink activado: borro *todos* los links y advierto a quien los mande.' : '🔗 Antilink apagado.');
         }
         case 'bienvenida': case 'welcome': case 'despedida': {
             const clave = c === 'despedida' ? 'despedida' : 'bienvenida';

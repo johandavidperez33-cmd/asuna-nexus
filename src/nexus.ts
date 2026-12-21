@@ -1,3 +1,4 @@
+import { CLAVES_PROTECCION, claveAjuste } from './messages/proteccion.ts';
 import { confirmar, cuenta, cuentaLectura, revocar } from './cliente/cuentas.ts';
 // Núcleo de Asuna Nexus: une todos los módulos y reacciona a la presión de recursos.
 // Se puede crear con una fábrica de sockets falsa (pruebas y laboratorio de carga) o la real de Baileys.
@@ -513,8 +514,20 @@ export class Nexus implements Nucleo {
                 this.db.limpiarProcesados(6 * 3_600_000);
                 this.#vigilarPlugins();
                 this.sesiones.limpiarDesvinculados();
+                await this.borrarInactivos();
             },
         }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
+    }
+
+    /** Borra los sub-bots que llevan demasiados días sin activarse o sin conectarse. */
+    async borrarInactivos(ahora = Date.now()): Promise<number> {
+        const dias = this.ajustes.leer('subbots.diasInactivo') as number;
+        let n = 0;
+        for (const id of this.db.subbotsInactivos(dias, ahora)) {
+            try { if (await this.accionSesion(id, 'borrar', 'inactivo')) n++; } catch (e) { this.#log.error({ sesion: id, err: (e as Error).message }, 'no pude borrar un sub-bot inactivo: se reintenta'); }
+        }
+        if (n) this.#incidente('info', 'subbot.inactivo', `${n} sub-bot(s) borrados por ${dias} días sin actividad`);
+        return n;
     }
 
     #incidente(nivel: 'info' | 'aviso' | 'grave', tipo: string, detalle: string): void {
@@ -739,11 +752,15 @@ export class Nexus implements Nucleo {
         return this.db.listarGrupos(q);
     }
 
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean }, actor: string): boolean {
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean> }, actor: string): boolean {
         if (!this.db.grupo(jid)) return false;
         const aj: Record<string, unknown> = {};
         if (c.code !== undefined) aj.code = c.code;
         if (c.mas18 !== undefined) aj['18'] = c.mas18;
+        for (const p of CLAVES_PROTECCION) if (c.proteccion?.[p] !== undefined) {
+            aj[claveAjuste(p)] = c.proteccion[p];
+            this.db.auditar(actor, `grupo.anti.${p}.${c.proteccion[p] ? 'si' : 'no'}`, jid);
+        }
         this.db.guardarGrupo(jid, { activo: c.activo, ...(Object.keys(aj).length ? { ajustes: aj } : {}) });
         if (c.mas18 !== undefined) this.db.auditar(actor, c.mas18 ? 'grupo.18.si' : 'grupo.18.no', jid);
         if (c.activo !== undefined) this.db.auditar(actor, c.activo ? 'grupo.activar' : 'grupo.apagar', jid);

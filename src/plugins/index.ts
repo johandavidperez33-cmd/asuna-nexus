@@ -56,7 +56,7 @@ const TODOS: Registro[] = [
         ['admin.advertencias', ['advertencias'], 'Lista de advertencias del grupo.', 'advertencias', { permiso: 'admin', grupo: true }],
         ['admin.mute', ['mute', 'silenciar'], 'Borra lo que escriba alguien por unos minutos.', 'mute @usuario [min]', { permiso: 'admin', grupo: true }],
         ['admin.unmute', ['unmute'], 'Quita el silencio.', 'unmute @usuario', { permiso: 'admin', grupo: true }],
-        ['admin.antilink', ['antilink'], 'Borra links de otros grupos (kick = además lo saca).', 'antilink on/off/kick', { permiso: 'admin', grupo: true }],
+        ['admin.antilink', ['antilink'], 'Prohíbe todos los links (kick = además lo saca).', 'antilink on/off/kick', { permiso: 'admin', grupo: true }],
         ['admin.bienvenida', ['bienvenida', 'welcome'], 'Saludo a los que entran.', 'bienvenida on/off/[texto]', { permiso: 'admin', grupo: true }],
         ['admin.despedida', ['despedida'], 'Mensaje cuando alguien sale.', 'despedida on/off/[texto]', { permiso: 'admin', grupo: true }],
         ['admin.bot', ['bot'], 'Apaga o prende el bot en este grupo.', 'bot off / bot on', { permiso: 'admin', grupo: true }],

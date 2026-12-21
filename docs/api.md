@@ -28,7 +28,7 @@ Todas las rutas salvo `/v1/salud`, `/v1/listo` y `POST /v1/sesion` piden `Author
 | GET / DELETE | `/v1/dispositivos` · `/v1/dispositivos/{id}` | Ver / revocar teléfonos con acceso |
 | GET | `/v1/incidentes?limite` | Historial: presión de RAM, sesiones caídas para siempre, comandos lentos o con fallas, copias |
 | GET | `/v1/grupos?cursor&limite` | Grupos donde se ha usado el bot |
-| PATCH | `/v1/grupos/{jid}` | `{activo}`: apagado = el bot no responde ahí (salvo al Owner) |
+| PATCH | `/v1/grupos/{jid}` | `{activo}`: apagado = el bot no responde ahí (salvo al Owner). `{proteccion: {links, spam, imagenes, videos, stickers, audios, documentos, contactos, expulsar}}`: qué se prohíbe (borra y advierte) |
 | GET / POST | `/v1/copias` | Ver copias / hacer una ahora (prioridad baja; verificada) |
 
 Los POST aceptan `Idempotency-Key`: si el celular reenvía la misma petición, se devuelve la misma respuesta sin repetir la acción.

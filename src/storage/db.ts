@@ -5,6 +5,7 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { leerProteccion } from '../messages/proteccion.ts';
 import { cambiarIdentidad, fusionarJuego } from './fusion.ts';
 
 /** Lo que se guarda por sub-bot y se va con él. */
@@ -132,7 +133,10 @@ const MIGRACIONES: string[] = [
     CREATE INDEX juego_ocultos ON datos(clave) WHERE ambito = 'u' AND substr(clave, -4) = '@lid';
     CREATE INDEX actividad_jid ON actividad(jid);
     -- Quien solo recibió un premio o un regalo no ha usado el bot (WhatsApp siempre manda el nombre de quien escribe).
-    UPDATE usuarios SET mensajes = 0 WHERE nombre = '';`,
+    UPDATE usuarios SET mensajes = 0 WHERE nombre = '';
+    -- Última vez que el sub-bot estuvo activo (conectado y activado). Los que ya existen empiezan a contar hoy.
+    ALTER TABLE sesiones ADD COLUMN viva INTEGER NOT NULL DEFAULT 0;
+    UPDATE sesiones SET viva = CAST(unixepoch() AS INTEGER) * 1000;`,
 ];
 
 export interface Dispositivo {
@@ -167,6 +171,7 @@ export interface Sesion {
     mensajes: number;
     creada: number;
     actualizada: number;
+    viva: number;
 }
 
 export interface Pagina<T> {
@@ -418,8 +423,8 @@ export class Almacen {
     // ── Sesiones ─────────────────────────────────────────────
     crearSesion(s: { id: string; tipo: Sesion['tipo']; numero: string; dueno: string }): Sesion {
         const t = Date.now();
-        this.db.prepare(`INSERT INTO sesiones(id, tipo, numero, dueno, creada, actualizada) VALUES(?, ?, ?, ?, ?, ?)`)
-            .run(s.id, s.tipo, s.numero, s.dueno, t, t);
+        this.db.prepare(`INSERT INTO sesiones(id, tipo, numero, dueno, creada, actualizada, viva) VALUES(?, ?, ?, ?, ?, ?, ?)`)
+            .run(s.id, s.tipo, s.numero, s.dueno, t, t, t);
         return this.sesion(s.id)!;
     }
 
@@ -478,6 +483,25 @@ export class Almacen {
         });
         this.#oyentesDato.get('cliente')?.(id);
         this.#oyentesDato.get('cfgsesion')?.(id);
+    }
+
+    /**
+     * Anota qué sub-bots están activos (conectados y activados) y devuelve los que llevan `dias` sin estarlo.
+     * El tiempo con el servidor apagado o el bot principal desconectado no cuenta: nadie pierde su sub-bot por eso.
+     */
+    subbotsInactivos(dias: number, ahora = Date.now()): string[] {
+        return this.transaccion(() => {
+            const antes = this.ajuste<number>('inactividad.marca', ahora);
+            const hueco = ahora - antes;
+            if (hueco > 0 && (hueco > 30 * 60_000 || this.sesion('principal')?.estado !== 'abierta')) {
+                this.db.prepare("UPDATE sesiones SET viva = viva + ? WHERE tipo = 'subbot'").run(hueco);
+            }
+            this.guardarAjuste('inactividad.marca', ahora);
+            this.db.prepare(`UPDATE sesiones SET viva = ? WHERE tipo = 'subbot' AND activa = 1 AND estado = 'abierta'
+                AND COALESCE((SELECT json_extract(valor, '$.fase') FROM datos WHERE ambito = 'cliente' AND clave = sesiones.id), 'activa') = 'activa'`).run(ahora);
+            if (!(dias > 0)) return [];
+            return (this.db.prepare("SELECT id FROM sesiones WHERE tipo = 'subbot' AND viva < ? LIMIT 200").all(ahora - dias * 86_400_000) as { id: string }[]).map((f) => f.id);
+        });
     }
 
     /** Sub-bots que su dueño desvinculó desde WhatsApp. */
@@ -688,7 +712,7 @@ export class Almacen {
         this.db.prepare(`INSERT INTO grupos(jid, actualizado) VALUES(?, ?) ON CONFLICT(jid) DO NOTHING`).run(jid, Date.now());
     }
 
-    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number }> {
+    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number; proteccion: Record<string, boolean> }> {
         const limite = Math.min(200, Math.max(1, o.limite ?? 50));
         const desde = o.cursor ? dec(o.cursor) : '';
         const filas = this.db.prepare('SELECT jid, nombre, activo, actualizado, ajustes FROM grupos WHERE jid > ? ORDER BY jid LIMIT ?').all(desde, limite + 1) as unknown as
@@ -698,7 +722,7 @@ export class Almacen {
         const items = filas.map(({ ajustes, ...f }) => {
             let a: Record<string, unknown> = {};
             try { a = JSON.parse(ajustes || '{}'); } catch { /* vacío */ }
-            return { ...f, code: a.code === true, mas18: a['18'] === true, miembros: Number(a.miembros) || 0 };
+            return { ...f, code: a.code === true, mas18: a['18'] === true, miembros: Number(a.miembros) || 0, proteccion: leerProteccion(a) };
         });
         return { items, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
     }

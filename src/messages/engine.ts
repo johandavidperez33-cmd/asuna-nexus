@@ -1,4 +1,5 @@
 import { telefonoSubbot, resolverTelefonoSubbot, type FuenteTelefono } from './telefono-subbot.ts';
+import { PROTECCIONES, claveAjuste, esSpam, linkDeWhatsApp, tieneLink, tipoDe, type Proteccion, type Ritmo } from './proteccion.ts';
 import { cuentaLectura } from '../cliente/cuentas.ts';
 import { ajuste } from '../core/ajustes.ts';
 // Motor de mensajes: recibe lo que llega de TODAS las sesiones y decide qué comando correr.
@@ -155,6 +156,15 @@ export class MotorMensajes {
     /** LID (identidad oculta de WhatsApp) -> número real, solo lo que la propia sesión ya conoce. Nunca se muestra. */
     #lidPn = new CacheLRU<string, string>({ max: 100_000, ttlMs: 24 * 60 * 60_000 });
     #reintentoLid = new WeakSet<object>();
+    /** Números y LID de los bots conectados aquí. */
+    #misBots = new Set<string>();
+    /** Mensajes que la protección del grupo ya revisó y dejó pasar. */
+    #revisados = new WeakSet<object>();
+    /** Lo prohibido que trae cada mensaje (null = nada): el mismo mensaje llega a cada bot del grupo. */
+    #prohibidos = new CacheLRU<string, { que: Proteccion | null }>({ max: 20_000, ttlMs: 60_000 });
+    #ritmos = new CacheLRU<string, Ritmo>({ max: 20_000, ttlMs: 60_000 });
+    /** grupo|persona a quien se advirtió hace poco: se le sigue borrando, sin llenar el grupo de avisos. */
+    #advertidos = new CacheLRU<string, true>({ max: 20_000, ttlMs: 15_000 });
     #miembros = new CacheLRU<string, string[]>({ max: 1_000, ttlMs: 5 * 60_000 });
     /** chat → (clave → escucha). Solo chats con un juego en curso; se vacía solo al vencer. */
     #escuchas = new Map<string, Map<string, Escucha>>();
@@ -213,10 +223,89 @@ export class MotorMensajes {
         }
     }
 
+    /** ¿Trae algo prohibido en este grupo? Si sí, se encarga (true); si resulta que la persona podía, lo vuelve a procesar. */
+    #proteger(sesionId: string, sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string): boolean {
+        const g = this.#db.grupo(chat);
+        if (!g || g.activo !== 1) return false;
+        const activa = (p: Proteccion) => !!g.ajustes[claveAjuste(p)];
+        const id = `${chat}|${msg.key.id ?? ''}`, autor = msg.key.participant!;
+        let visto = this.#prohibidos.get(id);
+        if (!visto) {
+            const tipo = tipoDe(msg.message);
+            let que: Proteccion | null = null;
+            if (tipo && activa(tipo)) que = tipo;
+            else if (activa('links') && tieneLink(texto) && !this.#pideDescarga(sesionId, texto)) que = 'links';
+            if (activa('spam') && (texto || tipo)) {
+                const k = `${chat}|${this.#pnYa(autor, msg.key.participantAlt)}`;
+                const r = this.#ritmos.get(k) ?? { t: [], texto: '', veces: 0, desde: 0 };
+                this.#ritmos.set(k, r);
+                if (esSpam(r, texto)) que ??= 'spam';
+            }
+            visto = { que };
+            this.#prohibidos.set(id, visto);
+        }
+        const que = visto.que;
+        if (!que) return false;
+        void this.#castigar(sock, chat, msg, que, g.ajustes).catch((e: Error) => {
+            this.#log.warn({ err: e.message }, 'no pude aplicar la protección del grupo');
+            return true;
+        }).then((hecho) => {
+            if (hecho) return;
+            this.#revisados.add(msg);
+            this.recibir(sesionId, sock, msg);
+        });
+        return true;
+    }
+
+    /** #dl, #play, #web… necesitan un link: se permiten, salvo que inviten a otro grupo de WhatsApp. */
+    #pideDescarga(sesionId: string, texto: string): boolean {
+        if (linkDeWhatsApp(texto)) return false;
+        const propio = this.configSesion(sesionId).prefijo;
+        const prefijo = (propio ? [propio] : this.#o.prefijos).find((p) => texto.startsWith(p));
+        const ficha = prefijo ? this.#plugins.buscar(texto.slice(prefijo.length).trim().split(/\s+/)[0] ?? '') : undefined;
+        return !!ficha && (ficha.categoria === 'Descargas' || ['net.web', 'net.qr', 'util.captura'].includes(ficha.id));
+    }
+
+    /** Borra el mensaje y advierte. false = no se hizo nada (es admin, es un bot de aquí o este bot no es admin). */
+    async #castigar(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, que: Proteccion, aj: Record<string, unknown>): Promise<boolean> {
+        const autor = msg.key.participant!;
+        const persona = await this.#pn(sock, autor, chat, msg.key.participantAlt);
+        // Lo que manda otro bot nuestro (menús, fotos). Lo que esa persona escribe desde su teléfono sí cuenta.
+        if (msg.key.id?.startsWith('3EB0') && (this.#misBots.has(persona) || this.#misBots.has(base(autor)) || this.#db.sesionPorNumero(numeroDe(persona)))) return false;
+        if (this.#esOwner(persona) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return false;
+        if (sock.user?.id && await this.#esAdmin(sock, chat, sock.user.id, sock.user.lid) === false) return false;
+        const k = `pr|${chat}|${msg.key.id ?? ''}`;
+        if (this.#vistos.has(k)) return true; // ya lo hizo otro bot del grupo
+        this.#vistos.set(k, true);
+        if (!this.#db.marcarProcesado(k)) return true;
+        await sock.sendMessage(chat, { delete: msg.key });
+        const quien = `${chat}|${persona}`;
+        const fuera = async () => { await sock.groupParticipantsUpdate?.(chat, [autor], 'remove'); };
+        const { que: cosa, icono } = PROTECCIONES[que];
+        let final = '> Borré tu mensaje. ⚠️ Esta es una *advertencia*.';
+        if (que === 'links' && aj.antilink === 'kick') { await fuera(); final = '> 🚪 *Fuera del grupo.*'; }
+        else {
+            if (this.#advertidos.has(quien)) return true;
+            this.#advertidos.set(quien, true);
+            if (aj[claveAjuste('expulsar')]) {
+                const n = this.#db.cambiarDato<Record<string, number>, number>('advertencias', chat, {}, (m) => {
+                    const v = m[persona] = (m[persona] ?? 0) + 1;
+                    if (v >= 3) delete m[persona];
+                    return v;
+                });
+                if (n >= 3) { await fuera(); final = '> 🚪 Llegó a *3 advertencias*: fuera del grupo.'; }
+                else final = `> Borré tu mensaje. ⚠️ Advertencia *${n}/3*: a la 3.ª sales del grupo.`;
+            }
+        }
+        await sock.sendMessage(chat, { text: `✦ ━━ 『 🛡️ *ADVERTENCIA* 』 ━━ ✦\n\n> ${arrobaDe(persona)} aquí están prohibidos ${cosa} ${icono}\n${final}`.replace('prohibidos el', 'prohibido el').replace('prohibidos las', 'prohibidas las'), mentions: [persona] });
+        return true;
+    }
+
     #recibir(sesionId: string, sock: EnvioMinimo, msg: MensajeEntrante): void {
         const chat = msg.key.remoteJid;
         if (!chat || chat === 'status@broadcast' || chat.endsWith('@newsletter')) return;
         const propio = !!msg.key.fromMe;
+        for (const j of [sock.user?.id, sock.user?.lid]) if (j && !this.#misBots.has(base(j))) this.#misBots.add(base(j));
         // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
         const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
         if (propio && (!autorPropio || !msg.key.id || !(this.configSesion(sesionId).esSubbot || this.#esOwner(autorPropio + '@s.whatsapp.net')))) return;
@@ -263,21 +352,7 @@ export class MotorMensajes {
                 if (hasta) this.#silenciados.delete(k);
             }
         }
-        if (!propio && esGrupoAct && msg.key.participant && /chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/i.test(texto)) {
-            const modo = this.#db.grupo(chat)?.ajustes.antilink;
-            const k = `al|${chat}|${msg.key.id ?? ''}`;
-            if (modo && !this.#vistos.has(k)) {
-                this.#vistos.set(k, true);
-                const autor = msg.key.participant;
-                void (async () => {
-                    if (this.#esOwner(await this.#pn(sock, autor, chat, msg.key.participantAlt)) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return;
-                    await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
-                    if (modo === 'kick') await sock.groupParticipantsUpdate?.(chat, [autor], 'remove').catch(() => {});
-                    await sock.sendMessage(chat, { text: `🔗 ${arrobaDe(autor)} aquí no se mandan links de otros grupos${modo === 'kick' ? ' (fuera 🚪)' : ''}.`, mentions: [autor] }).catch(() => {});
-                })();
-                return;
-            }
-        }
+        if (!propio && esGrupoAct && msg.key.participant && !this.#revisados.has(msg) && this.#proteger(sesionId, sock, chat, msg, texto)) return;
         if (!propio && esGrupoAct && msg.key.participant) {
             const k = `a|${chat}|${msg.key.id ?? ''}`;
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, this.#pnYa(msg.key.participant, msg.key.participantAlt)); }

@@ -260,6 +260,9 @@ async function editarComandos(id, cfg, guardarBot) {
     dibujar();
 }
 
+const PROTECCION = [['links', '🔗 Anti links (todos)'], ['spam', '🌀 Anti spam'], ['imagenes', '🖼️ Anti imágenes'], ['videos', '🎬 Anti videos'], ['stickers', '🎭 Anti stickers'],
+    ['audios', '🎙️ Anti audios'], ['documentos', '📄 Anti archivos'], ['contactos', '👤 Anti contactos'], ['expulsar', '🚪 Sacar a la 3.ª advertencia']];
+
 async function vGrupos() {
     const r = await api('GET', '/v1/grupos?limite=200');
     let lista = r.items || [];
@@ -272,6 +275,9 @@ async function vGrupos() {
             fila(crece('Bot encendido aquí'), interruptor(g.activo, (v) => cambiar(g, { activo: v }))),
             fila(crece('🤖 #code permitido'), interruptor(g.code, (v) => cambiar(g, { code: v }))),
             fila(crece('🔞 +18'), interruptor(g.mas18, (v) => cambiar(g, { mas18: v }))),
+            h('details', {}, h('summary', { estilo: 'cursor:pointer;font-weight:600;padding:8px 0' }, '🛡️ Protección del grupo'),
+                h('div', { clase: 'suave' }, 'Borra lo prohibido y manda una advertencia. No aplica a los admins. El bot debe ser admin del grupo.'),
+                PROTECCION.map(([k, t]) => fila(crece(t), interruptor(g.proteccion?.[k], async (v) => { if (await cambiar(g, { proteccion: { [k]: v } })) g.proteccion = { ...g.proteccion, [k]: v }; })))),
             h('button', { clase: 'btn peligro', onclick: async () => {
                 if (!confirmar(`¿El bot principal sale de "${g.nombre}"?`)) return;
                 await intentar(() => api('POST', `/v1/grupos/${enc(g.jid)}/salir`, {}, { 'x-confirmar': 'salir' }), '👋 Salió');

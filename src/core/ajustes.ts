@@ -60,6 +60,7 @@ export const CATALOGO: DefAjuste[] = [
     // Sub-bots
     { id: 'subbots.soloGrupos', seccion: '🤖 Sub-bots', titulo: '#code solo en grupos elegidos', ayuda: 'Encendido: #code solo funciona en los grupos que marques con 🤖 en Admin → Grupos.', tipo: 'bool', defecto: false },
     { id: 'subbots.pausa', seccion: '🤖 Sub-bots', titulo: 'Pausar TODOS los sub-bots', ayuda: 'Siguen conectados pero no responden (a ti sí). El principal sigue normal.', tipo: 'bool', defecto: false },
+    { id: 'subbots.diasInactivo', seccion: '🤖 Sub-bots', titulo: 'Borrar sub-bots inactivos (días)', ayuda: 'Si un sub-bot pasa tantos días sin activarse o sin conectarse, se borra solo. El dinero de la persona no se toca. 0 = nunca.', tipo: 'numero', defecto: 10, min: 0, max: 365 },
     // GIF
     { id: 'gif.activos', seccion: '🎞️ GIF y juegos', titulo: 'GIF animados', ayuda: 'En reacciones y juegos. Apagado = solo texto (más rápido).', tipo: 'bool', defecto: true },
 ];

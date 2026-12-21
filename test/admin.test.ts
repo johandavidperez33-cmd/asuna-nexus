@@ -191,6 +191,11 @@ test('API: incidentes, grupos y copias', async (t) => {
     assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: false }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 200);
     assert.equal(nx.db.grupo('120363000000000055@g.us')!.activo, 0);
     assert.equal((await pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { activo: 'no' }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } })).estado, 400);
+    const anti = (proteccion: unknown) => pedir('/v1/grupos/' + jid, { metodo: 'POST', token, cuerpo: { proteccion }, cabeceras: { 'X-HTTP-Method-Override': 'PATCH' } });
+    assert.equal((await anti({ links: true, videos: true })).estado, 200);
+    const p = (await pedir('/v1/grupos', { token })).json.items[0].proteccion;
+    assert.deepEqual([p.links, p.videos, p.imagenes], [true, true, false]);
+    for (const malo of [{ otra: true }, { links: 'si' }, {}, null]) assert.equal((await anti(malo)).estado, 400);
     const c = await pedir('/v1/copias', { metodo: 'POST', token });
     assert.equal(c.estado, 201);
     assert.equal((await pedir('/v1/copias', { token })).json.items.length, 1);
