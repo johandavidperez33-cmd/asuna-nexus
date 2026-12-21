@@ -18,7 +18,7 @@ export type EstadoConexion =
 const TRANSICIONES: Record<EstadoConexion, EstadoConexion[]> = {
     detenida: ['conectando'],
     conectando: ['abierta', 'esperando_vinculo', 'reconectando', 'cerrada_sesion', 'reemplazada', 'bloqueada', 'cuarentena', 'detenida'],
-    esperando_vinculo: ['abierta', 'reconectando', 'cerrada_sesion', 'cuarentena', 'detenida'],
+    esperando_vinculo: ['abierta', 'reconectando', 'cerrada_sesion', 'reemplazada', 'bloqueada', 'cuarentena', 'detenida'],
     abierta: ['reconectando', 'cerrada_sesion', 'reemplazada', 'bloqueada', 'cuarentena', 'detenida'],
     reconectando: ['conectando', 'cuarentena', 'detenida'],
     cerrada_sesion: ['detenida', 'conectando'],
