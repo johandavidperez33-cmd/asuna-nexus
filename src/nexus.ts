@@ -195,6 +195,7 @@ export class Nexus implements Nucleo {
             ev.on('connection.update', (u: { connection?: string }) => {
                 if (u.connection !== 'open' || this.sesiones.conexion(id)?.socket!==sock) return;
                 confirmar(this.db,id,sock.user?.id);
+                void this.mensajes.reconocerOwners(sock as unknown as EnvioMinimo);
                 if(!permitido()) return;
                 this.#porSincronizar.set(id, Date.now() + (id === 'principal' ? 8_000 : 15_000));
             });

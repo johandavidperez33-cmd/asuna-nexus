@@ -13,7 +13,9 @@ import { Latencias } from '../core/latencias.ts';
 import { ColaLlena, TareaVencida, Planificador } from '../core/scheduler.ts';
 import type { Logger } from '../core/logger.ts';
 import type { Almacen } from '../storage/db.ts';
-import type { MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
+import type { FichaPlugin, MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
+import { decorar } from './estilo.ts';
+import { MARCA_MENU, numeroDeMenu } from '../plugins/menu-numeros.ts';
 import { sugerirComando } from '../plugins/sugerir.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
@@ -29,9 +31,9 @@ const arrobaDe = (jid: string) => '@' + jid.split('@')[0]!.split(':')[0];
 export interface EnvioMinimo {
     sendMessage(jid: string, contenido: Record<string, unknown>, opciones?: Record<string, unknown>): Promise<unknown>;
     signalRepository?: FuenteTelefono['signalRepository'];
-    groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; phoneNumber?: string }[]; subject?: string }>;
+    groupMetadata?(jid: string): Promise<{ participants: { id: string; admin?: string | null; lid?: string; phoneNumber?: string }[]; subject?: string }>;
     profilePictureUrl?(jid: string, tipo?: 'preview' | 'image'): Promise<string | undefined>;
-    user?: { id: string } | undefined;
+    user?: { id: string; lid?: string } | undefined;
     readMessages?(keys: unknown[]): Promise<void>;
     sendPresenceUpdate?(tipo: 'composing' | 'paused' | 'available', jid?: string): Promise<void>;
     groupParticipantsUpdate?(jid: string, jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<unknown>;
@@ -126,7 +128,11 @@ function contexto(m: Record<string, any> | null | undefined): Record<string, any
     return undefined;
 }
 
-type Escucha = { hasta: number; fn: (r: Respuesta) => Promise<boolean> | boolean };
+interface MiembrosGrupo { leido: number; /** Todas las identidades (número y LID) de cada admin. */ admins: Set<string>; /** Los admins como los muestra WhatsApp, uno por persona. */ lista: string[]; /** Identidad -> id con el que WhatsApp lista a esa persona. */ ids: Map<string, string> }
+/** Mismo JID sin el número de dispositivo. */
+const base = (jid: string) => jid.replace(/:\d+@/, '@');
+
+type Escucha = { hasta: number; ficha: FichaPlugin; fn: (r: Respuesta) => Promise<boolean> | boolean };
 
 const numeroDe = (jid: string) => jid.split('@')[0]!.split(':')[0]!.replace(/\D/g, '');
 
@@ -135,7 +141,15 @@ export class MotorMensajes {
     #vistos = new CacheLRU<string, true>({ max: 50_000, ttlMs: 10 * 60_000 });
     #usoUsuario = new CacheLRU<string, number[]>({ max: 20_000, ttlMs: 10_000 });
     #enfriamientos = new CacheLRU<string, number>({ max: 50_000, ttlMs: 10 * 60_000 });
-    #admins = new CacheLRU<string, Set<string>>({ max: 2_000, ttlMs: 5 * 60_000 });
+    #admins = new CacheLRU<string, MiembrosGrupo>({ max: 2_000, ttlMs: 5 * 60_000 });
+    #leyendoAdmins = new Map<string, Promise<MiembrosGrupo | null>>();
+    /** Chats donde se mandó el menú hace poco: ahí un número suelto abre esa sección. */
+    #menus = new CacheLRU<string, true>({ max: 20_000, ttlMs: 10 * 60_000 });
+    /** Mensajes que son la respuesta a un menú (ya se comprobó): se atienden como #número. */
+    #respuestaMenu = new WeakSet<object>();
+    /** LID de cada Owner -> su número. Queda guardado: al Owner se le reconoce siempre. */
+    #lidOwner = new Map<string, string>();
+    #buscandoOwners = false;
     /** LID (identidad oculta de WhatsApp) -> número real, solo lo que la propia sesión ya conoce. Nunca se muestra. */
     #lidPn = new CacheLRU<string, string>({ max: 100_000, ttlMs: 24 * 60 * 60_000 });
     #reintentoLid = new WeakSet<object>();
@@ -171,6 +185,7 @@ export class MotorMensajes {
         this.#db = db;
         this.#servicios = servicios;
         this.#log = log;
+        for (const [lid, pn] of Object.entries(db.dato<Record<string, string>>('identidad', 'owners', {}))) if (o.owners.includes(numeroDe(pn))) this.#lidOwner.set(lid, pn);
     }
 
     get estadisticas(): EstadisticasMotor & { latenciaMs: ReturnType<Latencias['percentiles']> } {
@@ -202,7 +217,7 @@ export class MotorMensajes {
         const propio = !!msg.key.fromMe;
         // Baileys usa emitOwnEvents: false. Solo aceptar comandos del dispositivo vinculado.
         const autorPropio = propio ? telefonoSubbot({ remoteJid: sock.user?.id ?? null }) : '';
-        if (propio && (!autorPropio || !msg.key.id || !this.configSesion(sesionId).esSubbot)) return;
+        if (propio && (!autorPropio || !msg.key.id || !(this.configSesion(sesionId).esSubbot || this.#o.owners.includes(autorPropio)))) return;
         // LID desconocido: se averigua el número una sola vez (almacén de la sesión o miembros del grupo) y se
         // vuelve a procesar. Las siguientes veces sale de la caché sin esperar.
         if (!propio && !this.#reintentoLid.has(msg)) {
@@ -238,10 +253,13 @@ export class MotorMensajes {
             }
         }
         if (esGrupoAct && msg.key.participant && this.#silenciados.size) {
-            const k = chat + '|' + msg.key.participant;
-            const hasta = this.#silenciados.get(k);
-            if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
-            if (hasta) this.#silenciados.delete(k);
+            // Se silencia por número o por LID: el mensaje puede llegar con cualquiera de los dos.
+            for (const quien of new Set([base(msg.key.participant), this.#pnYa(msg.key.participant, msg.key.participantAlt)])) {
+                const k = chat + '|' + quien;
+                const hasta = this.#silenciados.get(k);
+                if (hasta && hasta > Date.now()) { void sock.sendMessage(chat, { delete: msg.key }).catch(() => {}); return; }
+                if (hasta) this.#silenciados.delete(k);
+            }
         }
         if (!propio && esGrupoAct && msg.key.participant && /chat\.whatsapp\.com\/[A-Za-z0-9]{10,}/i.test(texto)) {
             const modo = this.#db.grupo(chat)?.ajustes.antilink;
@@ -250,7 +268,7 @@ export class MotorMensajes {
                 this.#vistos.set(k, true);
                 const autor = msg.key.participant;
                 void (async () => {
-                    if (this.#o.owners.includes(numeroDe(await this.#pn(sock, autor, chat, msg.key.participantAlt))) || await this.#esAdmin(sock, chat, autor)) return;
+                    if (this.#o.owners.includes(numeroDe(await this.#pn(sock, autor, chat, msg.key.participantAlt))) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return;
                     await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
                     if (modo === 'kick') await sock.groupParticipantsUpdate?.(chat, [autor], 'remove').catch(() => {});
                     await sock.sendMessage(chat, { text: `🔗 ${arrobaDe(autor)} aquí no se mandan links de otros grupos${modo === 'kick' ? ' (fuera 🚪)' : ''}.`, mentions: [autor] }).catch(() => {});
@@ -263,8 +281,20 @@ export class MotorMensajes {
             if (!this.#vistos.has(k)) { this.#vistos.set(k, true); this.alActividad?.(chat, msg.key.participant); }
         }
         const cfg = this.configSesion(sesionId);
-        const prefijo = (cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos).find((p) => texto.startsWith(p));
-        if (!propio && esGrupoAct && texto && msg.key.participant) {
+        const prefijos = cfg.prefijo ? [cfg.prefijo] : this.#o.prefijos;
+        let prefijo = prefijos.find((p) => texto.startsWith(p));
+        // Número suelto después del menú: se atiende igual que #número (mismos permisos y límites). Si responde al menú
+        // es seguro; si no, primero se le ofrece a los juegos que estén esperando una respuesta.
+        const opcion = prefijo ? '' : numeroDeMenu(texto);
+        let pedido = '';
+        if (opcion) {
+            const citaMenu = MARCA_MENU.test(extraerTexto(contexto(msg.message)?.quotedMessage));
+            if (citaMenu || this.#respuestaMenu.has(msg) || (this.#menus.has(chat) && (propio || !this.#hayEscuchas(chat)))) {
+                pedido = opcion;
+                prefijo = prefijos[0] ?? '#';
+            }
+        }
+        if (!propio && esGrupoAct && texto && msg.key.participant && !this.#respuestaMenu.has(msg)) {
             const l = this.#recientes.get(chat) ?? [];
             l.push({ n: (msg.pushName ?? numeroDe(msg.key.participant)).slice(0, 40), t: texto.slice(0, 300) });
             if (l.length > 60) l.shift();
@@ -272,10 +302,10 @@ export class MotorMensajes {
         }
         if (propio && !prefijo) return;
         if (!prefijo) {
-            if (texto) { this.#probarDisparador(sock, chat, msg, texto); this.#probarEscuchas(sock, chat, msg, texto); }
+            if (texto) { this.#probarDisparador(sock, chat, msg, texto); this.#probarEscuchas(sock, chat, msg, texto, opcion && this.#menus.has(chat) ? () => { this.#respuestaMenu.add(msg); this.recibir(sesionId, sock, msg); } : undefined); }
             return;
         }
-        const [nombre = '', ...args] = texto.slice(prefijo.length).trim().split(/\s+/);
+        const [nombre = '', ...args] = pedido ? [pedido] : texto.slice(prefijo.length).trim().split(/\s+/);
         const ficha = this.#plugins.buscar(nombre);
         // Desde el propio número del sub-bot sí se puede apagar/prender (#subbot off), pero no crear otro
         const subOnOff = ficha?.id === 'subbot.code' && /^(off|on|apagar|prender|encender|stop|start|apagado)$/i.test(args[0] ?? '');
@@ -331,7 +361,7 @@ export class MotorMensajes {
         if (esGrupo && !grupo) this.#db.tocarGrupo(chat); // primera vez: aparece en la lista de la app
 
         const responder = async (t: string, menciones: string[] = []) => {
-            await sock.sendMessage(chat, { text: t, mentions: menciones }, { quoted: msg });
+            await sock.sendMessage(chat, { text: this.#vestir(t, ficha), mentions: menciones }, { quoted: msg });
         };
 
         if (ficha.soloGrupo && !esGrupo) { void responder('👥 Este comando solo funciona en grupos.').catch(() => {}); return; }
@@ -342,7 +372,7 @@ export class MotorMensajes {
 
         let reserva: { clave: string; hasta: number } | undefined;
         let emitido = false;
-        if (ficha.enfriamientoMs && !esOwner && !subOnOff) {
+        if (ficha.enfriamientoMs && !esOwner && !subOnOff && !pedido) {
             const k = `${remitente}|${ficha.id}`;
             const hasta = this.#enfriamientos.get(k) ?? 0;
             if (hasta > Date.now()) {
@@ -376,14 +406,16 @@ export class MotorMensajes {
             ejecutar: async (senal) => {
                 const ci = contexto(msg.message);
                 if (cfg.autoLeer) void sock.readMessages?.([msg.key]).catch(() => {});
-                const esAdmin = esOwner || (esGrupo && (ficha.permiso === 'admin' || cfg.soloAdmins) ? await this.#esAdmin(sock, chat, remitente) : false);
+                const admin = esOwner || (esGrupo && (ficha.permiso === 'admin' || cfg.soloAdmins) ? await this.#esAdmin(sock, chat, remitente, propio ? null : msg.key.participant) : false);
+                if (admin === null) { await responder('⚠️ WhatsApp no me dejó ver quiénes son *admins*. Intenta otra vez en unos segundos.'); return; }
+                const esAdmin = admin;
                 if (cfg.soloAdmins && esGrupo && !esAdmin && !this.#esDueno(sesionId, cfg, numero)) { await responder('🛡️ Este bot solo atiende a los *admins* del grupo.'); return; }
                 if (ficha.permiso === 'admin' && !esAdmin) { await responder('🛡️ Solo los *admins* del grupo pueden usar este comando.'); return; }
                 const ctx: Contexto = {
                     sesionId, chat, remitente, numero: ficha.id === 'subbot.code' ? await resolverTelefonoSubbot(msg.key, sock) : numero, nombre: msg.pushName ?? '', esGrupo, esOwner, esAdmin,
                     comando: nombre.toLowerCase(), args, texto, prefijo, db: this.#db, senal, servicios: this.#servicios,
                     responder,
-                    enviar: async (contenido) => { await sock.sendMessage(chat, contenido, { quoted: msg }); },
+                    enviar: async (contenido) => { await sock.sendMessage(chat, this.#vestirContenido(contenido, ficha), { quoted: msg }); },
                     medio: async () => {
                         const hallado = buscarMedio(msg.message);
                         if (!hallado || !this.descargador) return null;
@@ -394,29 +426,39 @@ export class MotorMensajes {
                     },
                     reaccionar: async (emoji) => { await sock.sendMessage(chat, { react: { text: emoji, key: msg.key } }); },
                     menciones: await Promise.all(((ci?.mentionedJid ?? []) as string[]).slice(0, 50).map((j) => this.#pn(sock, j, esGrupo ? chat : ''))),
-                    citado: ci?.quotedMessage ? { remitente: await this.#pn(sock, String(ci.participant ?? ''), esGrupo ? chat : ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
+                    citado: ci?.quotedMessage ? { remitente: await this.#pn(sock, String(ci.participant ?? ''), esGrupo ? chat : ''), crudo: String(ci.participant ?? ''), texto: extraerTexto(ci.quotedMessage), id: String(ci.stanzaId ?? '') } : null,
                     participantes: () => this.#participantes(sock, chat),
-                    admins: async () => { if (!esGrupo) return []; await this.#esAdmin(sock, chat, ''); return [...(this.#admins.get(chat) ?? [])].filter((j) => j.endsWith('@s.whatsapp.net') || j.endsWith('@lid')); },
+                    admins: async () => (esGrupo ? [...((await this.#miembrosDe(sock, chat))?.lista ?? [])] : []),
                     fotoPerfil: async (jid) => { try { return (await sock.profilePictureUrl?.(jid, 'image')) ?? null; } catch { return null; } },
                     recientes: () => [...(this.#recientes.get(chat) ?? [])],
                     enviarA: async (jid, contenido) => { await sock.sendMessage(jid, contenido); },
                     escuchar: (k, ms, fn) => {
                         const m = this.#escuchas.get(chat) ?? new Map<string, Escucha>();
-                        m.set(k, { hasta: Date.now() + ms, fn });
+                        m.set(k, { hasta: Date.now() + ms, fn, ficha });
                         this.#escuchas.set(chat, m);
                     },
                     grupo: {
-                        participantes: async (jids, accion) => { if (!sock.groupParticipantsUpdate) throw new Error('sin soporte'); await sock.groupParticipantsUpdate(chat, jids, accion); },
+                        soyAdmin: async () => (sock.user?.id ? this.#esAdmin(sock, chat, sock.user.id, sock.user.lid) : null),
+                        participantes: async (jids, accion) => {
+                            if (!sock.groupParticipantsUpdate) throw new Error('sin soporte');
+                            // WhatsApp pide el mismo id con el que lista a la persona (número o LID).
+                            const ids = accion === 'add' ? undefined : (await this.#miembrosDe(sock, chat))?.ids;
+                            const r = await sock.groupParticipantsUpdate(chat, jids.map((j) => ids?.get(base(j)) ?? j), accion);
+                            return (Array.isArray(r) ? r : []).map((x: { status?: unknown }) => String(x?.status ?? '200'));
+                        },
                         ajuste: async (a) => { await sock.groupSettingUpdate?.(chat, a); },
                         nombre: async (t) => { await sock.groupUpdateSubject?.(chat, t); },
                         descripcion: async (t) => { await sock.groupUpdateDescription?.(chat, t); },
                         link: async () => (await sock.groupInviteCode?.(chat)) ?? null,
                         nuevoLink: async () => (await sock.groupRevokeInvite?.(chat)) ?? null,
                         salir: async () => { await sock.groupLeave?.(chat); },
-                        borrar: async (id, participante) => { await sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: false, id, participant: participante } }); },
+                        borrar: async (id, participante) => {
+                            const mio = [sock.user?.id, sock.user?.lid].some((j) => !!j && base(j) === base(participante));
+                            await sock.sendMessage(chat, { delete: { remoteJid: chat, fromMe: mio, id, participant: participante } });
+                        },
                         olvidarAdmins: () => this.olvidarAdmins(chat),
                     },
-                    silenciar: (jid, ms) => { if (ms > 0) this.#silenciados.set(chat + '|' + jid, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(chat + '|' + jid); },
+                    silenciar: (jid, ms) => { const k = chat + '|' + base(jid); if (ms > 0) this.#silenciados.set(k, Date.now() + Math.min(ms, 60 * 60_000)); else this.#silenciados.delete(k); },
                     dejarDeEscuchar: (k) => { const m = this.#escuchas.get(chat); m?.delete(k); if (m && !m.size) this.#escuchas.delete(chat); },
                 };
                 if (reserva) {
@@ -441,6 +483,7 @@ export class MotorMensajes {
                         vigente.grupos?.[chat]?.apagado||ajuste<boolean>('subbots.pausa')) return;
                 }
                 await this.#plugins.ejecutar(ficha.id, ctx);
+                if (ficha.id === 'menu') this.#menus.set(chat, true);
             },
         })).catch(async (e: unknown) => {
             if (e instanceof ColaLlena) { this.#stats.descartados++; await responder('🌙 Estoy muy ocupada ahora mismo. Intenta en un momento.').catch(() => {}); return; }
@@ -506,7 +549,7 @@ export class MotorMensajes {
         const lista = opciones.map((o) => `*${prefijo}${o}*`);
         const cual = lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(', ')} o ${lista.at(-1)}`;
         const t = `🤔 *${prefijo}${escrito}* no existe.\n✨ ¿Quisiste decir ${cual}?\n📜 Escribe *${prefijo}menu* para ver todos.`;
-        void sock.sendMessage(chat, { text: t }, { quoted: msg }).catch(() => {});
+        void sock.sendMessage(chat, { text: this.#vestir(t) }, { quoted: msg }).catch(() => {});
     }
 
     /** #guardaraudio: si alguien escribe exactamente una palabra guardada en el grupo, se manda esa nota de voz. */
@@ -525,7 +568,27 @@ export class MotorMensajes {
     }
 
     /** Respuesta sin prefijo: solo se mira si en ese chat hay un juego esperando. */
-    #probarEscuchas(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string): void {
+    #vestir(texto: string, ficha?: FichaPlugin): string {
+        // #hidetag lleva las palabras del admin tal cual.
+        if (ficha?.id === 'admin.hidetag' || !ajuste<boolean>('general.decorado')) return texto;
+        return decorar(texto, ficha?.categoria ?? '', String(ajuste('menu.pie')));
+    }
+
+    /** Igual, para fotos y videos con texto. El código de sub-bot va solo, para poder copiarlo. */
+    #vestirContenido(c: Record<string, unknown>, ficha: FichaPlugin): Record<string, unknown> {
+        if (ficha.id === 'subbot.code') return c;
+        if (typeof c.caption === 'string') return { ...c, caption: this.#vestir(c.caption, ficha) };
+        if (typeof c.text === 'string') return { ...c, text: this.#vestir(c.text, ficha) };
+        return c;
+    }
+
+    /** ¿Hay un juego (u otro comando que no sea el menú) esperando respuesta en este chat? */
+    #hayEscuchas(chat: string): boolean {
+        for (const [k, e] of this.#escuchas.get(chat) ?? []) if (k !== 'menu' && e.hasta >= Date.now()) return true;
+        return false;
+    }
+
+    #probarEscuchas(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string, siNadie?: () => void): void {
         const m = this.#escuchas.get(chat);
         if (!m) return;
         const ahora = Date.now();
@@ -550,7 +613,17 @@ export class MotorMensajes {
         this.#cadenas.set(chat, cadena);
         cadena.cola = cadena.cola.then(() => this.#plan.encolar({
             prioridad: 2, nombre: 'respuesta', timeoutMs: 15_000,
-            ejecutar: async () => { for (const e of escuchas) if (await e.fn(r)) break; },
+            ejecutar: async () => {
+                for (const e of escuchas) {
+                    const suya: Respuesta = {
+                        ...r,
+                        responder: async (t, menciones = []) => { await r.responder(this.#vestir(t, e.ficha), menciones); },
+                        enviar: async (c) => { await r.enviar(this.#vestirContenido(c, e.ficha)); },
+                    };
+                    if (await e.fn(suya)) return;
+                }
+                siNadie?.();
+            },
         })).catch((e: unknown) => { this.#log.warn({ err: (e as Error).message }, 'falló una respuesta de juego'); })
             .finally(() => { if (--cadena.n === 0 && this.#cadenas.get(chat) === cadena) this.#cadenas.delete(chat); });
     }
@@ -626,6 +699,10 @@ export class MotorMensajes {
     #aprender(lid: string, pn: string): void {
         if (this.#lidPn.get(lid) === pn) return;
         this.#lidPn.set(lid, pn);
+        if (this.#o.owners.includes(numeroDe(pn)) && this.#lidOwner.get(lid) !== pn) {
+            this.#lidOwner.set(lid, pn);
+            try { this.#db.guardarDato('identidad', 'owners', Object.fromEntries(this.#lidOwner)); } catch { /* sigue en memoria */ }
+        }
         try { this.#db.unirLid(lid + '@lid', pn); } catch { /* no frena el mensaje */ }
     }
 
@@ -634,7 +711,7 @@ export class MotorMensajes {
         if (!jid.endsWith('@lid')) return jid;
         const lid = jid.split(':')[0]!.split('@')[0]!;
         if (alt?.endsWith('@s.whatsapp.net')) { const j = alt.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
-        return this.#lidPn.get(lid) ?? jid;
+        return this.#lidPn.get(lid) ?? this.#lidOwner.get(lid) ?? jid;
     }
 
     /** LID -> JID telefónico. Orden: dato del propio mensaje, caché, almacén de la sesión, miembros del grupo. */
@@ -642,36 +719,81 @@ export class MotorMensajes {
         if (!jid.endsWith('@lid')) return jid;
         const lid = jid.split(':')[0]!.split('@')[0]!;
         if (alt?.endsWith('@s.whatsapp.net')) { this.#aprender(lid, alt.replace(/:\d+@/, '@')); return this.#lidPn.get(lid)!; }
-        const ya = this.#lidPn.get(lid);
+        const ya = this.#lidPn.get(lid) ?? this.#lidOwner.get(lid);
         if (ya) return ya;
         const f = sock as unknown as FuenteTelefono;
         try {
             const pn = await f.signalRepository?.lidMapping?.getPNForLID?.(lid + '@lid');
             if (pn && pn.includes('@s.whatsapp.net')) { const j = pn.replace(/:\d+@/, '@'); this.#aprender(lid, j); return j; }
         } catch { /* sin almacén */ }
-        if (grupo) { await this.#esAdmin(sock, grupo, ''); const j = this.#lidPn.get(lid); if (j) return j; }
+        if (grupo) { await this.#miembrosDe(sock, grupo); const j = this.#lidPn.get(lid); if (j) return j; }
         return jid;
     }
 
-    async #esAdmin(sock: EnvioMinimo, grupo: string, remitente: string): Promise<boolean> {
-        let admins = this.#admins.get(grupo);
-        if (!admins && sock.groupMetadata) {
+    /**
+     * Pregunta a WhatsApp el LID de cada Owner que falte y lo guarda. Se llama al conectar un bot: así se le reconoce
+     * aunque escriba con el número oculto y ese grupo no lo revele.
+     */
+    async reconocerOwners(sock: EnvioMinimo): Promise<void> {
+        const mapa = (sock as unknown as { signalRepository?: { lidMapping?: { getLIDForPN?(pn: string): Promise<string | null | undefined> } } }).signalRepository?.lidMapping;
+        if (!mapa?.getLIDForPN || this.#buscandoOwners) return;
+        this.#buscandoOwners = true;
+        try {
+            const conocidos = new Set([...this.#lidOwner.values()].map(numeroDe));
+            for (const o of this.#o.owners) {
+                if (conocidos.has(o)) continue;
+                const lid = await mapa.getLIDForPN(o + '@s.whatsapp.net');
+                if (lid?.endsWith('@lid')) this.#aprender(numeroDe(lid), o + '@s.whatsapp.net');
+            }
+        } catch (e) {
+            this.#log.warn({ err: (e as Error).message }, 'no pude averiguar el número oculto del Owner; se reintenta al reconectar');
+        } finally { this.#buscandoOwners = false; }
+    }
+
+    /** ¿Alguna de estas identidades es admin? null = WhatsApp no contestó (no es lo mismo que "no"). */
+    async #esAdmin(sock: EnvioMinimo, grupo: string, ...quien: (string | null | undefined)[]): Promise<boolean | null> {
+        const ids = quien.filter((j): j is string => !!j).map(base);
+        let m = await this.#miembrosDe(sock, grupo);
+        const es = () => !!m && ids.some((j) => m!.admins.has(j));
+        // Si lo acaban de hacer admin, la lista guardada puede estar vieja: se vuelve a leer antes de decir que no.
+        if (m && !es() && Date.now() - m.leido > 20_000) m = (await this.#miembrosDe(sock, grupo, true)) ?? m;
+        return m ? es() : null;
+    }
+
+    async #miembrosDe(sock: EnvioMinimo, grupo: string, fresco = false): Promise<MiembrosGrupo | null> {
+        const ya = fresco ? undefined : this.#admins.get(grupo);
+        if (ya) return ya;
+        if (!sock.groupMetadata) return null;
+        let p = this.#leyendoAdmins.get(grupo);
+        if (!p) {
+            p = this.#leerMiembros(sock, grupo).finally(() => { this.#leyendoAdmins.delete(grupo); });
+            this.#leyendoAdmins.set(grupo, p);
+        }
+        return p;
+    }
+
+    async #leerMiembros(sock: EnvioMinimo, grupo: string): Promise<MiembrosGrupo | null> {
+        for (let intento = 0; ; intento++) {
             try {
-                const md = await sock.groupMetadata(grupo);
-                admins = new Set();
-                for (const p of md.participants as { id: string; lid?: string; phoneNumber?: string; admin?: unknown }[]) {
+                const md = await sock.groupMetadata!(grupo);
+                const m: MiembrosGrupo = { leido: Date.now(), admins: new Set(), lista: [], ids: new Map() };
+                for (const p of md.participants) {
                     // De paso se aprende LID -> número de cada miembro (sin pedir nada más a WhatsApp).
                     const lid = [p.id, p.lid].find((j) => j?.endsWith('@lid'));
-                    const pn = [p.phoneNumber, p.id].find((j) => j?.endsWith('@s.whatsapp.net'));
-                    if (lid && pn) this.#aprender(lid.split(':')[0]!.split('@')[0]!, pn);
-                    if (p.admin) { admins.add(p.id); if (p.lid) admins.add(p.lid); if (p.phoneNumber) admins.add(p.phoneNumber); }
+                    let pn = [p.phoneNumber, p.id].find((j) => j?.endsWith('@s.whatsapp.net'));
+                    if (lid && pn) this.#aprender(numeroDe(lid), base(pn));
+                    else if (lid) pn = this.#lidPn.get(numeroDe(lid)) ?? this.#lidOwner.get(numeroDe(lid));
+                    const todas = [p.id, lid, pn].filter((j): j is string => !!j).map(base);
+                    for (const j of todas) { m.ids.set(j, p.id); if (p.admin) m.admins.add(j); }
+                    if (p.admin && /@(s\.whatsapp\.net|lid)$/.test(p.id)) m.lista.push(pn ? base(pn) : p.id);
                 }
-                this.#admins.set(grupo, admins);
-            } catch {
-                return false;
+                this.#admins.set(grupo, m);
+                return m;
+            } catch (e) {
+                if (intento) { this.#log.warn({ err: (e as Error).message }, 'no pude leer los miembros de un grupo'); return null; }
+                await new Promise((ok) => setTimeout(ok, 700));
             }
         }
-        return !!admins?.has(remitente);
     }
 
     /** Si cambian los admins de un grupo, se olvida la lista guardada. */

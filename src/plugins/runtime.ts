@@ -34,7 +34,8 @@ export interface Contexto {
     /** Personas mencionadas con @ en el mensaje. */
     menciones: string[];
     /** Mensaje respondido (si hay): quién lo escribió y su texto. */
-    citado: { remitente: string; texto: string; id: string } | null;
+    /** `crudo` es el autor tal como lo manda WhatsApp (puede ser LID): hace falta para borrar su mensaje. */
+    citado: { remitente: string; crudo: string; texto: string; id: string } | null;
     /** Miembros del grupo (vacío en privado). Con caché de 5 min. */
     participantes(): Promise<string[]>;
     /** Admins del grupo (vacío en privado). */
@@ -55,7 +56,10 @@ export interface Contexto {
     silenciar(jid: string, ms: number): void;
     /** Acciones de admin en el grupo (el BOT debe ser admin). */
     grupo: {
-        participantes(jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<void>;
+        /** Devuelve el código de WhatsApp de cada persona ('200' = hecho). */
+        participantes(jids: string[], accion: 'add' | 'remove' | 'promote' | 'demote'): Promise<string[]>;
+        /** ¿Este bot es admin del grupo? null = no se sabe. */
+        soyAdmin(): Promise<boolean | null>;
         ajuste(a: 'announcement' | 'not_announcement' | 'locked' | 'unlocked'): Promise<void>;
         nombre(t: string): Promise<void>;
         descripcion(t: string): Promise<void>;
