@@ -53,9 +53,6 @@ export function cliente(n:Nexus,clave:string) {
                 await privado(c.numero,{document:apk,fileName:'Asuna.apk',mimetype:'application/vnd.android.package-archive',
                     caption:`💜 *Asuna Nexus · Tu número ya está vinculado*
 
-🤖 *Android*
-Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si Android bloquea la instalación, usa la versión web sin cambiar la seguridad del teléfono.
-
 🍎 *iPhone o versión web*
 Abre este enlace en Safari. No necesitas el APK.
 https://asunabot.com/cliente/
@@ -67,7 +64,10 @@ Para tenerlo a mano, toca *Compartir → Añadir a pantalla de inicio*.
 3. Revisa tu WhatsApp privado. Vuelve a la misma app o pestaña e introduce los 6 dígitos antes de 5 minutos.
 4. Toca *Activar bot* y abre el panel para configurar tus grupos.
 
-¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.`});
+¿Ya tienes cuenta? Inicia sesión con tu número y PIN. Nunca compartas tu PIN ni los códigos.
+
+🤖 *Android*
+Descarga Asuna.apk de este chat, ábrelo y toca *Instalar* y luego *Abrir*. Si Android bloquea la instalación, usa la versión web sin cambiar la seguridad del teléfono.`});
                 const actual=auth.resolver(s.id);
                 if(actual?.entrega?.siguiente===entrega.siguiente) n.db.guardarDato('cliente',s.id,{...actual,entrega:{...entrega,lista:true}});
             } catch { /* próximo intento limitado */ }
