@@ -21,10 +21,11 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
             const datos = [`⏱️ ${duracion(r.duracionS)}`, r.vistas !== undefined ? `👁️ ${num(r.vistas)}` : '', r.likes !== undefined ? `❤️ ${num(r.likes)}` : '', fecha ? `📅 ${fecha}` : ''].filter(Boolean).join(' · ');
             let caratula: Buffer | null = null;
             // Se pide la carátula mientras tanto; si tarda o falla, se manda solo el texto.
-            if (ajuste<boolean>('descargas.caratula') && r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
+            if (ajuste<boolean>('descargas.caratula') && r.miniatura && /^https:\/\//.test(r.miniatura)) caratula = await traer(r.miniatura.replace('/vi_webp/', '/vi/').replace(/\.webp(\?.*)?$/, '.jpg').replace(/(maxresdefault|hqdefault|sddefault)/, 'mqdefault'), ctx.senal, 2 * 1024 * 1024).catch(() => null);
             // Dos mensajes seguidos: primero la carátula con los datos y el link, enseguida el audio.
             const ficha = `╭─── 🌹 *${r.titulo.slice(0, 100)}* ───╮\n${r.canal ? `🎤 ${r.canal}\n` : ''}${datos}${r.link ? `\n🔗 ${r.link}` : ''}\n╰────────── ❀ ──────────╯`;
-            if (caratula) await ctx.enviar({ image: caratula, caption: ficha });
+            // Tarjeta pequeña (miniatura al lado del texto), del mismo ancho que el audio.
+            if (caratula) await ctx.enviar({ text: ficha, contextInfo: { externalAdReply: { title: r.titulo.slice(0, 60), body: r.canal ?? 'YouTube', thumbnail: caratula, mediaType: 1, sourceUrl: r.link, renderLargerThumbnail: false, showAdAttribution: false } } });
             else await ctx.responder(ficha);
             await ctx.enviar({ audio: r.archivo, mimetype: r.mimetype });
         } else {
