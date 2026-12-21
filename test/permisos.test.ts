@@ -129,6 +129,8 @@ test('menú y juegos: el juego que espera un número va primero; si no era para 
 test('Owner elegido en la app: manda al instante, también con número oculto, y deja de mandar al quitarlo o bloquearlo', con(async ({ nx, decir }) => {
     const pn = '573000000082@s.whatsapp.net', es = async (alt?: string) => !/Solo el \*Owner\*/.test(await decir('#subbots', VECINO, alt ? { alt } : {}));
     assert.equal(await es(), false);
+    assert.equal(nx.ponerOwner(VECINO, true, 'p').ok, false, 'un oculto que nunca usó el bot no se puede elegir');
+    await decir('#ping', VECINO);
     // Elegido por su LID (así sale en la lista quien escribe con número oculto)
     assert.ok(nx.ponerOwner(VECINO, true, 'p').ok);
     assert.equal(await es(), true);
@@ -144,6 +146,10 @@ test('Owner elegido en la app: manda al instante, también con número oculto, y
     assert.equal(await es(), true);
     assert.ok(nx.ponerOwner(pn, false, 'p').ok);
     assert.equal(await es(), false);
+    // Elegir una fila vieja con LID cuando ya se conoce su número: vale para el número
+    nx.db.tocarUsuario(VECINO, 'V');
+    assert.ok(nx.ponerOwner(VECINO, true, 'p').ok);
+    assert.equal(await es(), true);
 }));
 
 test('Owner elegido en un proceso: los otros procesos se enteran', async () => {

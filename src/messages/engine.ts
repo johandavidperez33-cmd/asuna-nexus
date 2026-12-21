@@ -576,6 +576,9 @@ export class MotorMensajes {
         return (j.endsWith('@s.whatsapp.net') && this.#o.owners.includes(numeroDe(j))) || this.#ownersExtra.has(j);
     }
 
+    /** El número real detrás de un LID, si ya se conoce; si no, el mismo LID. */
+    numeroReal(jid: string): string { return this.#pnYa(jid); }
+
     /** Vuelve a leer quiénes son Owner (al arrancar y cuando cambia en la app). */
     recargarOwners(): void {
         this.#ownersExtra = new Set(this.#db.ownersElegidos().filter((u) => u.activo).map((u) => u.jid));
@@ -714,12 +717,12 @@ export class MotorMensajes {
     #aprender(lid: string, pn: string): void {
         if (this.#lidPn.get(lid) === pn) return;
         this.#lidPn.set(lid, pn);
+        try { this.#db.unirLid(lid + '@lid', pn); } catch { /* no frena el mensaje */ }
         if (this.#ownersExtra.has(lid + '@lid')) this.recargarOwners(); // se eligió con su LID: su fila ya pasó a su número
         if (this.#esOwner(pn) && this.#lidOwner.get(lid) !== pn) {
             this.#lidOwner.set(lid, pn);
             try { this.#db.guardarDato('identidad', 'owners', Object.fromEntries(this.#lidOwner)); } catch { /* sigue en memoria */ }
         }
-        try { this.#db.unirLid(lid + '@lid', pn); } catch { /* no frena el mensaje */ }
     }
 
     /** Versión sin espera: dato del mensaje o caché; si no, el mismo LID. */

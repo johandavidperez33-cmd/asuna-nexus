@@ -659,7 +659,7 @@ export class Nexus implements Nucleo {
     ponerOwner(destino: string, si: boolean, actor: string): { ok: true } | { ok: false; error: string; codigo?: number } {
         const d = destino.trim();
         const numero = d.includes('@') ? '' : d.replace(/[\s()+-]/g, '');
-        const jid = numero ? `${numero}@s.whatsapp.net` : d;
+        const jid = numero ? `${numero}@s.whatsapp.net` : this.mensajes.numeroReal(d);
         if (!/^[1-9]\d{7,14}@s\.whatsapp\.net$/.test(jid) && !/^\d{5,20}@lid$/.test(jid)) return { ok: false, error: 'Número inválido: usa el código de país y solo dígitos' };
         if (this.#cfg.owners.some((n) => jid === `${n}@s.whatsapp.net`)) return si ? { ok: true } : { ok: false, error: 'El Owner principal no se puede quitar desde la app', codigo: 409 };
         const u = this.db.usuario(jid);
