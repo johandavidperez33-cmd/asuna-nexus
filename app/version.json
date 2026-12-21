@@ -1,7 +1,7 @@
 {
- "codigo": 20,
- "nombre": "2.0.20",
- "notas": "Nuevo diseño: inicio en mosaico y botones grandes",
+ "codigo": 21,
+ "nombre": "2.0.21",
+ "notas": "Inicio con anillos y todo por categorías; solo tus grupos",
  "apk": "https://asunabot.com/app/asuna-nexus-admin.apk",
- "sha256": "aa5ecbc63bb96bf1047d4c2ed9785fbebe30c573833a616c14e77be640b2eff4"
+ "sha256": "62d825ef4b4ffef7827ac2b904bc41e0beab5ee6e9dff3e6d01c25fa17c19d8d"
 }
