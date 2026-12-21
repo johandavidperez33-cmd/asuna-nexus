@@ -1,7 +1,7 @@
 {
- "codigo": 18,
- "nombre": "2.0.18",
- "notas": "Elige quién es Owner desde Usuarios",
+ "codigo": 19,
+ "nombre": "2.0.19",
+ "notas": "Protección de grupos: anti links, spam, imágenes, videos y más",
  "apk": "https://asunabot.com/app/asuna-nexus-admin.apk",
- "sha256": "6aee509ae63162a265d8e92128ec0c591d89aeaa91aa77e34535a67fe4bd0213"
+ "sha256": "d164594468ef1d6410b8ad6ee663dd1d0ccc761b9ef8f32c4bf4eeb55cbb2b4a"
 }
