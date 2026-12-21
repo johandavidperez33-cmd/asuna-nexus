@@ -1,7 +1,8 @@
-// Vincular desde la página (asunabot.com/vincular), sin escribir el número:
-//  1. La página pide un turno y abre WhatsApp con "#vincular 123456" ya escrito.
-//  2. Al llegar ese mensaje al bot oficial, WhatsApp demuestra de quién es el número: solo se vincula el de quien escribe.
-//  3. La página, que tiene el secreto del turno, muestra el código de vinculación y avisa cuando quedó conectado.
+// Vincular desde la página (asunabot.com/vincular), sin mandarle mensajes a nadie:
+//  - Número nuevo: se escribe en la página y ahí mismo sale el código. Solo su titular puede usarlo, en su WhatsApp.
+//  - Número que ya tuvo bot: pedir otro código cortaría esa sesión, así que el titular lo confirma mandando
+//    "#vincular 123456" al bot oficial (así nadie tumba el bot de otro escribiendo su número).
+//  El turno es secreto de quien abrió la página; si no se completa, la sesión a medias se borra sola.
 import { randomBytes, randomInt } from 'node:crypto';
 
 export type Fase = 'esperando' | 'generando' | 'codigo' | 'vinculado' | 'error';
@@ -9,8 +10,13 @@ interface Turno { clave: string; fase: Fase; vence: number; numero?: string; due
 export interface Vinculador {
     crearSubbot(numero: string, dueno: string): Promise<{ codigo: string; sesionId: string }>;
     abierta(sesion: string): boolean;
+    /** El número ya se vinculó alguna vez: pide confirmación del titular. */
+    conocido?(numero: string): boolean;
+    /** El turno murió sin vincularse. */
+    descartar?(numero: string): void;
 }
 
+const HORA_MS = 60 * 60_000, MAX_POR_NUMERO = 3, MAX_POR_HORA = 300;
 const TURNO_MS = 10 * 60_000, CODIGO_MS = 60_000, MAX_TURNOS = 2_000, MAX_PEDIDOS = 3;
 const MOTIVOS: Record<string, string> = {
     ya_vinculado: 'Tu número ya está vinculado. Si no lo has activado, busca la app y los pasos en tu propio chat de WhatsApp (el que tienes contigo).',
@@ -22,6 +28,8 @@ const MOTIVOS: Record<string, string> = {
 export class Turnos {
     #porTicket = new Map<string, Turno>();
     #porClave = new Map<string, string>();
+    #pedidosNumero = new Map<string, number[]>();
+    #hora: number[] = [];
     #v: Vinculador;
     #ahora: () => number;
     constructor(v: Vinculador, ahora: () => number = Date.now) { this.#v = v; this.#ahora = ahora; }
@@ -36,6 +44,24 @@ export class Turnos {
         this.#porTicket.set(ticket, { clave, fase: 'esperando', vence: this.#ahora() + TURNO_MS, pedidos: 0 });
         this.#porClave.set(clave, ticket);
         return { ticket, clave };
+    }
+
+    /** Número escrito en la página: el código se genera sin esperar mensajes. */
+    directo(numero: string): { ticket: string } | { motivo: string; confirmar?: boolean } {
+        this.#limpiar();
+        const ahora = this.#ahora();
+        if (this.#v.conocido?.(numero)) return { motivo: 'Este número ya tuvo un bot. Para volver a vincularlo, confirma que es tuyo con un mensaje.', confirmar: true };
+        const previos = (this.#pedidosNumero.get(numero) ?? []).filter((t) => t > ahora - HORA_MS);
+        this.#hora = this.#hora.filter((t) => t > ahora - HORA_MS);
+        if ((previos.at(-1) ?? 0) > ahora - CODIGO_MS) return { motivo: 'Acabas de pedir un código para ese número. Espera un minuto.' };
+        if (previos.length >= MAX_POR_NUMERO) return { motivo: 'Ese número pidió muchos códigos. Intenta en una hora.' };
+        if (this.#hora.length >= MAX_POR_HORA) return { motivo: 'Hay mucha gente vinculando. Intenta más tarde.' };
+        const t = this.crear();
+        if (!t) return { motivo: 'Hay mucha gente vinculando. Intenta en unos minutos.' };
+        this.#pedidosNumero.set(numero, [...previos, ahora]);
+        this.#hora.push(ahora);
+        void this.confirmar(t.clave, numero, numero + '@s.whatsapp.net');
+        return { ticket: t.ticket };
     }
 
     /** Llegó "#vincular 123456" desde `numero`. La clave sirve una sola vez. */
@@ -82,9 +108,15 @@ export class Turnos {
         }
     }
 
+    limpiar(): void { this.#limpiar(); }
+
     #limpiar(): void {
         const ahora = this.#ahora();
-        for (const [k, t] of this.#porTicket) if (t.vence < ahora && t.fase !== 'generando') { this.#porTicket.delete(k); this.#porClave.delete(t.clave); }
+        for (const [k, t] of this.#porTicket) if (t.vence < ahora && t.fase !== 'generando') {
+            this.#porTicket.delete(k); this.#porClave.delete(t.clave);
+            if (t.numero && t.fase !== 'vinculado' && ![...this.#porTicket.values()].some((o) => o.numero === t.numero)) this.#v.descartar?.(t.numero);
+        }
+        for (const [n, l] of this.#pedidosNumero) if (l.at(-1)! < ahora - HORA_MS) this.#pedidosNumero.delete(n);
     }
 }
 

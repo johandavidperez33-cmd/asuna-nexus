@@ -12,10 +12,10 @@ function h(tag, props, ...hijos) {
 }
 function paso(n) { pasos.forEach((li, i) => { li.className = i < n ? 'hecho' : i === n ? 'ahora' : ''; }); }
 function pintar(id, n, ...hijos) { if (pintado === id) return; pintado = id; paso(n); vista.replaceChildren(...hijos.filter((x) => x != null)); }
-async function api(accion, ticket) {
-    const r = await fetch('/cliente/vincular', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion, ticket }) });
+async function api(accion, ticket, numero) {
+    const r = await fetch('/cliente/vincular', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion, ticket, numero }) });
     const d = await r.json().catch(() => null);
-    if (!r.ok) throw Object.assign(new Error((d && d.error) || 'No hay conexión con el bot. Intenta de nuevo.'), { estado: r.status });
+    if (!r.ok) throw Object.assign(new Error((d && d.error) || 'No hay conexión con el bot. Intenta de nuevo.'), { estado: r.status, confirmar: !!(d && d.confirmar) });
     return d;
 }
 function guardar(t) { turno = t; try { t ? sessionStorage.setItem(GUARDA, JSON.stringify(t)) : sessionStorage.removeItem(GUARDA); } catch { /* sin almacenamiento: sigue en memoria */ } }
@@ -23,17 +23,38 @@ async function copiar(boton, texto) {
     try { await navigator.clipboard.writeText(texto); boton.textContent = '✅ Copiado'; } catch { boton.textContent = 'Mantén presionado el código para copiarlo'; }
 }
 
-function inicio(aviso) {
+/** El formulario viene en la página: se guarda para volver a mostrarlo con lo que ya se escribió. */
+const portada = [...vista.children], forma = document.getElementById('pedir'), aviso = document.getElementById('aviso');
+const confirmar = h('button', { type: 'button', onclick: porMensaje }, 'Confirmar con un mensaje');
+
+function inicio(texto, conMensaje) {
     clearTimeout(reloj); guardar(null);
-    pintar('inicio' + Math.random(), 0,
-        h('h2', {}, 'Vincula tu número'),
-        aviso ? h('p', { clase: 'mensaje' }, aviso) : null,
-        h('p', {}, 'Se abrirá WhatsApp con un mensaje ya escrito. Solo toca enviar y vuelve a esta página.'),
-        h('button', { clase: 'principal', onclick: empezar }, 'Vincular mi número'));
+    pintado = 'inicio'; paso(0);
+    vista.replaceChildren(...portada);
+    aviso.textContent = texto || ''; aviso.hidden = !texto;
+    confirmar.remove();
+    if (conMensaje) aviso.after(confirmar);
 }
-async function empezar(ev) {
-    ev.target.disabled = true;
+/** Número con país. Si lo escriben con + o 00 se respeta tal cual. */
+function leerNumero() {
+    const crudo = document.getElementById('numero').value.trim(), pais = document.getElementById('pais').value;
+    const d = crudo.replace(/\D/g, '');
+    if (crudo.startsWith('+')) return d;
+    if (crudo.startsWith('00')) return d.slice(2);
+    return pais + d.replace(/^0+/, '');
+}
+async function pedir(ev) {
+    ev.preventDefault();
+    const numero = leerNumero(), boton = forma.querySelector('.principal');
+    if (!/^[1-9]\d{7,14}$/.test(numero)) return inicio('Revisa el número: elige el país y escríbelo completo.');
+    boton.disabled = true; boton.textContent = 'Pidiendo tu código…';
+    try { guardar(await api('numero', undefined, numero)); mirar(); } catch (e) { inicio(e.message, e.confirmar); }
+    boton.disabled = false; boton.textContent = 'Pedir mi código';
+}
+async function porMensaje() {
+    confirmar.disabled = true;
     try { guardar(await api('crear')); mirar(); } catch (e) { inicio(e.message); }
+    confirmar.disabled = false;
 }
 function esperando() {
     pintar('esperando', 0,
@@ -82,7 +103,7 @@ async function mirar() {
     try {
         const e = await api('estado', turno.ticket);
         if (e.fase === 'esperando') esperando();
-        else if (e.fase === 'generando') pintar('generando', 1, h('h2', {}, 'Número confirmado'), h('p', { clase: 'espera' }, 'Pidiéndole tu código a WhatsApp…'));
+        else if (e.fase === 'generando') pintar('generando', 1, h('h2', {}, 'Preparando tu código'), h('p', { clase: 'espera' }, 'Tarda unos segundos…'));
         else if (e.fase === 'codigo') { codigo(e); pausa = 1500; }
         else if (e.fase === 'vinculado') return listo();
         else if (e.otro) pintar('fallo' + e.motivo, 1, h('h2', {}, 'No salió el código'), h('p', {}, e.motivo), h('button', { clase: 'principal', onclick: otro }, 'Pedir otro código'));
@@ -95,6 +116,6 @@ async function mirar() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) mirar(); });
 paso(0);
-document.getElementById('empezar').addEventListener('click', empezar);
+forma.addEventListener('submit', pedir);
 try { turno = JSON.parse(sessionStorage.getItem(GUARDA)); } catch { /* nada guardado */ }
 if (turno) mirar();

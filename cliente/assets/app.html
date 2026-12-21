@@ -1,5 +1,5 @@
 <!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Asuna Nexus</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://asunabot.com/cliente/api; img-src 'self' blob: data:; form-action 'none'; base-uri 'none'"><style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://asunabot.com/cliente/api https://asunabot.com/cliente/vincular; img-src 'self' blob: data:; form-action 'none'; base-uri 'none'"><style>
 *{box-sizing:border-box}html{background:#120d17;color-scheme:dark}body{background:linear-gradient(#31203f,#18121e 340px);color:#fcf8ff;font:16px/1.45 system-ui;margin:auto;padding:18px 19px 105px;max-width:490px;min-height:100dvh;--a:#d6a7ff}h1{font-size:28px;letter-spacing:-1px;margin:18px 0}h2{font-size:18px;margin:21px 0 10px}p,small{font-size:14px;color:#cabdd6;display:block}b,a,summary{color:var(--a);text-decoration:none}a,button,summary{cursor:pointer}header,nav,.r,label,.link{display:flex;align-items:center;gap:10px;justify-content:space-between}header{font-size:14px;font-weight:650;min-height:40px}section,details,.link{background:#2e2437;border:1px solid #ffffff0d;padding:16px;border-radius:18px;margin:12px 0}section .link{margin:0;padding:12px 0;border:0;border-radius:0}section .link+.link{border-top:1px solid #ffffff14}.link{color:white;font-weight:600}.link small{font-weight:400}button,input,select,textarea{font:inherit;border:0;padding:13px;border-radius:14px;width:100%;background:#3f314c;color:white}button{font-weight:650;font-size:15px;min-height:48px}.primary{background:var(--a);color:#281638;margin:16px 0 4px}.r>*{flex:1;min-width:0}label{font-weight:600;min-height:42px}input[type=checkbox]{appearance:none;padding:4px;width:46px;height:26px;flex:none;background:#6a5e74;margin:0}input:checked{background:var(--a)}input[type=checkbox]:after{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}input:checked:after{margin-left:auto;background:#2b163d}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);background:#201827;width:min(490px,100%);padding:12px 7px calc(13px + env(safe-area-inset-bottom));border-top:1px solid #ffffff15;gap:2px}nav a{color:#c2b6cd;flex:1;text-align:center;font-size:12px}nav svg{display:block;margin:auto auto 4px;width:23px;height:23px}nav .sel{color:var(--a);font-weight:bold}.sel{color:var(--a)}button.sel{box-shadow:inset 0 0 0 2px var(--a)}img{display:block;width:100%;border-radius:12px;max-height:210px;object-fit:cover}.tile{padding:7px;text-align:left}.tile img,.aa{height:90px;display:grid;place-items:center;margin-bottom:7px}.aa{font-size:33px;background:#281e30;border-radius:9px}textarea{margin:10px 0;resize:vertical}summary{margin-top:9px}output{color:#d1a7f5;display:block;margin-top:12px}#toast{position:fixed;bottom:85px;background:#eedaff;color:#301745;padding:12px 18px;left:50%;transform:translateX(-50%);border-radius:20px;width:max-content;max-width:90%}#toast:empty{display:none}.avatar{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#bf75ff,#714498);flex:none}#cover{background:linear-gradient(0deg,#1e1327 0%,transparent 94%),url(paisaje.svg) center/cover;padding-top:80px}#cover strong{font-size:23px}.chip{font-size:13px;padding:9px}article{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}.plain{background:none;padding:0;width:auto;color:var(--a)}[hidden]{display:none!important}
 </style><style>
 html{background:#0b0511}
@@ -123,11 +123,14 @@ function startPage(title,html){
  q('main').innerHTML='<h1>'+title+'</h1>'+html
  scrollTo(0,0)
 }
+const campoNumero='<label for=country>País o territorio</label><button type=button id=country aria-haspopup=dialog><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2><circle cx=10 cy=10 r=7 /><path d="M15 15L22 22"/></svg><span id=chosen>Buscar país</span>⌄</button><dialog id=picker aria-label="Elegir país"><div class=number><input type=search id=query placeholder="Nombre o prefijo" aria-label="Buscar país"><button id=close aria-label="Cerrar">×</button></div><div id=results></div></dialog><form><label for=phone>Número de WhatsApp</label><div class=number><b id=prefix>+</b><input id=phone type=tel autocomplete=tel-national placeholder="Número nacional" required maxlength=24></div>'
 function cuenta(login=false){
- startPage(login?'Inicia sesión':'Crea tu cuenta',(login?'':'<b>01 / 03　Registro</b>')+'<p>Usa el número vinculado a tu subbot. Nunca compartas tu PIN.</p><label for=country>País o territorio</label><button type=button id=country aria-haspopup=dialog><svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=2><circle cx=10 cy=10 r=7 /><path d="M15 15L22 22"/></svg><span id=chosen>Buscar país</span>⌄</button><dialog id=picker aria-label="Elegir país"><div class=number><input type=search id=query placeholder="Nombre o prefijo" aria-label="Buscar país"><button id=close aria-label="Cerrar">×</button></div><div id=results></div></dialog><form><label for=phone>Número de WhatsApp</label><div class=number><b id=prefix>+</b><input id=phone type=tel autocomplete=tel-national placeholder="Número nacional" required maxlength=24></div><label for="pass">PIN de 4 dígitos</label><input id="pass" type=password autocomplete="'+(login?'current':'new')+'-password" required inputmode=numeric pattern="[0-9]{4}" minlength=4 maxlength=4 placeholder="••••"><label>Mostrar PIN<input type=checkbox id=show></label><label>Recordar este dispositivo 30 días<input id=recordar type=checkbox checked></label><small>Desmarca esta opción en teléfonos compartidos.</small><output></output><button class=primary>'+(login?'Entrar':'Crear cuenta')+'</button></form>')
+ turno++
+ startPage(login?'Inicia sesión':'Crea tu cuenta',(login?'':'<b>01 / 03　Registro</b>')+'<p>Usa el número vinculado a tu subbot. Nunca compartas tu PIN.</p>'+campoNumero+'<label for="pass">PIN de 4 dígitos</label><input id="pass" type=password autocomplete="'+(login?'current':'new')+'-password" required inputmode=numeric pattern="[0-9]{4}" minlength=4 maxlength=4 placeholder="••••"><label>Mostrar PIN<input type=checkbox id=show></label><label>Recordar este dispositivo 30 días<input id=recordar type=checkbox checked></label><small>Desmarca esta opción en teléfonos compartidos.</small><output></output><button class=primary>'+(login?'Entrar':'Crear cuenta')+'</button></form>')
  chooseCountry()
  q('#show').onchange=e=>q('#pass').type=e.target.checked?'text':'password'
  boton(login?'Crear cuenta':'Ya tengo cuenta',()=>cuenta(!login))
+ boton('Vincular un número nuevo',()=>vincular())
  q('form').onsubmit=e=>{
   e.preventDefault()
   const p=libphonenumber.parsePhoneNumberFromString(q('#phone').value,region)
@@ -141,8 +144,69 @@ function cuenta(login=false){
   })
  }
 }
+// Vincular desde la app: se escribe el número y el código sale aquí. No se le escribe a nadie por WhatsApp.
+let turno=0
+async function apiVincular(accion,datos={}){
+ const r=await fetch('/cliente/vincular',{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({accion,...datos}),signal:AbortSignal.timeout(20000)})
+ const d=await r.json().catch(()=>null)
+ if(!r.ok||!d)throw Object.assign(Error(d?.error||'No hay conexión con el bot. Intenta de nuevo.'),{estado:r.status})
+ return d
+}
+function vincular(){
+ turno++
+ startPage('Vincula tu número','<p>Escribe el WhatsApp que quieres convertir en bot. El código sale aquí mismo.</p>'+campoNumero+'<output></output><button class=primary>Pedir mi código</button></form>')
+ chooseCountry()
+ boton('Ya está vinculado',()=>cuenta())
+ q('form').onsubmit=e=>{
+  e.preventDefault()
+  const p=region&&libphonenumber.parsePhoneNumberFromString(q('#phone').value,region)
+  if(!p?.isValid())return aviso('Comprueba el país y el número.')
+  tarea(async()=>{
+   try{esperarCodigo((await apiVincular('numero',{numero:p.number.slice(1)})).ticket)}catch(x){q('output').textContent=x.message}
+  })
+ }
+}
+function esperarCodigo(ticket){
+ const mio=++turno;let visto=''
+ const pantalla=(id,titulo,html)=>{if(visto===id)return false;visto=id;startPage(titulo,html);return true}
+ const otro=()=>boton('Pedir otro código',async()=>{await apiVincular('otro',{ticket});visto=''}).className='primary'
+ pantalla('espera','Preparando tu código','<p>Tarda unos segundos…</p>')
+ async function mirar(){
+  if(mio!==turno)return
+  let pausa=2500
+  try{
+   const e=await apiVincular('estado',{ticket})
+   if(mio!==turno)return
+   if(e.fase==='vinculado'){
+    turno++
+    startPage('Tu número quedó vinculado','<p>Ahora crea tu cuenta para activarlo. El código de registro llega a tu propio chat de WhatsApp, el que tienes contigo.</p>')
+    boton('Crear cuenta',()=>cuenta()).className='primary'
+    return
+   }
+   if(e.fase==='codigo'&&e.segundos){
+    if(pantalla(e.codigo,'Pon este código en WhatsApp','<p id=codigo style="font:700 32px/1.4 monospace;letter-spacing:4px;text-align:center;user-select:all"></p><p id=reloj style="text-align:center"></p><p>1. En WhatsApp abre Dispositivos vinculados.</p><p>2. Toca Vincular un dispositivo.</p><p>3. Toca Vincular con número de teléfono y pon el código.</p>')){
+     q('#codigo').textContent=e.codigo.slice(0,4)+'-'+e.codigo.slice(4)
+     boton('Copiar código',async()=>{await navigator.clipboard.writeText(e.codigo);aviso('Copiado')})
+    }
+    q('#reloj').textContent='Vence en '+e.segundos+' segundos'
+    pausa=1500
+   }else if(e.fase==='codigo'||e.fase==='error'){
+    if(pantalla('fin'+e.fase+e.otro,e.fase==='codigo'?'El código venció':'No salió el código','<p id=motivo></p>')){
+     q('#motivo').textContent=e.motivo||'Si ya lo pusiste en WhatsApp, espera unos segundos.'
+     if(e.otro)otro()
+     boton('Empezar de nuevo',()=>vincular())
+    }
+   }else pantalla('espera','Preparando tu código','<p>Tarda unos segundos…</p>')
+  }catch(x){
+   if(x.estado===404){vincular();return aviso('Tu turno venció. Empieza de nuevo.')}
+   pausa=6000
+  }
+  setTimeout(mirar,pausa)
+ }
+ mirar()
+}
 function verificar(numero,solicitud){
- startPage('Confirma tu número','<p>Si tu solicitud es válida, recibirás por WhatsApp un código válido durante cinco minutos.</p><form><label>Código de seis dígitos<input inputmode=numeric required pattern="[0-9]{6}" maxlength=6></label><button class=primary>Confirmar</button></form>')
+ startPage('Confirma tu número','<p>Si tu solicitud es válida, recibirás en tu propio chat de WhatsApp (el que tienes contigo) un código válido durante cinco minutos.</p><form><label>Código de seis dígitos<input inputmode=numeric required pattern="[0-9]{6}" maxlength=6></label><button class=primary>Confirmar</button></form>')
  q('form').onsubmit=e=>{e.preventDefault();tarea(async()=>entrar(await api('verificar',{numero,solicitud,codigo:q('input').value})))}
  boton('Volver y solicitar otro código',()=>cuenta())
 }

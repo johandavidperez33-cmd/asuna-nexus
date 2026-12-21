@@ -2,7 +2,7 @@ import { cargarApk, iniciarEntregas, pedirReenvio } from './entrega.ts';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import type { Nexus } from '../nexus.ts';
-import { Cuentas, type Preferencias } from './cuentas.ts';
+import { Cuentas, cuenta, type Preferencias } from './cuentas.ts';
 import { dispositivo } from './dispositivo.ts';
 import { ajuste } from '../core/ajustes.ts';
 import { Turnos, ponerTurnos } from './vincular.ts';
@@ -51,10 +51,29 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
     const turnos=new Turnos({crearSubbot:(numero,dueno)=>n.crearSubbot(numero,dueno).catch((e:Error&{codigo?:string})=>{
         if(e.codigo==='ya_vinculado') pedirReenvio(n.db,numero);
         throw e;
-    }),abierta:id=>n.sesiones.estaAbierta(id)});
+    }),abierta:id=>n.sesiones.estaAbierta(id),
+        // Solo es "nuevo" si no tiene sesión o la que tiene nunca llegó a vincularse.
+        conocido:numero=>{const s=n.db.sesionPorNumero(numero);return !!s&&(n.sesiones.estaAbierta(s.id)||cuenta(n.db,s.id)?.fase!=='vinculo');},
+        descartar:numero=>{
+            const s=n.db.sesionPorNumero(numero);
+            if(s?.tipo==='subbot'&&cuenta(n.db,s.id)?.fase==='vinculo'&&!n.sesiones.estaAbierta(s.id)) n.sesiones.borrar(s.id,'pagina');
+        }});
+    // Cómo tiene WhatsApp registrado el número (México lleva un 1 y Argentina un 9 que la gente no escribe).
+    // Es una consulta: no le llega nada a nadie. null = no tiene WhatsApp.
+    const enWhatsApp=async(numero:string):Promise<string|null>=>{
+        try {
+            const s=n.sesiones.conexion('principal')?.socket as unknown as {onWhatsApp?(n:string):Promise<{jid?:string;exists?:unknown}[]|undefined>}|undefined;
+            if(!s?.onWhatsApp) return numero;
+            let reloj:NodeJS.Timeout|undefined;
+            const r=await Promise.race([s.onWhatsApp('+'+numero),new Promise<undefined>(ok=>{reloj=setTimeout(ok,8000,undefined);})]).finally(()=>clearTimeout(reloj));
+            if(!r) return numero;
+            const x=r.find(y=>y.exists);
+            return x?/^(\d{8,15})@s\.whatsapp\.net$/.exec(x.jid??'')?.[1]??numero:null;
+        } catch {return numero;}
+    };
     ponerTurnos(turnos);
     const limites=new Map<string,number>();
-    const limpiar=setInterval(()=>limites.clear(),60000);
+    const limpiar=setInterval(()=>{limites.clear();turnos.limpiar();},60000);
     limpiar.unref();
     let ocupados=0;
     const server=createServer(async(req,res)=>{
@@ -84,8 +103,9 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
             try {
                 let raw='';
                 for await(const chunk of req){raw+=chunk;if(raw.length>500)throw Error();}
-                const {accion,ticket}=JSON.parse(raw);
-                if(accion==='crear'){
+                const {accion,ticket,numero}=JSON.parse(raw);
+                if(accion==='numero'&&(typeof numero!=='string'||!/^[1-9]\d{7,14}$/.test(numero))) return no(400,'Revisa el número: país y número completo.');
+                if(accion==='crear'||accion==='numero'){
                     if(!ajuste<boolean>('subbots.pagina')) return no(403,'Vincular desde la página está apagado por ahora.');
                     const kc='c|'+ip, creados=(limites.get(kc)??0)+1;
                     if(creados>10) return no(429,'Demasiados intentos. Espera un minuto.');
@@ -95,6 +115,13 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
                     if(!bot||!/^\d{8,15}$/.test(bot)) return no(503,'El bot se está conectando. Intenta en un momento.');
                     const adm=n.sesiones.admision();
                     if(!adm.ok) return no(503,'El bot está lleno en este momento. Intenta más tarde.');
+                    if(accion==='numero'){
+                        const real=await enWhatsApp(numero);
+                        if(!real) return no(400,'Ese número no tiene WhatsApp. Revisa el país y el número.');
+                        const r=turnos.directo(real);
+                        if('ticket' in r) return enviar(r);
+                        res.writeHead(409);return enviar({error:r.motivo,confirmar:r.confirmar===true});
+                    }
                     const t=turnos.crear();
                     if(!t) return no(503,'Hay mucha gente vinculando. Intenta en unos minutos.');
                     const texto=(n.mensajes.configSesion('principal').prefijo||'#')+'vincular '+t.clave;

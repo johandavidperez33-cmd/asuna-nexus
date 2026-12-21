@@ -7,7 +7,7 @@ Todas las rutas salvo `/v1/salud`, `/v1/listo` y `POST /v1/sesion` piden `Author
 |---|---|---|
 | GET | `/v1/salud` | Vivo (sin token) |
 | GET | `/`, `/vincular` | Página para vincular un número (sin token) |
-| POST | `/cliente/vincular` | API de esa página, en el puerto de clientes: `{accion: crear\|estado\|otro, ticket}`. El número lo confirma el mensaje `#vincular 123456` |
+| POST | `/cliente/vincular` | API de esa página, en el puerto de clientes: `{accion: numero\|crear\|estado\|otro, numero, ticket}`. `numero` da el código directo; si ese número ya tuvo bot, `crear` lo confirma con el mensaje `#vincular 123456` |
 | GET | `/v1/listo` | Listo para atender (sin token) |
 | POST | `/v1/sesion` | `{clave}` → `{token, vence}` (5 intentos/min por IP) |
 | POST | `/v1/sesion/revocar` | Invalida todos los tokens emitidos |

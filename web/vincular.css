@@ -23,6 +23,9 @@ button,.boton{display:flex;align-items:center;justify-content:center;width:100%;
 .principal{background:linear-gradient(120deg,#9b35f0,var(--hondo));border-color:transparent;color:#fff;box-shadow:0 8px 28px #8a2be255}
 button:hover,.boton:hover,.entrar:hover{filter:brightness(1.14)}button:active,.boton:active{transform:scale(.985)}button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid #dcb3ff;outline-offset:3px}
+label{display:block;margin:14px 0 6px;font-weight:650;font-size:16px}
+input,select{display:block;width:100%;min-height:54px;padding:12px 14px;border:1px solid #6b3aa8;border-radius:14px;background:var(--noche);color:var(--plata);font:inherit;font-size:18px}
+input::placeholder{color:#8d7da8}input+.aviso{margin-top:14px}.panel .aviso{color:#ffc9a3;margin-bottom:0}form .principal{margin-top:18px}
 .codigo{display:flex;justify-content:center;gap:clamp(3px,1.2vw,7px);margin:18px 0 14px}
 .codigo span{flex:1;max-width:44px;padding:11px 0;text-align:center;font:750 clamp(21px,6.4vw,29px)/1.2 ui-monospace,Menlo,Consolas,monospace;background:var(--noche);border:1px solid #7d47bd;border-radius:10px}
 .codigo span:nth-child(4){margin-right:10px}

@@ -73,3 +73,45 @@ test('página: el mensaje desde WhatsApp confirma el número, la página muestra
     nx.ajustes.cambiar({ 'subbots.pagina': false });
     assert.equal((await post('crear')).estado, 403);
 });
+
+test('número escrito en la página: da el código sin mandarle mensajes a nadie; lo que no se completa se borra', async (t) => {
+    const sockets = new Map<string, SocketFalso>();
+    const nx = new Nexus(configPrueba(dirTemporal()), async (id) => { const s = new SocketFalso(); sockets.set(id, s); if (id !== 'principal') setTimeout(() => s.pedirQr(), 5); return s; }, REGISTROS, crearLogger('silent'));
+    const server = cliente(nx, 'a'.repeat(32), 0).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => { server.close(); await nx.apagar(); });
+    const post = async (accion: string, x = {}) => { const r = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/cliente/vincular`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion, ...x }) }); return { estado: r.status, d: await r.json() as any }; };
+    nx.db.crearSesion({ id: 'principal', tipo: 'principal', numero: '573000000099', dueno: 'owner' });
+    await nx.sesiones.reiniciar('principal', 'prueba');
+    const p = sockets.get('principal')!;
+    p.user = { id: '573000000099:2@s.whatsapp.net' }; p.abrir();
+    // WhatsApp devuelve el número como lo tiene registrado (México con el 1).
+    Object.assign(p, { onWhatsApp: async (n: string) => (n === '+520000000000' ? [] : [{ exists: true, jid: n.slice(1).replace(/^52(?!1)/, '521') + '@s.whatsapp.net' }]) });
+    assert.equal((await post('numero', { numero: '12' })).estado, 400);
+    assert.match((await post('numero', { numero: '520000000000' })).d.error, /no tiene WhatsApp/);
+    const { d } = await post('numero', { numero: '525500000001' });
+    let e: any;
+    for (let i = 0; i < 50 && (e = (await post('estado', { ticket: d.ticket })).d).fase !== 'codigo'; i++) await esperar(20);
+    assert.equal(e.codigo, 'ABCD1234');
+    const s = nx.db.sesionPorNumero('5215500000001')!;
+    assert.equal(s.dueno, '5215500000001@s.whatsapp.net');
+    assert.match((await post('numero', { numero: '525500000001' })).d.error, /Espera un minuto/);
+    const sk = sockets.get(s.id)!; sk.user = { id: '5215500000001:4@s.whatsapp.net' }; sk.abrir(); await esperar(40);
+    assert.equal((await post('estado', { ticket: d.ticket })).d.fase, 'vinculado');
+    assert.equal(nx.db.dato<any>('cliente', s.id, null).fase, 'pendiente');
+    assert.equal(p.enviados.length, 0, 'el bot oficial no le escribió a nadie');
+    // Otro escribe un número que ya es bot (aunque esté caído): no puede tocarlo.
+    sk.cerrar(428); await esperar(20);
+    const ajeno = await post('numero', { numero: '525500000001' });
+    assert.deepEqual([ajeno.estado, ajeno.d.confirmar], [409, true]);
+});
+
+test('turnos por número: límites y limpieza de lo que quedó a medias', async () => {
+    let ahora = 1e9; const borrados: string[] = [];
+    const t = new Turnos({ crearSubbot: async () => ({ codigo: 'ABCD0001', sesionId: 'x' }), abierta: () => false, descartar: (n) => { borrados.push(n); } }, () => ahora);
+    for (let i = 0; i < 3; i++) { assert.ok('ticket' in t.directo('573000000021')); ahora += 61_000; }
+    assert.match((t.directo('573000000021') as any).motivo, /una hora/);
+    await esperar(5); ahora += 11 * 60_000; t.limpiar();
+    assert.deepEqual(borrados, ['573000000021']);
+    ahora += 3_600_000; assert.ok('ticket' in t.directo('573000000021'));
+});

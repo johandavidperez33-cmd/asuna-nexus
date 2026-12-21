@@ -32,7 +32,7 @@ public class Main extends Activity {
    }
    public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
     String path=r.getUrl().toString().split("#",2)[0];
-    if(path.equals(origin+"api") && "POST".equals(r.getMethod()) && !r.isRedirect()) return null;
+    if((path.equals(origin+"api")||path.equals(origin+"vincular")) && "POST".equals(r.getMethod()) && !r.isRedirect()) return null;
     try{
      if(path.equals(origin+"app.html"))return new WebResourceResponse("text/html","UTF-8",getAssets().open("app.html"));
      if(path.equals(origin+"paisaje.svg"))return new WebResourceResponse("image/svg+xml","UTF-8",getAssets().open("paisaje.svg"));
