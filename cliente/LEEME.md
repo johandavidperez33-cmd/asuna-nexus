@@ -32,3 +32,15 @@ Comprueba con un número de prueba que tras vincularlo llega el documento por pr
 La migración 6 conserva las sesiones preexistentes en subbots_previos. Los subbots nuevos arrancan bloqueados. Detener desde el panel suspende mensajes y automatizaciones manteniendo la conexión para poder reactivarlos. Reiniciar reconecta WhatsApp. Antienlaces y antispam ignoran mensajes, sin expulsar participantes ni borrar mensajes. Las categorías seleccionadas siguen sujetas a restricciones del administrador.
 
 Antes de actualizar, pausar el actualizador automático y guardar la revisión anterior, configuración, secretos y una copia consistente y recuperable del directorio de datos completo, incluidas las sesiones. Ensayar la restauración fuera de producción. El script deploy/actualizar.sh hace reset a origin/main, que puede diferir de la rama revisada. Evitar ejecutarlo para instalar este piloto. No ejecutar deploy/instalar.sh sobre una instalación existente. Si falla, detener el servicio, preservar los datos nuevos por separado, restaurar conjuntamente versión, datos y configuración previos y verificar el principal antes de reanudar. Una versión anterior desconoce el bloqueo de pendientes.
+
+## Actualizar el piloto 0.17 que ya está en funcionamiento
+
+Para el servidor con revisión `86c267b`, servicio `asuna-nexus` activo y actualizador de main pausado, el script `deploy/actualizar-entrega.sh` instala la revisión `6c75ac5`. Guarda una copia privada de los datos con el bot detenido, arranca el servicio y comprueba los dos puertos locales. Si el arranque falla, restaura el código previo sin sobrescribir los datos actuales.
+
+Ejecuta en el VPS con el archivo firmado y la suma verificada tal como se describe arriba:
+
+```bash
+sudo bash actualizar-entrega.sh /ruta/Asuna.apk SHA256_OFICIAL
+```
+
+Sin argumentos se mantiene la configuración actual del APK. Si no hay documento validado, solo se ofrecerá activación web. Para habilitarlo después, vuelve a ejecutar el mismo script con los dos argumentos. Comprueba la versión en `https://asunabot.com/v1/salud` y finaliza una vinculación de prueba para comprobar el privado.
