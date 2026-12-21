@@ -201,6 +201,7 @@ export class TejidoSesiones extends EventEmitter<{
     /** Arranca la sesión (si hace falta) y pide el código de vinculación cuando el socket esté listo. */
     async pedirCodigo(id: string, numero: string, esperaMs = 20_000): Promise<string> {
         const anterior = this.#conexiones.get(id);
+        const verificarAnterior = this.#db.sesion(id)?.estado === 'abierta';
         if (anterior?.estado === 'bloqueada' || anterior?.estado === 'reemplazada') {
             throw new Rechazo('no_disponible', 'Sesión bloqueada o reemplazada. Revisa su estado en el panel.');
         }
@@ -228,7 +229,7 @@ export class TejidoSesiones extends EventEmitter<{
         };
         await esperar();
         // Puede llegar el 401 mientras se comprueba una sesión guardada como abierta.
-        if (this.#conexiones.get(id)?.estado === 'cerrada_sesion' && this.#db.sesion(id)?.tipo === 'subbot' && Date.now() < limite && !this.#apagando) {
+        if (verificarAnterior && this.#conexiones.get(id)?.estado === 'cerrada_sesion' && this.#db.sesion(id)?.tipo === 'subbot' && Date.now() < limite && !this.#apagando) {
             await this.#arrancar(id, true);
             await esperar();
         }
