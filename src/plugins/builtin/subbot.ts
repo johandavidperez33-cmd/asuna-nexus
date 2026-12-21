@@ -85,7 +85,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         const motivo = error instanceof Error && 'codigo' in error ? error.codigo : '';
         if (motivo === 'ya_vinculado') return ctx.responder('Tu cuenta ya está vinculada.');
         if (motivo === 'sin_capacidad') return ctx.responder('El bot no tiene capacidad para otra vinculación en este momento.');
-        if (motivo === 'sin_socket') return ctx.responder('WhatsApp no respondió a tiempo. Puedes volver a pedir #code aquí.');
+        if (motivo === 'sin_socket') return ctx.responder('La conexión sigue pendiente. Puedes volver a pedir #code aquí.');
         if (motivo === 'no_disponible') return ctx.responder('La sesión no está disponible. Pide al administrador que revise su estado.');
         if (generado) return ctx.responder('Se generó el código, pero falló el envío. Si no lo recibiste, vuelve a pedirlo en dos minutos.');
         await ctx.responder('No se pudo generar el código. Vuelve a pedir #code aquí. Si se repite, avisa al administrador.');
