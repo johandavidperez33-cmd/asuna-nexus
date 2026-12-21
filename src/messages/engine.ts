@@ -255,10 +255,11 @@ export class MotorMensajes {
         {
             const quien = remitente;
             const owner = this.#o.owners.includes(numeroDe(quien));
-            const dueno = !!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno);
+            // Dueño: quien lo creó, o quien escribe desde el propio teléfono del sub-bot
+            const dueno = propio || (!!cfg.dueno && numeroDe(quien) === numeroDe(cfg.dueno));
             if (!owner) {
                 // Con el sub-bot apagado, su dueño todavía puede prenderlo (#prenderbot / #mibot)
-                const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info' || subOnOff);
+                const prender = dueno && (ficha.id === 'sub.prender' || ficha.id === 'sub.info' || subOnOff || (ficha.id === 'util.sub' && /^on$/i.test(args[0] ?? '')));
                 if ((cfg.modo === 'pausa' && !prender) || (cfg.esSubbot && ajuste<boolean>('subbots.pausa'))) return;
                 if (cfg.modo === 'privado' && !dueno) return;
                 if (cfg.modo === 'grupos' && !esGrupoAct) return;

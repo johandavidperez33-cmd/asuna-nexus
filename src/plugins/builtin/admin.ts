@@ -259,11 +259,11 @@ async function deDueno(ctx: Contexto): Promise<void> {
     if (!esDueno) return ctx.responder('🤖 Solo el *dueño* de este sub-bot puede hacer eso.');
     const actor = `dueno:${ctx.numero}`;
     switch (c) {
-        case 'apagarbot': case 'offbot': {
+        case 'apagarbot': case 'offbot': case 'subbotoff': {
             const r = k.configSesion(ctx.sesionId, { modo: 'pausa' }, actor);
             return ctx.responder(r.ok ? `😴 Tu sub-bot está *apagado*: no responde a nadie. Préndelo con *${P(ctx)}prenderbot*.` : '⚠️ ' + r.error);
         }
-        case 'prenderbot': case 'onbot': {
+        case 'prenderbot': case 'onbot': case 'subboton': {
             const r = k.configSesion(ctx.sesionId, { modo: 'publico' }, actor);
             return ctx.responder(r.ok ? '✅ Tu sub-bot está *encendido* otra vez.' : '⚠️ ' + r.error);
         }
@@ -291,7 +291,7 @@ async function deDueno(ctx: Contexto): Promise<void> {
     }
 }
 
-const DE_DUENO = new Set(['apagarbot', 'offbot', 'prenderbot', 'onbot', 'modobot', 'prefijobot', 'mibot', 'desvincular']);
+const DE_DUENO = new Set(['apagarbot', 'offbot', 'prenderbot', 'onbot', 'subboton', 'subbotoff', 'modobot', 'prefijobot', 'mibot', 'desvincular']);
 const DE_OWNER = new Set(['subbots', 'bots', 'apagarsub', 'prendersub', 'borrarsub', 'reiniciar', 'modo', 'prefijo', 'bloquear', 'block', 'desbloquear', 'unblock',
     'addmoney', 'quitar', 'difundir', 'bc', 'salir', 'leave', 'apagarcmd', 'prendercmd', 'pausasubs', 'grupos']);
 

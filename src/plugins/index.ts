@@ -82,8 +82,8 @@ const TODOS: Registro[] = [
         ['owner.grupos', ['grupos'], 'Grupos donde está este bot.', 'grupos', { permiso: 'owner' }],
     ]),
     ...paquete('Sub-bots', admin, [
-        ['sub.apagar', ['apagarbot', 'offbot'], 'Dueños: apaga TU sub-bot en todos lados.', 'apagarbot'],
-        ['sub.prender', ['prenderbot', 'onbot'], 'Dueños: prende TU sub-bot.', 'prenderbot'],
+        ['sub.apagar', ['apagarbot', 'offbot', 'subbotoff'], 'Dueños: apaga TU sub-bot en todos lados.', 'apagarbot'],
+        ['sub.prender', ['prenderbot', 'onbot', 'subboton'], 'Dueños: prende TU sub-bot.', 'prenderbot'],
         ['sub.modo', ['modobot'], 'Dueños: a quién responde tu sub-bot.', 'modobot publico/privado/grupos/chats'],
         ['sub.prefijo', ['prefijobot'], 'Dueños: prefijo de tu sub-bot.', 'prefijobot [símbolo]'],
         ['sub.info', ['mibot'], 'Dueños: estado y opciones de tu sub-bot.', 'mibot'],

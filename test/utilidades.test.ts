@@ -99,6 +99,29 @@ test('#subbot off / on: el dueño apaga y prende SU sub-bot (aunque conteste el 
     } finally { await nx.apagar(); }
 });
 
+test('sub-bot apagado: desde su propio teléfono se puede prender (.subbot on, .subboton, .sub on)', async () => {
+    const { nx } = banco();
+    try {
+        const { SocketFalso, esperar } = await import('./falso.ts');
+        nx.db.crearSesion({ id: 'sb-propio', tipo: 'subbot', numero: '573000000888', dueno: '99999@lid' });
+        const sock = new SocketFalso();
+        sock.user = { id: '573000000888:5@s.whatsapp.net' };
+        let n = 0;
+        const propio = async (texto: string) => {
+            const antes = sock.enviados.length;
+            nx.mensajes.recibir('sb-propio', sock, { key: { id: 'PROPIO' + ++n, remoteJid: '120363000000000123@g.us', fromMe: true }, message: { conversation: texto }, messageTimestamp: Math.floor(Date.now() / 1000) });
+            await esperar(25);
+            return sock.enviados.slice(antes).map((e) => String(e.contenido.text ?? '')).join('\n');
+        };
+        for (const orden of ['.subbot on', '.subboton', '.sub on']) {
+            nx.cambiarConfigSesion('sb-propio', { modo: 'pausa' }, 'prueba');
+            assert.equal(await propio('.menu'), '', 'apagado no responde');
+            assert.notEqual(await propio(orden), '', orden + ' responde');
+            if (orden !== '.sub on') assert.equal(nx.verConfigSesion('sb-propio')!.modo, 'publico', orden + ' lo prende');
+        }
+    } finally { await nx.apagar(); }
+});
+
 test('IA: sin clave avisa; con clave manda la petición correcta a Claude', async (t) => {
     const { nx, s, decir } = banco();
     const antes = process.env.ANTHROPIC_API_KEY;
