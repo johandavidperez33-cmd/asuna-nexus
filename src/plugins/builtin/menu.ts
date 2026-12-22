@@ -7,22 +7,30 @@ const quitarTildes = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/
 const BANNER = new URL('../../../assets/banner.jpg', import.meta.url);
 let banner: Buffer | null | undefined;
 
-/** Secciones del menú principal: número → emoji, nombre, descripción y categorías que agrupa. */
-const SECCIONES: { e: string; n: string; d: string; cats: string[]; owner?: boolean }[] = [
-    { e: '🛡️', n: 'Admins', d: 'Pongo orden en tu grupo', cats: ['Admins del grupo'] },
-    { e: '🤖', n: 'Sub-Bots', d: 'Cuido tus bots', cats: ['Sub-bots'] },
-    { e: '💰', n: 'Economía', d: 'Muevo tu dinero', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
-    { e: '🎮', n: 'Juegos', d: 'Jugamos un rato', cats: ['Juegos de grupo', 'Piedra, papel o tijera', 'Diversión'] },
-    { e: '🃏', n: 'Colecciones', d: 'Atrapa personajes', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
-    { e: '💞', n: 'Social', d: 'Abraza o molesta a alguien', cats: ['Social y comunidad', 'Interacciones con GIF'] },
-    { e: '📥', n: 'Descargas', d: 'Te pongo música', cats: ['Descargas'] },
-    { e: '🎨', n: 'Stickers', d: 'Hago tus stickers', cats: ['Stickers e imágenes'] },
-    { e: '🧠', n: 'IA', d: 'Pregúntame lo que sea', cats: ['Inteligencia artificial'] },
-    { e: '🌐', n: 'Internet', d: 'Clima, fútbol y más', cats: ['Internet y deportes'] },
-    { e: '🧰', n: 'Herramientas', d: 'Te ayudo con pendientes', cats: ['Herramientas'] },
-    { e: '🔞', n: '+18', d: 'Solo adultos, con #18on', cats: ['Interacciones +18'] },
+// Foto (banner morado neón) de cada salón. Se lee una vez y se guarda en memoria.
+const SALONES = new URL('../../../assets/salones/', import.meta.url);
+const bannerSalon = new Map<string, Buffer | null>();
+const cargarSalon = async (img: string): Promise<Buffer | null> => {
+    if (!bannerSalon.has(img)) bannerSalon.set(img, await readFile(new URL(`${img}.jpg`, SALONES)).catch(() => null));
+    return bannerSalon.get(img) ?? null;
+};
+
+/** Secciones del menú principal: número → emoji, nombre, descripción, categorías y foto del salón. */
+const SECCIONES: { e: string; n: string; d: string; cats: string[]; img?: string; owner?: boolean }[] = [
+    { e: '🛡️', n: 'Admins', d: 'Pongo orden en tu grupo', img: 'admins', cats: ['Admins del grupo'] },
+    { e: '🤖', n: 'Sub-Bots', d: 'Cuido tus bots', img: 'subbots', cats: ['Sub-bots'] },
+    { e: '💰', n: 'Economía', d: 'Muevo tu dinero', img: 'economia', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
+    { e: '🎮', n: 'Juegos', d: 'Jugamos un rato', img: 'juegos', cats: ['Juegos de grupo', 'Piedra, papel o tijera', 'Diversión'] },
+    { e: '🃏', n: 'Colecciones', d: 'Atrapa personajes', img: 'colecciones', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
+    { e: '💞', n: 'Social', d: 'Abraza o molesta a alguien', img: 'social', cats: ['Social y comunidad', 'Interacciones con GIF'] },
+    { e: '📥', n: 'Descargas', d: 'Te pongo música', img: 'descargas', cats: ['Descargas'] },
+    { e: '🎨', n: 'Stickers', d: 'Hago tus stickers', img: 'stickers', cats: ['Stickers e imágenes'] },
+    { e: '🧠', n: 'IA', d: 'Pregúntame lo que sea', img: 'ia', cats: ['Inteligencia artificial'] },
+    { e: '🌐', n: 'Internet', d: 'Clima, fútbol y más', img: 'internet', cats: ['Internet y deportes'] },
+    { e: '🧰', n: 'Herramientas', d: 'Te ayudo con pendientes', img: 'herramientas', cats: ['Herramientas'] },
+    { e: '🔞', n: '+18', d: 'Solo adultos, con #18on', img: 'mas18', cats: ['Interacciones +18'] },
     // Al final: así cada número abre lo mismo para todos, sea quien sea el que responda.
-    { e: '👑', n: 'Owner', d: 'Los secretos del trono', cats: ['Owner'], owner: true },
+    { e: '👑', n: 'Owner', d: 'Los secretos del trono', img: 'owner', cats: ['Owner'], owner: true },
 ];
 
 const fecha = () => {
@@ -63,6 +71,13 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         partes.push('', '👑 _¿Con cuál empezamos?_', `> 🌹 _${pie}_ · ↩️ *${ctx.prefijo}menu* para volver`);
         return partes.join('\n');
     };
+    // Envía el salón: foto morado neón + texto si está el banner y el ajuste; si no, solo texto.
+    const enviarSeccion = async (d: { responder: Contexto['responder']; enviar: Contexto['enviar'] }, s: (typeof visibles)[number]) => {
+        const texto = seccion(s);
+        const foto = s.img && ajuste<boolean>('menu.bannerSalones') ? await cargarSalon(s.img) : null;
+        if (foto) await d.enviar({ image: foto, caption: texto });
+        else await d.responder(texto);
+    };
 
     const buscar = (t: string) => {
         const q = quitarTildes(t.trim()).replace(/^[#.!/]/, '');
@@ -74,7 +89,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     if (pedido) {
         const s = buscar(pedido);
         if (!s) return ctx.responder(`🔎 No existe esa sección. Escribe *${ctx.prefijo}menu* para verlas.`);
-        return ctx.responder(seccion(s));
+        return enviarSeccion(ctx, s);
     }
 
     const { hora, dia } = fecha();
@@ -105,7 +120,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         const q = quitarTildes(r.texto.trim());
         const s = visibles.find((x) => !x.owner && quitarTildes(x.n) === q);
         if (!s) return false;
-        await r.responder(seccion(s));
+        await enviarSeccion(r, s);
         return true;
     });
 }

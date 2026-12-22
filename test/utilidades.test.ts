@@ -372,6 +372,25 @@ test('menú: abre la sección por número, por #número o por nombre', async () 
     } finally { await nx.apagar(); }
 });
 
+test('menú: cada salón llega con su foto morado neón, y el ajuste la apaga', async () => {
+    const { nx, s, decir } = banco();
+    try {
+        // Con la foto prendida: el salón llega como imagen + texto.
+        assert.ok(nx.ajustes.cambiar({ 'menu.bannerSalones': true }).ok);
+        const antes = s.enviados.length;
+        assert.match(String(await decir('#menu juegos', '573000000145@s.whatsapp.net')), /JUEGOS/);
+        const conFoto = s.enviados.slice(antes).find((e) => Buffer.isBuffer(e.contenido.image));
+        assert.ok(conFoto, 'el salón llega con imagen');
+        assert.ok((conFoto!.contenido.image as Buffer).length > 1000, 'la foto pesa algo');
+        assert.match(String(conFoto!.contenido.caption ?? ''), /JUEGOS/, 'la foto lleva el texto del salón');
+        // Con la foto apagada: solo texto, sin imagen.
+        assert.ok(nx.ajustes.cambiar({ 'menu.bannerSalones': false }).ok);
+        const antes2 = s.enviados.length;
+        assert.match(String(await decir('#menu juegos', '573000000146@s.whatsapp.net')), /JUEGOS/);
+        assert.ok(!s.enviados.slice(antes2).some((e) => Buffer.isBuffer(e.contenido.image)), 'apagada no manda imagen');
+    } finally { await nx.apagar(); }
+});
+
 test('ajustes: apagar la IA, cambiar prefijo y el nombre del menú se aplican al instante', async (t) => {
     const fetchReal = globalThis.fetch;
     globalThis.fetch = (async () => { throw new Error('sin red'); }) as typeof fetch;

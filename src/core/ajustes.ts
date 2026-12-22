@@ -34,6 +34,7 @@ export const CATALOGO: DefAjuste[] = [
     // Menú
     { id: 'general.decorado', seccion: '⚙️ General', titulo: 'Mensajes decorados', ayuda: 'Pone título y pie bonitos a las respuestas.', tipo: 'bool', defecto: true },
     { id: 'menu.banner', seccion: '📋 Menú', titulo: 'Mostrar banner', ayuda: 'La imagen de arriba del menú.', tipo: 'bool', defecto: true },
+    { id: 'menu.bannerSalones', seccion: '📋 Menú', titulo: 'Foto en cada salón', ayuda: 'Muestra una foto morado neón al abrir cada salón del menú.', tipo: 'bool', defecto: true },
     { id: 'menu.pais', seccion: '📋 Menú', titulo: 'País', ayuda: 'Texto de la línea País.', tipo: 'texto', defecto: '🇨🇴 Colombia', largo: 40 },
     { id: 'menu.pie', seccion: '📋 Menú', titulo: 'Pie del menú', ayuda: 'Texto final del menú.', tipo: 'texto', defecto: 'Asuna Nexus 2.0', largo: 40 },
     // IA
