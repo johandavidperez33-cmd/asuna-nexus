@@ -93,12 +93,15 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     }
 
     const { hora, dia } = fecha();
+    // El marco crece con el nombre y termina justo donde acaba el título (medido en WhatsApp: 23 letras en negrita + corona ≈ 19 rayas).
+    const titulo = `El Reino de ${nombre}`;
+    const raya = '─'.repeat(Math.min(28, Math.max(16, Math.round(titulo.length * 0.826))));
     const texto = [
-        '╭────────────────╮',
-        `  👑 *El Reino de ${nombre}*`,
-        '╰────────────────╯',
+        `╭${raya}╮`,
+        `  👑 *${titulo}*`,
+        `╰${raya}╯`,
         '',
-        `Hola, *${quien}* 💜 Soy ${nombre.split(' ')[0]}, tu reina.`,
+        `Hola, *${quien}* 💜 Soy ${nombre.split(' ')[0]}, tu reina 👑`,
         '¿Qué hacemos hoy?',
         `> 🕒 ${hora} · 📅 ${dia}`,
         `> 🌎 ${ajuste('menu.pais')} · 🟢 En línea`,
