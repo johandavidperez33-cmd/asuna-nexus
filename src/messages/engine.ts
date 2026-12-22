@@ -466,6 +466,23 @@ export class MotorMensajes {
         const numero = numeroDe(remitente);
         const esOwner = this.#esOwner(remitente);
 
+        // Anti privado: un no-Owner que manda COMANDOS al principal por privado recibe advertencia y, a la 3.ª, queda bloqueado.
+        if (!esGrupo && !esOwner && sesionId === 'principal' && ajuste<boolean>('general.antiPriv')) {
+            const u = this.#db.usuario(remitente);
+            if (u && !u.activo) return; // ya bloqueado: no insistir
+            const vez = this.#db.cambiarDato<Record<string, number>, number>('advPriv', 'principal', {}, (m) => (m[remitente] = (m[remitente] ?? 0) + 1));
+            const aviso = (t: string) => void sock.sendMessage(chat, { text: this.#vestir(t) }, { quoted: msg }).catch(() => {});
+            if (vez >= 3) {
+                this.#db.asegurarUsuario(remitente);
+                this.#db.actualizarUsuario(remitente, { activo: false });
+                this.#db.cambiarDato<Record<string, number>, void>('advPriv', 'principal', {}, (m) => { delete m[remitente]; });
+                this.#db.auditar('antipriv', 'usuario.bloquear', remitente);
+                aviso('🚫 *Quedaste bloqueado* por seguir escribiéndome comandos por aquí.\n> Si fue un error, pídele a un administrador que te active.');
+            } else {
+                aviso(`🔒 *No me escribas comandos por aquí.*\n> ⚠️ Advertencia *${vez}/3*: a la 3.ª te *bloqueo*.`);
+            }
+            return;
+        }
         if (!esGrupo && !esOwner && !this.#privado) return;
         if (!esOwner && !this.#dentroDelLimite(remitente)) { this.#stats.limitados++; return; }
 

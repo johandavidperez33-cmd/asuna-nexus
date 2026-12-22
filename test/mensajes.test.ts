@@ -300,3 +300,22 @@ test('#code conserva la solicitud durante una reconexión y utiliza el socket nu
         assert.equal(sockets[0]!.terminado, true);
     } finally { await nx.apagar(); }
 });
+
+test('anti privado: advierte y a la 3.ª bloquea a quien manda comandos por privado; el Owner pasa', async () => {
+    const nx = preparar();
+    nx.ajustes.cambiar({ 'general.antiPriv': true });
+    const s = new SocketFalso();
+    const X = '573000000077@s.whatsapp.net';
+    const pm = async (de = X) => { const a = s.enviados.length; nx.mensajes.recibir('principal', s, msg('#ping', de, de)); await esperar(60); return s.enviados.slice(a).map((e) => String(e.contenido.text ?? '')).join('\n'); };
+    assert.match(await pm(), /1\/3/);
+    assert.doesNotMatch(s.enviados.map((e) => String(e.contenido.text ?? '')).join('\n'), /Pong/, 'no corre el comando');
+    assert.match(await pm(), /2\/3/);
+    assert.match(await pm(), /bloquead/i);
+    assert.equal(nx.db.usuario(X)?.activo, 0, 'queda bloqueado');
+    const antes = s.enviados.length;
+    await pm();
+    assert.equal(s.enviados.length, antes, 'ya bloqueado: no responde más');
+    // El Owner por privado sí puede usar comandos
+    assert.match(await pm('573000000001@s.whatsapp.net'), /Pong/, 'el Owner pasa');
+    await nx.apagar();
+});
