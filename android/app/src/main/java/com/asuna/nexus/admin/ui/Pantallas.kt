@@ -877,7 +877,17 @@ private fun Mas(ui: EstadoUi, estado: EstadoApp, seccion: Int, abrir: (Int) -> U
 private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
     var buscar by rememberSaveable { mutableStateOf("") }
     var salir by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(Unit) { estado.cargarGrupos(); estado.cargarAjustes() }
+    var comandosDe by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(Unit) { estado.cargarGrupos(); estado.cargarAjustes(); estado.cargarPlugins() }
+    val cmdGrupo = comandosDe
+    if (cmdGrupo != null) {
+        val arr = cmdGrupo.optJSONArray("comandosBloqueados")
+        val bloq = remember(arr?.toString()) { (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }.toSet() }
+        SelectorComandos("🧩 Comandos en " + cmdGrupo.optString("nombre").ifBlank { "este grupo" },
+            "Apaga los comandos que NADIE puede usar aquí (menos tú y los admins). Si alguien los usa, el bot borra el mensaje y le advierte.",
+            ui.plugins, bloq, ui.ocupado, { comandosDe = null }) { set -> estado.comandosDeGrupo(cmdGrupo.optString("jid"), set.toList()); comandosDe = null }
+        return
+    }
     val lista = remember(ui.grupos, buscar) {
         ui.grupos.filter { buscar.isBlank() || it.optString("nombre").contains(buscar.trim(), true) }
             .sortedWith(compareByDescending<JSONObject> { it.optBoolean("code") }.thenBy { it.optString("nombre").lowercase() })
@@ -936,6 +946,10 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
                         Interruptor("🔞 +18", g.optBoolean("mas18")) { estado.mas18EnGrupo(g.optString("jid"), it) }
                     }
                     ProteccionGrupo(g) { clave, si -> estado.protegerGrupo(g.optString("jid"), clave, si) }
+                    val nBloq = g.optJSONArray("comandosBloqueados")?.length() ?: 0
+                    TextButton({ comandosDe = g }, Modifier.fillMaxWidth()) {
+                        Text("🧩 Comandos del principal" + if (nBloq > 0) " · $nBloq bloqueados" else "  ▸")
+                    }
                 }
             }
         }

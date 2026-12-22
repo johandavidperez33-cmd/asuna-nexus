@@ -259,6 +259,12 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         return if (suyos.isEmpty()) todos else todos.filter { it.optString("jid") in suyos }
     }
     fun cargarGrupos() = tarea { _ui.update { it.copy(grupos = gruposPrincipal()) } }
+    fun cargarPlugins() = tarea { if (_ui.value.plugins.isEmpty()) _ui.update { it.copy(plugins = pedir("GET", "/v1/plugins").lista("lista")) } }
+    fun comandosDeGrupo(jid: String, ids: List<String>) = tarea {
+        pedir("PATCH", "/v1/grupos/" + URLEncoder.encode(jid, "UTF-8"), JSONObject().put("comandosBloqueados", org.json.JSONArray(ids)))
+        _ui.update { s -> s.copy(grupos = s.grupos.map { if (it.optString("jid") == jid) JSONObject(it.toString()).put("comandosBloqueados", org.json.JSONArray(ids)) else it }) }
+        avisar(if (ids.isEmpty()) "✅ Todos los comandos permitidos aquí" else "🚫 ${ids.size} comandos bloqueados aquí")
+    }
     fun sincronizarGrupos() = tarea {
         val n = pedir("POST", "/v1/grupos/sincronizar", JSONObject()).optInt("grupos")
         _ui.update { it.copy(grupos = gruposPrincipal()) }
