@@ -94,10 +94,12 @@ test('copias: una sesión sin cambios conserva siempre una copia aunque se borre
     fs.mkdirSync(path.join(dir, 'sesiones'), { recursive: true });
     fs.copyFileSync(path.join(dir, 'nexus.db'), path.join(dir, 'sesiones', 's1.db'));
     // Las primeras copias envejecen 15 días (se renombran para no chocar con la nueva, que puede caer en el mismo segundo).
-    // Son dos: abrir el archivo para copiarlo crea su diario (-wal) y eso cuenta como un cambio la primera vez.
+    // Antes de cada una la sesión "cambia" con una fecha fija por delante del reloj: así no depende de en qué milisegundo se cree su diario (-wal).
     const hace15 = new Date(Date.now() - 15 * 86_400_000);
     const viejas: string[] = [];
-    for (const n of ['20200101-000000', '20200102-000000']) {
+    for (const [i, n] of ['20200101-000000', '20200102-000000'].entries()) {
+        const cambio = new Date(Date.now() + (i + 1) * 60_000);
+        fs.utimesSync(path.join(dir, 'sesiones', 's1.db'), cambio, cambio);
         const a = await hacerCopia(dir);
         assert.equal(a.sesiones, 1);
         const vieja = path.join(dir, 'copias', n);

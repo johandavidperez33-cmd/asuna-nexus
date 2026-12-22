@@ -15,20 +15,20 @@ const cargarSalon = async (img: string): Promise<Buffer | null> => {
     return bannerSalon.get(img) ?? null;
 };
 
-/** Secciones del menú principal: número → emoji, nombre, descripción, categorías y foto del salón. */
-const SECCIONES: { e: string; n: string; d: string; cats: string[]; img?: string; owner?: boolean }[] = [
+/** Secciones del menú principal: número → emoji, nombre, descripción, categorías y foto del salón. `corta`: para que quepa en una línea del menú. */
+const SECCIONES: { e: string; n: string; d: string; corta?: string; cats: string[]; img?: string; owner?: boolean }[] = [
     { e: '🛡️', n: 'Admins', d: 'Pongo orden en tu grupo', img: 'admins', cats: ['Admins del grupo'] },
     { e: '🤖', n: 'Sub-Bots', d: 'Cuido tus bots', img: 'subbots', cats: ['Sub-bots'] },
     { e: '💰', n: 'Economía', d: 'Muevo tu dinero', img: 'economia', cats: ['Perfil y economía', 'Minijuegos de dinero'] },
     { e: '🎮', n: 'Juegos', d: 'Jugamos un rato', img: 'juegos', cats: ['Juegos de grupo', 'Piedra, papel o tijera', 'Diversión'] },
     { e: '🃏', n: 'Colecciones', d: 'Atrapa personajes', img: 'colecciones', cats: ['Waifus y nekos', 'Colección Pokémon', 'Dragon Ball Z'] },
-    { e: '💞', n: 'Social', d: 'Abraza o molesta a alguien', img: 'social', cats: ['Social y comunidad', 'Interacciones con GIF'] },
+    { e: '💞', n: 'Social', d: 'Abraza o molesta a alguien', corta: 'Abraza o molesta', img: 'social', cats: ['Social y comunidad', 'Interacciones con GIF'] },
     { e: '📥', n: 'Descargas', d: 'Te pongo música', img: 'descargas', cats: ['Descargas'] },
     { e: '🎨', n: 'Stickers', d: 'Hago tus stickers', img: 'stickers', cats: ['Stickers e imágenes'] },
     { e: '🧠', n: 'IA', d: 'Pregúntame lo que sea', img: 'ia', cats: ['Inteligencia artificial'] },
     { e: '🌐', n: 'Internet', d: 'Clima, fútbol y más', img: 'internet', cats: ['Internet y deportes'] },
-    { e: '🧰', n: 'Herramientas', d: 'Te ayudo con pendientes', img: 'herramientas', cats: ['Herramientas'] },
-    { e: '🔞', n: '+18', d: 'Solo adultos, con #18on', img: 'mas18', cats: ['Interacciones +18'] },
+    { e: '🧰', n: 'Herramientas', d: 'Te ayudo con pendientes', corta: 'Te ayudo', img: 'herramientas', cats: ['Herramientas'] },
+    { e: '🔞', n: '+18', d: 'Solo adultos, con #18on', corta: 'Solo adultos', img: 'mas18', cats: ['Interacciones +18'] },
     // Al final: así cada número abre lo mismo para todos, sea quien sea el que responda.
     { e: '👑', n: 'Owner', d: 'Los secretos del trono', img: 'owner', cats: ['Owner'], owner: true },
 ];
@@ -94,9 +94,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
 
     const { hora, dia } = fecha();
     const texto = [
-        TECHO,
+        '╭────────────────╮',
         `  👑 *El Reino de ${nombre}*`,
-        PISO,
+        '╰────────────────╯',
         '',
         `Hola, *${quien}* 💜 Soy ${nombre.split(' ')[0]}, tu reina.`,
         '¿Qué hacemos hoy?',
@@ -105,9 +105,9 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '',
         TITULO_MENU,
         '',
-        ...visibles.map((s, i) => `💜 \`${i + 1}\` ${s.e} *${s.n}*\n        _${s.d}_`),
+        ...visibles.map((s, i) => `*${i + 1}* ➜ ${s.e} *${s.n}* · _${s.corta ?? s.d}_`),
         '',
-        `🌹 Responde con el *número* (ej: *4*) o escribe *${ctx.prefijo}menu juegos*`,
+        `💜 Responde con el *número* (ej: *4*) o escribe *${ctx.prefijo}menu juegos*`,
         `> 👑 _${pie}_`,
     ].join('\n');
 
