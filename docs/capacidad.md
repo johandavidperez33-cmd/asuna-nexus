@@ -80,6 +80,19 @@ Con 120.000: 20.000 mensajes en 2,2 s, p50 22 ms, p95 47 ms, p99 52 ms, 0 errore
 socket (antes ~1,12 MB). RSS: ~1,3 MB por socket, incluyendo el servidor local. Al cerrar, el heap vuelve a la base
 (33,6 → 28,1 MB) y los descriptores a 23 en las 5 rondas: sin fuga. Una sesión con chats y claves gastará más.
 
+### Revisión del 22 dic 2026 (VPS de 2 núcleos / 8 GB, sockets falsos)
+
+| Prueba | Antes | Después |
+|---|---:|---:|
+| 100.000 sesiones: arranque / recuperación | 16,4 s / 11,9 s | 13,9 s / 10,4 s |
+| 100.000 sesiones: latencia p99, errores | 75 ms, 0 | 72 ms, 0 |
+| Un sub-bot manda 2.500 comandos: otros 50 atendidos | 0 de 50 | 50 de 50 (máx. 152 ms) |
+| Borrar un sub-bot con 100.000 en la carpeta (bloqueo) | 214 ms | 0,1 ms |
+
+Las diferencias de la primera y segunda fila son de una sola corrida: pueden ser ruido.
+`bench/escala.ts nodos 40000 4`: se mató un proceso con 13.335 sesiones; 26.666 siguieron abiertas y las demás volvieron en 54 s,
+0 duplicadas, base íntegra. Con WhatsApp real (10 sub-bots, muestra de 45 s): ~10 % de un núcleo y 152 MB de RAM propia.
+
 ## NO medido todavía
 
 - **100.000 sub-bots reales.** Lo de arriba es simulado: no prueba red, cifrado, memoria con sesión iniciada ni límites de WhatsApp.

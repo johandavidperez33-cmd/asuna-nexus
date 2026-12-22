@@ -14,7 +14,7 @@ import { Gobernador, type NivelPresion } from './core/governor.ts';
 import type { Logger } from './core/logger.ts';
 import { Planificador } from './core/scheduler.ts';
 import { MotorMensajes, enHorario, type Descargador, type EnvioMinimo, type MensajeEntrante } from './messages/engine.ts';
-import { hacerCopia, listarCopias } from './storage/copias.ts';
+import { hacerCopiaAparte, listarCopias } from './storage/copias.ts';
 import { semanaActual, cerrarTemporada } from './plugins/lib/comun.ts';
 import { MotorMedia } from './media/engine.ts';
 import { MotorPlugins, type Registro, type Servicios } from './plugins/runtime.ts';
@@ -536,6 +536,7 @@ export class Nexus implements Nucleo {
                 await this.borrarInactivos();
             },
         }).catch(() => { /* descartada por presión: se intenta en el próximo minuto */ });
+        void this.copiaDiaria().catch((e: Error) => this.#log.error({ err: e.message }, 'no pude revisar las copias'));
     }
 
     /** Borra los sub-bots que llevan demasiados días sin activarse o sin conectarse. */
@@ -841,9 +842,27 @@ export class Nexus implements Nucleo {
         return { items: listarCopias(this.#cfg.dirDatos) };
     }
 
-    async crearCopia(actor: string): Promise<{ carpeta: string; sesiones: number; omitidas: number }> {
+    #copiaEnCurso: Promise<{ carpeta: string; sesiones: number; omitidas: number }> | undefined;
+    #proximaCopia = 0;
+
+    /** Una copia al día, sola. Si falla, avisa y lo intenta otra vez en una hora. */
+    async copiaDiaria(ahora = Date.now()): Promise<boolean> {
+        if (this.#cfg.rol === 'trabajador' || ahora < this.#proximaCopia) return false;
+        const ultima = listarCopias(this.#cfg.dirDatos)[0]?.instante ?? 0;
+        if (ahora - ultima < 24 * 3_600_000) { this.#proximaCopia = ultima + 24 * 3_600_000; return false; }
+        this.#proximaCopia = ahora + 3_600_000;
+        try { await this.crearCopia('automatica'); this.#proximaCopia = ahora + 24 * 3_600_000; return true; }
+        catch (e) { this.#incidente('aviso', 'copia', 'falló la copia automática: ' + (e as Error).message); return false; }
+    }
+
+    /** Dos peticiones a la vez comparten la misma copia. */
+    crearCopia(actor: string): Promise<{ carpeta: string; sesiones: number; omitidas: number }> {
+        return this.#copiaEnCurso ??= this.#copiar(actor).finally(() => { this.#copiaEnCurso = undefined; });
+    }
+
+    async #copiar(actor: string): Promise<{ carpeta: string; sesiones: number; omitidas: number }> {
         // P4: si el servidor está apurado, la copia espera (o se rechaza) en vez de quitarle recursos a los mensajes.
-        const r = await this.plan.encolar({ prioridad: 4, nombre: 'copia', timeoutMs: 10 * 60_000, ejecutar: () => hacerCopia(this.#cfg.dirDatos) });
+        const r = await this.plan.encolar({ prioridad: 4, nombre: 'copia', timeoutMs: 60 * 60_000, ejecutar: () => hacerCopiaAparte(this.#cfg.dirDatos) });
         this.db.auditar(actor, 'copia.crear', r.carpeta.split('/').pop() ?? '');
         this.#incidente('info', 'copia', `${r.sesiones} sesiones copiadas, ${r.omitidas} sin cambios`);
         return r;

@@ -422,11 +422,18 @@ export class TejidoSesiones extends EventEmitter<{
         this.#borrarArchivos(id);
     }
 
-    /** Credenciales en disco, incluidos los restos de vínculos anteriores (id.db.revocada-…, id.db.bak). */
+    /**
+     * Credenciales en disco, incluidos los restos de vínculos anteriores (id.db.revocada-…, id.db.bak).
+     * Con miles de sesiones no se recorre la carpeta (con 100.000 congela a todos los bots 0,2 s por cada borrado):
+     * se borra por nombre exacto y los restos viejos los quita limpiarRestos() al encender.
+     */
     #borrarArchivos(id: string): void {
+        const base = path.join(this.#db.dirSesiones, id + '.db');
+        for (const fin of ['', '-wal', '-shm', '-journal', '.bak']) fs.rmSync(base + fin, { recursive: true, force: true });
         const dir = this.#db.dirSesiones;
-        for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
-            if (/^\.db($|[-.])/.test(f.slice(id.length)) && f.startsWith(id)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+        if (this.#conexiones.size > 2_000 || !fs.existsSync(dir)) return;
+        for (const f of fs.readdirSync(dir)) {
+            if (f.startsWith(id) && /^\.db[-.]/.test(f.slice(id.length))) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
         }
     }
 

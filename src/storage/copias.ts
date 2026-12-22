@@ -2,6 +2,7 @@
 // Usa la API de backup de SQLite: es consistente aunque el bot esté encendido escribiendo.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { DatabaseSync, backup } from 'node:sqlite';
 
 export interface Copia { nombre: string; bytes: number; instante: number }
@@ -33,13 +34,14 @@ export async function hacerCopia(dirDatos: string, diasRetencion = 14): Promise<
     // Una sesión sin cambios solo se salta si su copia sigue en una carpeta que no se va a borrar por vieja.
     const vencida = (p: string) => Date.now() - fs.statSync(p).mtimeMs > diasRetencion * 86_400_000;
     const vigentes = fs.readdirSync(raiz).filter((d) => /^\d{8}-\d{6}$/.test(d)).map((d) => path.join(raiz, d)).filter((p) => !vencida(p));
-    const guardada = (f: string) => vigentes.some((p) => fs.existsSync(path.join(p, 'sesiones', f)));
+    const guardadas = new Set<string>();
+    for (const p of vigentes) { const s = path.join(p, 'sesiones'); if (fs.existsSync(s)) for (const f of fs.readdirSync(s)) guardadas.add(f); }
     const dirSes = path.join(dirDatos, 'sesiones');
     for (const f of fs.existsSync(dirSes) ? fs.readdirSync(dirSes) : []) {
         if (!f.endsWith('.db')) continue;
         const ruta = path.join(dirSes, f);
         const cambio = Math.max(fs.statSync(ruta).mtimeMs, fs.existsSync(ruta + '-wal') ? fs.statSync(ruta + '-wal').mtimeMs : 0);
-        if (ultimas[f] && ultimas[f]! >= cambio && guardada(f)) { omitidas++; continue; }
+        if (ultimas[f] && ultimas[f]! >= cambio && guardadas.has(f)) { omitidas++; continue; }
         await copiarVerificado(ruta, path.join(carpeta, 'sesiones', f));
         ultimas[f] = cambio;
         sesiones++;
@@ -51,7 +53,29 @@ export async function hacerCopia(dirDatos: string, diasRetencion = 14): Promise<
         const p = path.join(raiz, d);
         if (/^\d{8}-\d{6}$/.test(d) && vencida(p)) fs.rmSync(p, { recursive: true, force: true });
     }
+    // Al final: una carpeta con resumen es una copia completa, y listar no tiene que medir miles de archivos.
+    fs.writeFileSync(path.join(carpeta, RESUMEN), JSON.stringify({ bytes: pesar(carpeta), instante: Date.now() }), { mode: 0o600 });
     return { carpeta, sesiones, omitidas };
+}
+
+const RESUMEN = 'resumen.json';
+const pesar = (d: string): number => fs.readdirSync(d, { withFileTypes: true }).reduce((n, f) => n + (f.isDirectory() ? pesar(path.join(d, f.name)) : fs.statSync(path.join(d, f.name)).size), 0);
+
+/** Igual que hacerCopia, pero en otro hilo: revisar la integridad de la base no congela a los bots. */
+export function hacerCopiaAparte(dirDatos: string, diasRetencion = 14): Promise<{ carpeta: string; sesiones: number; omitidas: number }> {
+    return new Promise((ok, no) => {
+        const w = new Worker(new URL('./copias-hilo.ts', import.meta.url), { workerData: { dirDatos, diasRetencion } });
+        w.once('message', (m: { r?: Awaited<ReturnType<typeof hacerCopia>>; error?: string }) => { if (m.r) ok(m.r); else no(new Error(m.error)); });
+        w.once('error', no);
+        w.once('exit', (c) => no(new Error(`el hilo de copias terminó antes de tiempo (${c})`)));
+    });
+}
+
+/** Espacio libre suficiente: el doble de lo que pesan hoy la base y las sesiones, y nunca menos de 256 MB. */
+export function hayEspacioParaCopia(dirDatos: string, libre?: number): boolean {
+    const f = fs.statfsSync(dirDatos);
+    const base = path.join(dirDatos, 'nexus.db'), ses = path.join(dirDatos, 'sesiones');
+    return (libre ?? f.bavail * f.bsize) > Math.max(2 ** 28, 2 * ((fs.existsSync(base) ? fs.statSync(base).size : 0) + (fs.existsSync(ses) ? pesar(ses) : 0)));
 }
 
 export function listarCopias(dirDatos: string): Copia[] {
@@ -59,9 +83,7 @@ export function listarCopias(dirDatos: string): Copia[] {
     if (!fs.existsSync(raiz)) return [];
     return fs.readdirSync(raiz).filter((d) => /^\d{8}-\d{6}$/.test(d)).sort().reverse().slice(0, 50).map((d) => {
         const p = path.join(raiz, d);
-        let bytes = 0;
-        const sumar = (x: string) => { for (const f of fs.readdirSync(x)) { const r = path.join(x, f); const s = fs.statSync(r); bytes += s.isDirectory() ? (sumar(r), 0) : s.size; } };
-        sumar(p);
-        return { nombre: d, bytes, instante: fs.statSync(p).mtimeMs };
+        try { return { nombre: d, ...JSON.parse(fs.readFileSync(path.join(p, RESUMEN), 'utf8')) as { bytes: number; instante: number } }; } catch { /* copia de una versión anterior o a medias */ }
+        return { nombre: d, bytes: pesar(p), instante: fs.statSync(p).mtimeMs };
     });
 }

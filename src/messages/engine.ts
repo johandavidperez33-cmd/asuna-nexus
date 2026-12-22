@@ -534,6 +534,7 @@ export class MotorMensajes {
         cadena.cola = cadena.cola.then(() => (ficha.timeoutMs > 15_000 ? this.#planLento : this.#plan).encolar({
             prioridad: ficha.prioridad,
             nombre: ficha.id,
+            origen: sesionId,
             timeoutMs: ficha.timeoutMs + espera,
             ejecutar: async (senal) => {
                 const ci = contexto(msg.message);

@@ -10,7 +10,8 @@ import { REGISTROS } from '../src/plugins/index.ts';
 import { crearLogger } from '../src/core/logger.ts';
 import { PuertaAdmin } from '../src/admin/gateway.ts';
 import { sha256 } from '../src/admin/auth.ts';
-import { hacerCopia } from '../src/storage/copias.ts';
+import { hacerCopia, hayEspacioParaCopia, listarCopias } from '../src/storage/copias.ts';
+import { ColaLlena, Planificador } from '../src/core/scheduler.ts';
 import { traer } from '../src/plugins/lib/comun.ts';
 import { MotorMedia } from '../src/media/engine.ts';
 import { SocketFalso, configPrueba, dirTemporal, esperar } from './falso.ts';
@@ -150,4 +151,33 @@ test('grupos: una sola consulta a WhatsApp para varios mensajes, y un cambio a m
     assert.equal((await g.leer('a')).subject, 'v3', 'no se guardó la respuesta vieja');
     await assert.rejects(g.leer('malo')); await assert.rejects(g.leer('malo'));
     assert.equal(consultas, 5, 'un fallo no se guarda');
+});
+
+test('cola justa: un sub-bot ruidoso no deja esperando ni sin lugar a los demás', async () => {
+    const p = new Planificador({ concurrencia: 1, limitesCola: [10, 10, 100, 10, 10] });
+    const orden: string[] = [];
+    const pedir = (origen: string) => p.encolar({ prioridad: 2, nombre: 'x', timeoutMs: 1_000, origen, ejecutar: async () => { orden.push(origen); } });
+    const ruido = Array.from({ length: 80 }, () => pedir('ruidoso').catch((e) => e));
+    const otros = ['a', 'b', 'c'].map(pedir);
+    assert.equal(p.estadisticas().esperando[2], 53, '50 del ruidoso (la mitad) + 3');
+    await Promise.all(otros);
+    assert.ok(orden.length <= 6, `los otros salieron en ${orden.length} turnos`);
+    const r = await Promise.all(ruido);
+    assert.equal(r.filter((e) => e instanceof ColaLlena).length, 29, '1 corriendo + 50 en fila');
+    assert.deepEqual(p.estadisticas().esperando, [0, 0, 0, 0, 0]);
+});
+
+test('copia diaria: se hace sola, no se repite antes de 24 h y dos a la vez son una', async (t) => {
+    const dir = dirTemporal();
+    const nx = new Nexus(configPrueba(dir), async () => new SocketFalso(), REGISTROS, log);
+    t.after(() => nx.apagar());
+    assert.equal(await nx.copiaDiaria(), true);
+    assert.equal(await nx.copiaDiaria(), false);
+    assert.equal(listarCopias(dir).length, 1);
+    assert.ok(listarCopias(dir)[0]!.bytes > 0);
+    fs.renameSync(path.join(dir, 'copias', listarCopias(dir)[0]!.nombre), path.join(dir, 'copias', '20200101-000000'));
+    const [a, b] = await Promise.all([nx.crearCopia('x'), nx.crearCopia('y')]);
+    assert.equal(a, b);
+    assert.equal(await nx.copiaDiaria(Date.now() + 25 * 3_600_000), true, 'al otro día, otra');
+    assert.equal(hayEspacioParaCopia(dir, 2 ** 27), false, 'con el disco casi lleno no se copia');
 });

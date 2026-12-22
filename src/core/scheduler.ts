@@ -9,6 +9,8 @@ export interface Tarea<T> {
     /** Tiempo máximo en ms. Al vencer, se aborta la señal y la tarea se da por fallida. */
     timeoutMs: number;
     ejecutar: (senal: AbortSignal) => Promise<T>;
+    /** Quién la pidió (id de la sesión). Con la misma prioridad se atiende un turno por origen, no por orden de llegada. */
+    origen?: string;
 }
 
 export class ColaLlena extends Error {
@@ -50,7 +52,9 @@ export interface EstadisticasPlanificador {
 }
 
 export class Planificador {
-    #colas: EnCola[][] = [[], [], [], [], []];
+    /** Por prioridad: una fila por origen. El orden del Map es el turno: quien fue atendido pasa al final. */
+    #colas: Map<string, EnCola[]>[] = [new Map(), new Map(), new Map(), new Map(), new Map()];
+    #esperando = [0, 0, 0, 0, 0];
     #enCurso = 0;
     #o: OpcionesPlanificador;
     #admiteHasta: Prioridad = 4;
@@ -80,13 +84,17 @@ export class Planificador {
 
     encolar<T>(tarea: Tarea<T>): Promise<T> {
         const p = tarea.prioridad;
-        const cola = this.#colas[p]!;
-        if (p > this.#admiteHasta || cola.length >= this.#o.limitesCola[p]) {
+        const filas = this.#colas[p]!, origen = tarea.origen ?? '', limite = this.#o.limitesCola[p];
+        // Un solo sub-bot no puede ocupar más de la mitad de la fila: los demás siempre encuentran lugar.
+        if (p > this.#admiteHasta || this.#esperando[p]! >= limite || (origen && (filas.get(origen)?.length ?? 0) >= Math.ceil(limite / 2))) {
             this.#stats.rechazadas++;
             return Promise.reject(new ColaLlena(p));
         }
         return new Promise<T>((resolver, rechazar) => {
-            cola.push({ tarea, resolver: resolver as (v: unknown) => void, rechazar });
+            const fila = filas.get(origen);
+            const item = { tarea, resolver: resolver as (v: unknown) => void, rechazar };
+            if (fila) fila.push(item); else filas.set(origen, [item]);
+            this.#esperando[p]!++;
             this.#bombear();
         });
     }
@@ -95,8 +103,10 @@ export class Planificador {
     descartarDesde(p: Prioridad): number {
         let n = 0;
         for (let i = Math.max(p, 1); i <= 4; i++) {
-            const cola = this.#colas[i]!;
-            for (const t of cola.splice(0)) {
+            const filas = [...this.#colas[i]!.values()];
+            this.#colas[i]!.clear();
+            this.#esperando[i] = 0;
+            for (const t of filas.flat()) {
                 t.rechazar(new ColaLlena(i as Prioridad));
                 n++;
             }
@@ -108,14 +118,23 @@ export class Planificador {
     estadisticas(): EstadisticasPlanificador {
         return {
             enCurso: this.#enCurso,
-            esperando: this.#colas.map((c) => c.length),
+            esperando: [...this.#esperando],
             ...this.#stats,
             admiteHasta: this.#admiteHasta,
         };
     }
 
     #siguiente(): EnCola | undefined {
-        for (const cola of this.#colas) if (cola.length) return cola.shift();
+        for (let p = 0; p < 5; p++) {
+            const filas = this.#colas[p]!;
+            for (const [origen, fila] of filas) {
+                const item = fila.shift()!;
+                filas.delete(origen);
+                if (fila.length) filas.set(origen, fila);
+                this.#esperando[p]!--;
+                return item;
+            }
+        }
         return undefined;
     }
 
