@@ -16,6 +16,14 @@ function preparar() {
     return nexus;
 }
 const textos = (s: SocketFalso) => s.enviados.map((e) => e.contenido.text).filter(Boolean) as string[];
+/** El código viaja dentro del mensaje con botón Copiar (o en el texto si el botón falla). */
+const codigoBoton = (s: SocketFalso): string | undefined => {
+    for (let i = s.enviados.length - 1; i >= 0; i--) {
+        const inter = s.enviados[i]!.contenido.interactive as { nativeFlow?: { buttons?: { code?: string }[] } } | undefined;
+        if (inter?.nativeFlow?.buttons?.[0]?.code) return inter.nativeFlow.buttons[0].code;
+    }
+    return undefined;
+};
 
 test('responde #ping y no responde a mensajes sin prefijo ni a comandos inexistentes', async () => {
     const nx = preparar();
@@ -94,13 +102,13 @@ test('#code crea el sub-bot y entrega el código de vinculación', async () => {
     nx.db.guardarGrupo('120363000000000001@g.us',{ajustes:{code:true}});
     nx.mensajes.recibir('principal', s, msg('#code', '573000000012@s.whatsapp.net'));
     await esperar(80);
-    const t = textos(s);
-    assert.ok(t.includes('ABCD1234'), 'el código va solo en un mensaje, fácil de copiar');
     for (const e of s.enviados) {
         if (JSON.stringify(e.contenido).includes('ABCD1234')) assert.equal(e.jid,'120363000000000001@g.us');
     }
-    const boton = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { nativeFlow: { buttons: { type: string; code: string }[] } };
-    assert.deepEqual(boton.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
+    const inter = s.enviados.find((e) => e.contenido.interactive)?.contenido.interactive as { body: string; nativeFlow: { buttons: { type: string; code: string }[] } };
+    assert.ok(inter.body.includes('ABCD1234'), 'el código va dentro del mismo mensaje, fácil de copiar');
+    assert.deepEqual(inter.nativeFlow.buttons[0], { type: 'cta_copy', text: '📋 Copiar código', code: 'ABCD1234' });
+    assert.equal(textos(s).filter((x) => x.includes('ABCD1234')).length, 0, 'un solo mensaje: no se repite el código');
     const lista = nx.listarSesiones({}) as { items: { tipo: string; numero: string }[] };
     assert.equal(lista.items.filter((x) => x.tipo === 'subbot').length, 1);
     assert.equal(lista.items[0]!.numero.includes('573000000012'), false, 'el número sale tapado');
@@ -153,7 +161,7 @@ test('si falla el botón, #serbot entrega el texto en el mismo grupo autorizado'
     nx.mensajes.recibir('principal',sock,msg('#serbot'));
     await esperar(120);
     assert.ok(sock.enviados.every(e=>e.jid===grupo));
-    assert.ok(textos(sock).includes('ABCD1234'));
+    assert.match(textos(sock).join(' '),/ABCD1234/);
     assert.match(textos(sock).join(' '),/Dispositivos vinculados/);
     await nx.apagar();
 });
@@ -195,7 +203,7 @@ test('#code permite corregir el grupo y reintentar tras fallo, pero limita códi
         await pedir();
         assert.match(textos(s).at(-1)!, /conexión sigue pendiente/);
         await pedir();
-        assert.equal(textos(s).at(-1), 'ABCD1234');
+        assert.equal(codigoBoton(s), 'ABCD1234');
         await pedir();
         assert.match(textos(s).at(-1)!, /Espera/);
         assert.equal(intentos, 2);
@@ -218,7 +226,7 @@ test('#code reemplaza la conexión fallida al volver a pedir el código', async 
             await esperar(100);
         }
         assert.equal(conexiones, 2);
-        assert.equal(textos(chat).at(-1), 'ABCD1234');
+        assert.equal(codigoBoton(chat), 'ABCD1234');
     } finally { await nx.apagar(); }
 });
 

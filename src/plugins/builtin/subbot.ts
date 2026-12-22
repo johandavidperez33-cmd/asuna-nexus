@@ -39,23 +39,20 @@ async function apagarPrender(ctx: Contexto, prender: boolean): Promise<void> {
         + `Préndelo aquí con *${ctx.prefijo}subbot on*. Para apagarlo en todos lados: *${ctx.prefijo}subbot off todo*.`);
 }
 
-/** Manda el código con sus pasos, y otra vez solo, para copiarlo fácil aunque el botón no se vea. */
+/** Un solo mensaje: el código escrito dentro (se copia en cualquier teléfono) y el botón Copiar encima. */
 async function darCodigo(codigo: string, entregar: (c: Record<string, unknown>) => Promise<void>): Promise<void> {
-    const instrucciones =
-        '╭─── 🌹 *SUB-BOT* 🌹 ───╮\n' +
-        '│ 1️⃣ Toca *Copiar código* 👇\n' +
-        '│ 2️⃣ WhatsApp → ⋮ → *Dispositivos vinculados*\n' +
-        '│ 3️⃣ *Vincular un dispositivo*\n' +
-        '│ 4️⃣ *Vincular con número de teléfono*\n' +
-        '│ 5️⃣ Pega el código y listo ✅\n' +
-        '╰──── ⏳ vence en 1 min ────╯';
+    const cuerpo =
+        '🌹 *Asuna Nexus* 🌹\n\n' +
+        'Tu código para vincular:\n' +
+        '🔑 *' + codigo + '*\n\n' +
+        '📲 WhatsApp → *Dispositivos vinculados* → *Vincular con número de teléfono* → pega el código.\n' +
+        '⏳ Vence en 1 minuto.';
     try {
-        await entregar({ interactive: { body: instrucciones, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+        await entregar({ interactive: { body: cuerpo, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
     } catch {
-        await entregar({ text: instrucciones.replace('Toca *Copiar código* 👇', 'Mantén presionado el código de abajo y cópialo') });
+        // Si el teléfono no muestra el botón, el mismo texto con el código ya alcanza.
+        await entregar({ text: cuerpo });
     }
-    // El código solo, en su propio mensaje: fácil de copiar aunque el botón no se vea.
-    await entregar({ text: codigo });
 }
 
 /** Número que la persona escribe (con +, espacios o guiones). Un celular de Colombia sin el 57 también vale. */
