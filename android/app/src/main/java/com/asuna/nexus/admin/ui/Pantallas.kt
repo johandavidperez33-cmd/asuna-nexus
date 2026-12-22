@@ -877,7 +877,7 @@ private fun Mas(ui: EstadoUi, estado: EstadoApp, seccion: Int, abrir: (Int) -> U
 private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
     var buscar by rememberSaveable { mutableStateOf("") }
     var salir by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(Unit) { estado.cargarGrupos() }
+    LaunchedEffect(Unit) { estado.cargarGrupos(); estado.cargarAjustes() }
     val lista = remember(ui.grupos, buscar) {
         ui.grupos.filter { buscar.isBlank() || it.optString("nombre").contains(buscar.trim(), true) }
             .sortedWith(compareByDescending<JSONObject> { it.optBoolean("code") }.thenBy { it.optString("nombre").lowercase() })
@@ -894,6 +894,25 @@ private fun Grupos(ui: EstadoUi, estado: EstadoApp) {
         item {
             Text("Bot = responde ahí · 🤖 = se puede pedir #code · 🔞 = comandos +18.\nPara que #code funcione SOLO en los grupos con 🤖, enciende \"#code solo en grupos elegidos\" en Ajustes → Sub-bots.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            val callar = remember(ui.ajustes) {
+                ui.ajustes?.optJSONArray("ajustes")?.let { a ->
+                    (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("id") == "subbots.calladoConPrincipal" }?.optBoolean("valor") ?: false
+                } ?: false
+            }
+            Tarjeta {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("🤖 Callar sub-bots donde está Asuna", fontWeight = FontWeight.SemiBold)
+                        Text("No responden en los grupos donde también está el bot principal (evita respuestas dobles). En sus propios grupos siguen normal.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(callar, { estado.guardarAjuste("subbots.calladoConPrincipal", it) }, enabled = !ui.ocupado,
+                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Violeta, checkedThumbColor = Color.White))
+                }
+            }
         }
         if (lista.isEmpty()) item { Tarjeta { Text(if (ui.grupos.isEmpty()) "Toca ↻ WhatsApp para traer los grupos donde está el bot." else "Ningún grupo con ese nombre.") } }
         lista.forEach { g ->
