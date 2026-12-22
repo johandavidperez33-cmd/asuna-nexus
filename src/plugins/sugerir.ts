@@ -69,3 +69,21 @@ export function sugerirComando(escrito: string, candidatos: Iterable<string>): s
         .sort((x, y) => Math.abs(x.c.length - e.length) - Math.abs(y.c.length - e.length) || x.c.localeCompare(y.c))
         .slice(0, 3).map((x) => x.c);
 }
+
+/** Objetos de la tienda: si alguien escribe "#escudo", se le explica cómo comprarlo. (Una prueba comprueba que coincida con TIENDA.) */
+const OBJETOS: Record<string, string> = { escudo: '🛡️', trebol: '🍀', anillo: '💍', pocion: '🧪', piedra: '🪨', caña: '🎣', pico: '⛏️' };
+
+export function objetoTienda(escrito: string): { nombre: string; emoji: string } | undefined {
+    const e = normalizar(escrito);
+    for (const [nombre, emoji] of Object.entries(OBJETOS)) if (normalizar(nombre) === e) return { nombre, emoji };
+    return undefined;
+}
+
+const CHARLA = new Set(['hola', 'holis', 'buenas', 'buenos', 'gracias', 'bueno', 'claro', 'vale', 'dale', 'listo', 'bien', 'nada', 'nose', 'que', 'como', 'por', 'pero', 'para', 'los', 'las', 'una', 'com', 'net', 'org', 'lol', 'xdd', 'mmm', 'uff', 'wow', 'okay', 'oka', 'sip', 'nop', 'chao', 'adios']);
+
+/** ¿Lo escrito tiene pinta de comando? No lo son las risas, los saludos, los números ni las letras repetidas. */
+export function pareceComando(escrito: string): boolean {
+    const e = normalizar(escrito);
+    if (!/^[a-z][a-z0-9]{2,19}$/.test(e) || CHARLA.has(e)) return false;
+    return !/^[jhaeiou]+$/.test(e) && !/^x+d+$/.test(e) && !/(.)\1\1/.test(e);
+}

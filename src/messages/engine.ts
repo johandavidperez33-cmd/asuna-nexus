@@ -17,7 +17,7 @@ import type { Almacen } from '../storage/db.ts';
 import type { FichaPlugin, MotorPlugins, Servicios, Contexto, Respuesta } from '../plugins/runtime.ts';
 import { decorar } from './estilo.ts';
 import { MARCA_MENU, numeroDeMenu } from '../plugins/menu-numeros.ts';
-import { sugerirComando } from '../plugins/sugerir.ts';
+import { objetoTienda, pareceComando, sugerirComando } from '../plugins/sugerir.ts';
 
 /** Forma mínima de un mensaje de Baileys que se usa aquí. */
 export interface MensajeEntrante {
@@ -636,8 +636,8 @@ export class MotorMensajes {
 
     /**
      * Comando mal escrito: "🤔 *#stiker* no existe. ¿Quisiste decir *#sticker*?".
-     * Solo responde si hay uno MUY parecido que esa persona pueda usar en este bot; si no, calla
-     * (así no contesta a "...", "!!!" o a palabras que empiezan con un prefijo por casualidad).
+     * Si es un objeto de la tienda ("#escudo") explica cómo comprarlo; si nada se parece, dice que no existe.
+     * Calla con "...", "!!!", risas y saludos: empiezan con un prefijo por casualidad.
      * Respeta lo mismo que un comando normal: modo del bot, horario, límite por usuario y un solo bot por mensaje.
      */
     #sugerir(sesionId: string, sock: EnvioMinimo, chat: string, msg: MensajeEntrante, texto: string, prefijo: string, nombre: string, cfg: ConfigSesion): void {
@@ -666,8 +666,9 @@ export class MotorMensajes {
             usables.add(n);
         }
         const ids = new Set<string>(); // "stiker" y "sticker" son el mismo comando: se sugiere una vez
-        const opciones = sugerirComando(nombre, usables).filter((o) => { const id = this.#plugins.buscar(o)?.id ?? o; return !ids.has(id) && !!ids.add(id); });
-        if (!opciones.length) return;
+        const objeto = usables.has('comprar') ? objetoTienda(nombre) : undefined;
+        const opciones = objeto ? [] : sugerirComando(nombre, usables).filter((o) => { const id = this.#plugins.buscar(o)?.id ?? o; return !ids.has(id) && !!ids.add(id); });
+        if (!objeto && !opciones.length && !pareceComando(nombre)) return;
 
         const clave = `s|${chat}|${msg.key.id ?? ''}`;
         if (this.#vistos.has(clave)) return; // otro bot del grupo ya lo atendió
@@ -680,8 +681,10 @@ export class MotorMensajes {
 
         const escrito = nombre.length > 25 ? nombre.slice(0, 25) + '…' : nombre;
         const lista = opciones.map((o) => `*${prefijo}${o}*`);
-        const cual = lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(', ')} o ${lista.at(-1)}`;
-        const t = `🤔 *${prefijo}${escrito}* no existe.\n✨ ¿Quisiste decir ${cual}?\n📜 Escribe *${prefijo}menu* para ver todos.`;
+        const cual = lista.length <= 1 ? lista[0] : `${lista.slice(0, -1).join(', ')} o ${lista.at(-1)}`;
+        const t = objeto
+            ? `${objeto.emoji} *${objeto.nombre}* es un objeto de la tienda, no un comando.\n🛒 Para comprarlo escribe *${prefijo}comprar ${objeto.nombre}*`
+            : `🤔 *${prefijo}${escrito}* no existe.\n${cual ? `✨ ¿Quisiste decir ${cual}?\n` : ''}📜 Escribe *${prefijo}menu* para ver todos.`;
         void sock.sendMessage(chat, { text: this.#vestir(t) }, { quoted: msg }).catch(() => {});
     }
 

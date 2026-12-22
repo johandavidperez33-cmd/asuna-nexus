@@ -25,7 +25,7 @@ const codigoBoton = (s: SocketFalso): string | undefined => {
     return undefined;
 };
 
-test('responde #ping y no responde a mensajes sin prefijo ni a comandos inexistentes', async () => {
+test('responde #ping, avisa si el comando no existe y calla con mensajes sin prefijo', async () => {
     const nx = preparar();
     const s = new SocketFalso();
     nx.mensajes.recibir('principal', s, msg('hola'));
@@ -33,8 +33,9 @@ test('responde #ping y no responde a mensajes sin prefijo ni a comandos inexiste
     nx.mensajes.recibir('principal', s, msg('#ping'));
     await esperar(30);
     const t = textos(s);
-    assert.equal(t.length, 1);
-    assert.match(t[0]!, /Pong/);
+    assert.equal(t.length, 2, t.join(' | '));
+    assert.equal(t.filter((x) => /Pong/.test(x)).length, 1);
+    assert.equal(t.filter((x) => /\*#noexiste\* no existe/.test(x)).length, 1);
     await nx.apagar();
 });
 

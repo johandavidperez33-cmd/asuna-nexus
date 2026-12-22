@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { distancia, sugerirComando } from '../src/plugins/sugerir.ts';
+import { distancia, objetoTienda, pareceComando, sugerirComando } from '../src/plugins/sugerir.ts';
+import { TIENDA } from '../src/plugins/builtin/economia.ts';
 import { Nexus } from '../src/nexus.ts';
 import { REGISTROS } from '../src/plugins/index.ts';
 import { crearLogger } from '../src/core/logger.ts';
@@ -66,5 +67,31 @@ test('no sugiere comandos del Owner a un usuario normal y responde UNA vez con 2
     const t = [...textos(a), ...textos(b)];
     assert.doesNotMatch(t.join(' '), /#estado/);
     assert.equal(t.filter((x) => /#ping/.test(x)).length, 1);
+    await nx.apagar();
+});
+
+test('todos los objetos de la tienda se reconocen, con su emoji', () => {
+    for (const [nombre, o] of Object.entries(TIENDA)) assert.deepEqual(objetoTienda(nombre), { nombre, emoji: o.emoji });
+    assert.equal(objetoTienda('Poción')?.nombre, 'pocion');
+    assert.equal(objetoTienda('constructor'), undefined);
+});
+
+test('pareceComando: palabras sí; risas, saludos y signos no', () => {
+    for (const t of ['noexiste', 'fotos', 'xyzabc']) assert.ok(pareceComando(t), t);
+    for (const t of ['hola', 'jaja', 'jajaja', 'xd', 'xddd', 'ok', 'gracias', '...', '!!', '13', '50mil', 'siiii', 'a'.repeat(40)]) assert.ok(!pareceComando(t), t);
+});
+
+test('en WhatsApp: .escudo explica cómo comprarlo y un comando inventado recibe aviso', async () => {
+    const nx = new Nexus(configPrueba(dirTemporal()), async () => new SocketFalso(), REGISTROS, log);
+    const s = new SocketFalso();
+    nx.mensajes.recibir('principal', s, msg('.escudo', '573000000011@s.whatsapp.net'));
+    nx.mensajes.recibir('principal', s, msg('.zzqwrtk', '573000000012@s.whatsapp.net'));
+    nx.mensajes.recibir('principal', s, msg('.jajaja', '573000000013@s.whatsapp.net'));
+    await esperar(30);
+    const t = textos(s);
+    assert.equal(t.length, 2, t.join(' | '));
+    assert.match(t[0]!, /\*\.comprar escudo\*/);
+    assert.match(t[1]!, /\*\.zzqwrtk\* no existe/);
+    assert.doesNotMatch(t[1]!, /Quisiste|undefined/);
     await nx.apagar();
 });
