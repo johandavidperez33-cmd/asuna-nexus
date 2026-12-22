@@ -70,7 +70,7 @@ export interface Nucleo {
     auditoria(limite: number): unknown;
     incidentes(limite: number): unknown;
     listarGrupos(q: { cursor?: string | null; limite?: number }): unknown;
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean> }, actor: string): boolean;
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean>; comandosBloqueados?: string[] }, actor: string): boolean;
     salirDeGrupo(jid: string, actor: string, sesionId?: string): Promise<boolean>;
     gruposDeBot(sesionId: string): unknown[] | null;
     probarIA(): Promise<unknown>;
@@ -346,8 +346,10 @@ export class PuertaAdmin {
                 if (c.mas18 !== undefined && typeof c.mas18 !== 'boolean') throw new ErrorHttp(400, 'mas18 debe ser true o false');
                 const pr = c.proteccion as Record<string, boolean> | undefined;
                 if (pr !== undefined && (!pr || typeof pr !== 'object' || !Object.keys(pr).length || Object.entries(pr).some(([k, v]) => !(CLAVES_PROTECCION as string[]).includes(k) || typeof v !== 'boolean'))) throw new ErrorHttp(400, 'proteccion: ' + CLAVES_PROTECCION.join(', ') + ' con true o false');
-                if (c.activo === undefined && c.code === undefined && c.mas18 === undefined && !pr) throw new ErrorHttp(400, 'Manda activo, code, mas18 o proteccion');
-                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined, mas18: c.mas18 as boolean | undefined, proteccion: pr }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
+                const cb = c.comandosBloqueados as unknown[] | undefined;
+                if (cb !== undefined && (!Array.isArray(cb) || cb.length > 2_000 || cb.some((x) => typeof x !== 'string'))) throw new ErrorHttp(400, 'comandosBloqueados debe ser una lista de comandos');
+                if (c.activo === undefined && c.code === undefined && c.mas18 === undefined && !pr && cb === undefined) throw new ErrorHttp(400, 'Manda activo, code, mas18, proteccion o comandosBloqueados');
+                if (!this.#n.cambiarGrupo(decodeURIComponent(m[1]!), { activo: c.activo as boolean | undefined, code: c.code as boolean | undefined, mas18: c.mas18 as boolean | undefined, proteccion: pr, comandosBloqueados: cb as string[] | undefined }, actor)) throw new ErrorHttp(404, 'Grupo no encontrado');
                 return responder(200, { ok: true });
             }
             if (metodo === 'GET' && ruta === '/v1/copias') return responder(200, this.#n.copias());

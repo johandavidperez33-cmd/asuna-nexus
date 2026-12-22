@@ -770,11 +770,17 @@ export class Nexus implements Nucleo {
         return this.db.listarGrupos(q);
     }
 
-    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean> }, actor: string): boolean {
+    cambiarGrupo(jid: string, c: { activo?: boolean; code?: boolean; mas18?: boolean; proteccion?: Record<string, boolean>; comandosBloqueados?: string[] }, actor: string): boolean {
         if (!this.db.grupo(jid)) return false;
         const aj: Record<string, unknown> = {};
         if (c.code !== undefined) aj.code = c.code;
         if (c.mas18 !== undefined) aj['18'] = c.mas18;
+        if (c.comandosBloqueados !== undefined) {
+            const existen = new Set(this.plugins.fichas().map((f) => f.id));
+            const l = [...new Set(c.comandosBloqueados.map(String))].filter((x) => existen.has(x));
+            aj.comandosBloqueados = l;
+            this.db.auditar(actor, 'grupo.comandos', jid, String(l.length));
+        }
         for (const p of CLAVES_PROTECCION) if (c.proteccion?.[p] !== undefined) {
             aj[claveAjuste(p)] = c.proteccion[p];
             this.db.auditar(actor, `grupo.anti.${p}.${c.proteccion[p] ? 'si' : 'no'}`, jid);

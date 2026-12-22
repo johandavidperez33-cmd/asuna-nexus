@@ -729,7 +729,7 @@ export class Almacen {
     }
 
     /** Solo los grupos donde está el bot principal; los de cada sub-bot se ven en su ficha. Antes de la primera sincronización, todos. */
-    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number; proteccion: Record<string, boolean> }> {
+    listarGrupos(o: { cursor?: string | null; limite?: number }): Pagina<{ jid: string; nombre: string; activo: number; actualizado: number; code: boolean; mas18: boolean; miembros: number; proteccion: Record<string, boolean>; comandosBloqueados: string[] }> {
         const limite = Math.min(200, Math.max(1, o.limite ?? 50));
         const desde = o.cursor ? dec(o.cursor) : '';
         const filas = this.db.prepare(`SELECT jid, nombre, activo, actualizado, ajustes FROM grupos WHERE jid > ?1
@@ -742,7 +742,7 @@ export class Almacen {
         const items = filas.map(({ ajustes, ...f }) => {
             let a: Record<string, unknown> = {};
             try { a = JSON.parse(ajustes || '{}'); } catch { /* vacío */ }
-            return { ...f, code: a.code === true, mas18: a['18'] === true, miembros: Number(a.miembros) || 0, proteccion: leerProteccion(a) };
+            return { ...f, code: a.code === true, mas18: a['18'] === true, miembros: Number(a.miembros) || 0, proteccion: leerProteccion(a), comandosBloqueados: Array.isArray(a.comandosBloqueados) ? a.comandosBloqueados as string[] : [] };
         });
         return { items, siguiente: hayMas ? enc(filas[filas.length - 1]!.jid) : null };
     }

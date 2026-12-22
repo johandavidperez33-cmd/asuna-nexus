@@ -156,3 +156,22 @@ test('si agregan o sacan al bot principal de un grupo, la lista de la app se act
         assert.deepEqual(lista(), ['1@g.us']);
     } finally { await nx.apagar(); }
 });
+
+test('comandos bloqueados por grupo: el principal borra y advierte; Owner y admins pasan', async () => {
+    const { nx, mandar } = montar();
+    try {
+        nx.db.tocarGrupo(GRUPO);
+        assert.ok(nx.cambiarGrupo(GRUPO, { activo: true, comandosBloqueados: ['ping'] }, 'prueba'));
+        // NORMAL (no admin): el comando no corre, se borra el mensaje y se advierte
+        const r = await mandar({ conversation: '#ping' });
+        assert.doesNotMatch(r.texto, /Pong/, 'el comando bloqueado no corre');
+        assert.ok(r.borrado, 'borra el mensaje');
+        assert.match(r.texto, /COMANDO BLOQUEADO[\s\S]*no se puede usar/);
+        // Owner y admin del grupo sí pueden usarlo
+        assert.match((await mandar({ conversation: '#ping' }, OWNER)).texto, /Pong/, 'el Owner puede');
+        assert.match((await mandar({ conversation: '#ping' }, ADMIN)).texto, /Pong/, 'un admin puede');
+        // Al desbloquear vuelve a funcionar para todos
+        assert.ok(nx.cambiarGrupo(GRUPO, { comandosBloqueados: [] }, 'prueba'));
+        assert.match((await mandar({ conversation: '#ping' })).texto, /Pong/, 'desbloqueado corre');
+    } finally { await nx.apagar(); }
+});

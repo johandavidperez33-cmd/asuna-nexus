@@ -261,6 +261,25 @@ export class MotorMensajes {
         return true;
     }
 
+    /** Comando bloqueado en el grupo: borra el mensaje y advierte. false = era Owner/admin (déjalo usar). */
+    async #bloquearComando(sock: EnvioMinimo, chat: string, msg: MensajeEntrante, ficha: FichaPlugin, prefijo: string): Promise<boolean> {
+        const autor = msg.key.participant!;
+        const persona = await this.#pn(sock, autor, chat, msg.key.participantAlt);
+        // Lo que manda otro bot nuestro no se toca; lo que la persona escribe desde su teléfono sí.
+        if (msg.key.id?.startsWith('3EB0') && (this.#misBots.has(persona) || this.#misBots.has(base(autor)) || this.#db.sesionPorNumero(numeroDe(persona)))) return false;
+        if (this.#esOwner(persona) || await this.#esAdmin(sock, chat, autor, msg.key.participantAlt) !== false) return false;
+        const k = `cmd|${chat}|${msg.key.id ?? ''}`;
+        if (this.#vistos.has(k)) return true;              // ya lo hizo otro bot del grupo
+        this.#vistos.set(k, true);
+        if (!this.#db.marcarProcesado(k)) return true;
+        // Solo borra si el bot es admin del grupo; si no, al menos advierte.
+        const soyAdmin = sock.user?.id ? await this.#esAdmin(sock, chat, sock.user.id, sock.user.lid) : null;
+        if (soyAdmin !== false) await sock.sendMessage(chat, { delete: msg.key }).catch(() => {});
+        const nombre = ficha.nombres[0] ?? ficha.id;
+        await sock.sendMessage(chat, { text: `✦ ━━ 『 🛡️ *COMANDO BLOQUEADO* 』 ━━ ✦\n\n> ${arrobaDe(persona)} aquí no se puede usar *${prefijo}${nombre}* 🚫\n> ⚠️ Esta es una *advertencia*.`, mentions: [persona] });
+        return true;
+    }
+
     /** #dl, #play, #web… necesitan un link: se permiten, salvo que inviten a otro grupo de WhatsApp. */
     #pideDescarga(sesionId: string, texto: string): boolean {
         if (linkDeWhatsApp(texto)) return false;
@@ -393,6 +412,20 @@ export class MotorMensajes {
         const subOnOff = ficha?.id === 'subbot.code' && /^(off|on|apagar|prender|encender|stop|start|apagado)$/i.test(args[0] ?? '');
         if (propio && (!ficha || (ficha.id === 'subbot.code' && !subOnOff))) return;
         if (!ficha) { this.#sugerir(sesionId, sock, chat, msg, texto, prefijo, nombre, cfg); return; }
+        // Comandos que el Owner bloqueó en ESTE grupo (solo el principal los vigila: borra el mensaje y advierte).
+        if (sesionId === 'principal' && esGrupoAct && !propio && !this.#revisados.has(msg)) {
+            const g = this.#db.grupo(chat);
+            const bloq = g?.ajustes.comandosBloqueados as string[] | undefined;
+            if (g?.activo === 1 && bloq?.includes(ficha.id)) {
+                const f = ficha;
+                void this.#bloquearComando(sock, chat, msg, f, prefijo).then((hecho) => {
+                    if (hecho) return;                       // era Owner o admin: se le deja usar el comando
+                    this.#revisados.add(msg);
+                    this.recibir(sesionId, sock, msg);
+                }).catch((e: Error) => this.#log.warn({ err: e.message }, 'no pude bloquear el comando'));
+                return;
+            }
+        }
         if(general?.categorias?.includes(ficha.categoria)||local?.categorias?.includes(ficha.categoria)) return;
         if(ficha.id==='subbot.code' && sesionId!=='principal' && !subOnOff) return;
         // Con LID (número oculto) se usa el número real que conoce la sesión: así Owner, dueño, admins, dinero y
