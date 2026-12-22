@@ -90,7 +90,7 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
         '',
         TITULO_MENU,
         '',
-        ...visibles.map((s, i) => `💜 \`${String(i + 1).padStart(2, '0')}\` ${s.e} *${s.n}*\n        _${s.d}_`),
+        ...visibles.map((s, i) => `💜 \`${i + 1}\` ${s.e} *${s.n}*\n        _${s.d}_`),
         '',
         `🌹 Responde con el *número* (ej: *4*) o escribe *${ctx.prefijo}menu juegos*`,
         `> 👑 _${pie}_`,
