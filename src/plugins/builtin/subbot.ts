@@ -2,6 +2,7 @@ import { pedirReenvio } from '../../cliente/entrega.ts';
 import { cuenta } from '../../cliente/cuentas.ts';
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
+import { turnos } from '../../cliente/vincular.ts';
 
 /** Sub-bots de quien escribe: los que creó (dueño) o el que usa su mismo número. El Owner los maneja todos. */
 export function misSubbots(ctx: Contexto): { id: string; numero: string; estado: string }[] {
@@ -57,6 +58,36 @@ async function darCodigo(codigo: string, entregar: (c: Record<string, unknown>) 
     await entregar({ text: codigo });
 }
 
+/** Número que la persona escribe (con +, espacios o guiones). Un celular de Colombia sin el 57 también vale. */
+export function leerNumero(texto: string): string {
+    if (!/^[+\d][\d\s().-]{6,24}$/.test(texto.trim())) return '';
+    const n = texto.replace(/\D/g, '').replace(/^00/, '');
+    const completo = /^3\d{9}$/.test(n) ? '57' + n : n;
+    return /^[1-9]\d{7,14}$/.test(completo) ? completo : '';
+}
+
+/** Mensaje para quien tiene el número oculto: que lo escriba junto al comando, con un ejemplo. */
+function pedirEscribirNumero(ctx: Contexto): Promise<void> {
+    return ctx.responder(`🔒 *Tu número está oculto*\n\nWhatsApp no me deja verlo, así que escríbelo tú al lado del comando, con el código de país (Colombia = *57*):\n\n📝 Ejemplo: *${ctx.prefijo}code 573001234567*`);
+}
+
+/** Pide el código para un número escrito. Respeta los límites y el aviso de "ese número ya tuvo un bot". */
+async function pedirCodigoEscrito(ctx: Contexto, numero: string): Promise<void> {
+    const t = turnos();
+    if (!t) return ctx.responder('No puedo generar códigos ahora mismo. Intenta en un rato.');
+    await ctx.reaccionar('⏳').catch(() => {});
+    const r = t.directo(numero);
+    if ('motivo' in r) { await ctx.reaccionar('❌').catch(() => {}); return ctx.responder(`⚠️ ${r.motivo}`); }
+    for (const fin = Date.now() + 75_000; Date.now() < fin;) {
+        const e = t.estado(r.ticket);
+        if (e?.codigo) { await darCodigo(e.codigo, ctx.enviar); await ctx.reaccionar('✅').catch(() => {}); return; }
+        if (!e || e.fase === 'error') { await ctx.reaccionar('❌').catch(() => {}); return ctx.responder(`⚠️ ${e?.motivo ?? 'No se pudo generar el código. Intenta otra vez.'}`); }
+        await new Promise((ok) => setTimeout(ok, 300));
+    }
+    await ctx.reaccionar('❌').catch(() => {});
+    return ctx.responder('⚠️ WhatsApp tardó en responder. Intenta otra vez en un minuto.');
+}
+
 export async function ejecutar(ctx: Contexto): Promise<void> {
     const op = (ctx.args[0] ?? '').toLowerCase();
     if (APAGAR.includes(op)) return apagarPrender(ctx, false);
@@ -71,8 +102,14 @@ export async function ejecutar(ctx: Contexto): Promise<void> {
     }
     if (ctx.sesionId !== 'principal') return ctx.responder('Solicita la vinculación al bot oficial.');
 
+    // Número oculto (la persona usa @usuario): WhatsApp no da el teléfono. Que lo escriba: #code 573001234567
+    if (!ctx.esOwner && !ctx.numero) {
+        const escrito = leerNumero(ctx.args.join(' '));
+        return escrito ? pedirCodigoEscrito(ctx, escrito) : pedirEscribirNumero(ctx);
+    }
+
     const numero = ctx.esOwner && ctx.args[0] ? ctx.args.join('').replace(/^\+/, '') : ctx.numero;
-    if (!numero) return ctx.responder('🔒 WhatsApp tiene oculto tu número y no me dejó verlo, así que no pude crear tu código.');
+    if (!numero) return pedirEscribirNumero(ctx);
     if (!/^[1-9]\d{7,14}$/.test(numero)) return ctx.responder('Usa el número con código de país y solo dígitos.');
     if (numero !== ctx.numero) return ctx.responder('El titular debe confirmar enviando #code desde su propia cuenta.');
     const entregar = async (contenido: Record<string, unknown>) => {
