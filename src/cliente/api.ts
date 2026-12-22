@@ -161,12 +161,13 @@ export function cliente(n:Nexus,clave:string,esperaEntregaMs?:number) {
             }
             if(['registro','login','verificar','olvide'].includes(accion)){
                 if(typeof numero!=='string'||!/^\+[1-9]\d{7,14}$/.test(numero)) throw Error();
+                const num=n.db.numeroCanonico(numero.slice(1));
                 if(accion==='verificar'){
                     if(typeof solicitud!=='string'||typeof codigo!=='string'||!/^\d{6}$/.test(codigo))throw Error();
-                    return autenticar(auth.verificar(numero.slice(1),solicitud,codigo));
+                    return autenticar(auth.verificar(num,solicitud,codigo));
                 }
                 if(typeof pin!=='string'||!/^\d{4}$/.test(pin)) throw Error();
-                return autenticar(await auth.iniciar(numero.slice(1),pin,accion!=='login',(num,text)=>privado(num,{text}),accion==='olvide'));
+                return autenticar(await auth.iniciar(num,pin,accion!=='login',(x,text)=>privado(x,{text}),accion==='olvide'));
             }
             const token=req.headers.authorization?.match(/^Bearer ([a-f0-9]{32}|[a-f0-9]{64})$/)?.[1]??'';
             const autorizar=()=>{

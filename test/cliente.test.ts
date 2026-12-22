@@ -98,3 +98,14 @@ test('API de cliente con dos titulares, activación idempotente y aislamiento',a
         assert.equal(await post('panel'),null);
     }
 });
+
+test('número canónico: halla la cuenta aunque el país venga con otro formato (México 521, Argentina 549)', () => {
+    const db = new Almacen(dirTemporal());
+    const mx = '5215512345678', ar = '5491123456789';
+    for (const n of [mx, ar]) db.crearSesion({ id: n, numero: n, dueno: n, tipo: 'subbot' });
+    assert.equal(db.numeroCanonico('525512345678'), mx, 'México sin el 1');
+    assert.equal(db.numeroCanonico('541123456789'), ar, 'Argentina sin el 9');
+    assert.equal(db.numeroCanonico(mx), mx, 'exacto queda igual');
+    assert.equal(db.numeroCanonico('573000999888'), '573000999888', 'sin sesión: igual');
+    db.cerrar();
+});

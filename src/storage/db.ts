@@ -436,6 +436,22 @@ export class Almacen {
         return this.db.prepare('SELECT * FROM sesiones WHERE numero = ?').get(numero) as Sesion | undefined;
     }
 
+    /**
+     * El número tal como quedó guardado en la sesión, aunque la app lo mande con otro formato de país.
+     * México usa el "1" de celular (52 ↔ 521) y Argentina el "9" (54 ↔ 549): si el formato no calza,
+     * se prueba la variante para encontrar la misma cuenta. Si no hay sesión, devuelve el número igual.
+     */
+    numeroCanonico(numero: string): string {
+        if (this.sesionPorNumero(numero)) return numero;
+        const v: string[] = [];
+        if (numero.startsWith('521') && numero.length === 13) v.push('52' + numero.slice(3));
+        else if (numero.startsWith('52') && numero.length === 12) v.push('521' + numero.slice(2));
+        if (numero.startsWith('549') && numero.length >= 12) v.push('54' + numero.slice(3));
+        else if (numero.startsWith('54') && numero[2] !== '9' && numero.length >= 11) v.push('549' + numero.slice(2));
+        for (const cand of v) if (this.sesionPorNumero(cand)) return cand;
+        return numero;
+    }
+
     sesionesActivas(): Sesion[] {
         return this.db.prepare('SELECT * FROM sesiones WHERE activa = 1 ORDER BY tipo = \'principal\' DESC, creada').all() as unknown as Sesion[];
     }
