@@ -96,12 +96,15 @@ function listo() {
             h('li', {}, 'Sigue los pasos. Hasta entonces, tu bot no le responde a nadie.')));
 }
 
+let ronda = 0;
 async function mirar() {
     clearTimeout(reloj);
     if (!turno) return;
+    const mia = ++ronda; // solo sigue la consulta más nueva: al volver a la pestaña no se duplican
     let pausa = 3000;
     try {
         const e = await api('estado', turno.ticket);
+        if (mia !== ronda || !turno) return;
         if (e.fase === 'esperando') esperando();
         else if (e.fase === 'generando') pintar('generando', 1, h('h2', {}, 'Preparando tu código'), h('p', { clase: 'espera' }, 'Tarda unos segundos…'));
         else if (e.fase === 'codigo') { codigo(e); pausa = 1500; }
@@ -109,6 +112,7 @@ async function mirar() {
         else if (e.otro) pintar('fallo' + e.motivo, 1, h('h2', {}, 'No salió el código'), h('p', {}, e.motivo), h('button', { clase: 'principal', onclick: otro }, 'Pedir otro código'));
         else return inicio(e.motivo);
     } catch (e) {
+        if (mia !== ronda || !turno) return;
         if (e.estado === 404) return inicio('Tu turno venció. Empieza de nuevo.');
         pausa = 6000; // sin internet un momento: sigue intentando
     }

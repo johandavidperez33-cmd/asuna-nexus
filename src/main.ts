@@ -36,7 +36,7 @@ if (!trabajador) {
 }
 
 let apagando = false;
-async function apagar(senal: string): Promise<void> {
+async function apagar(senal: string, codigo = 0): Promise<void> {
     if (apagando) return;
     apagando = true;
     log.info({ senal }, 'apagando en orden…');
@@ -45,13 +45,14 @@ async function apagar(senal: string): Promise<void> {
     movil?.close();
     await puerta.cerrar().catch(() => {});
     await nexus.apagar().catch((e: Error) => log.error({ err: e.message }, 'error al apagar'));
-    process.exit(0);
+    process.exit(codigo);
 }
 process.on('SIGTERM', () => void apagar('SIGTERM'));
 process.on('SIGINT', () => void apagar('SIGINT'));
 process.on('unhandledRejection', (e) => log.error({ err: (e as Error)?.message ?? String(e) }, 'promesa rechazada sin manejar'));
 process.on('uncaughtException', (e) => {
-    // Estado desconocido: se registra la causa y se sale para que systemd reinicie limpio.
+    // Estado desconocido: se registra la causa y se sale con código de fallo. Con 0, systemd (Restart=on-failure)
+    // creería que fue un apagado normal y dejaría el bot apagado.
     log.fatal({ err: e.message, stack: e.stack }, 'error no capturado');
-    void apagar('uncaughtException');
+    void apagar('uncaughtException', 1);
 });

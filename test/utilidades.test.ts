@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -8,10 +9,12 @@ import { esperar } from './falso.ts';
 
 const U = (n: number) => `5730000001${String(n).padStart(2, '0')}@s.whatsapp.net`;
 
-/** Cambia fetch por respuestas fijas según la URL (aquí no hay internet). */
+/** Cambia fetch (y el DNS) por respuestas fijas según la URL (aquí no hay internet). */
 function internetFalso(t: { after(fn: () => void): void }, rutas: [RegExp, unknown][]): string[] {
     const pedidas: string[] = [];
     const real = globalThis.fetch;
+    const dnsReal = dns.lookup;
+    dns.lookup = (async () => [{ address: '1.1.1.1', family: 4 }]) as unknown as typeof dns.lookup;
     globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
         const u = String(url);
         pedidas.push(u + (init?.body ? ' ' + String(init.body) : ''));
@@ -20,7 +23,7 @@ function internetFalso(t: { after(fn: () => void): void }, rutas: [RegExp, unkno
         const cuerpo = typeof r[1] === 'string' || Buffer.isBuffer(r[1]) ? r[1] : JSON.stringify(r[1]);
         return new Response(cuerpo as BodyInit, { status: 200 });
     }) as typeof fetch;
-    t.after(() => { globalThis.fetch = real; });
+    t.after(() => { globalThis.fetch = real; dns.lookup = dnsReal; });
     return pedidas;
 }
 

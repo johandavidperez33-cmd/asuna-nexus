@@ -397,14 +397,23 @@ export class PuertaAdmin {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
         res.write(`event: resumen\ndata: ${JSON.stringify(this.#n.resumen())}\n\n`);
         this.#sse.add(res);
-        const quitar = this.#n.suscribir((evento, datos) => {
-            // Backpressure: si el celular no alcanza a leer, se corta en vez de acumular en memoria.
-            if (res.writableLength > 64 * 1024) { res.end(); return; }
-            res.write(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`);
-        });
-        const latido = setInterval(() => res.write(': latido\n\n'), 25_000);
+        const enviar = (texto: string) => {
+            if (res.writableEnded || res.destroyed) return cerrar();
+            // Backpressure: si el celular no alcanza a leer, se corta en vez de acumular en memoria. Con destroy() y no
+            // end(): end() espera a que lea lo pendiente, y escribir mientras tanto lanza un error que tumbaría el bot.
+            if (res.writableLength > 64 * 1024) { cerrar(); res.destroy(); return; }
+            res.write(texto);
+        };
+        const quitar = this.#n.suscribir((evento, datos) => enviar(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`));
+        const latido = setInterval(() => enviar(': latido\n\n'), 25_000);
         latido.unref();
-        const cerrar = () => { clearInterval(latido); quitar(); this.#sse.delete(res); };
+        let cerrado = false;
+        const cerrar = () => {
+            if (cerrado) return;
+            cerrado = true;
+            clearInterval(latido); quitar(); this.#sse.delete(res);
+        };
+        res.on('error', cerrar);
         req.on('close', cerrar);
         res.on('close', cerrar);
     }

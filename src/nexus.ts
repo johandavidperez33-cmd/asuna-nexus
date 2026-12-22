@@ -290,6 +290,7 @@ export class Nexus implements Nucleo {
         this.#asegurarPrincipal();
         this.sesiones.iniciarTodas();
         try { this.sesiones.limpiarRestos(); } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude limpiar restos'); }
+        this.media.limpiarTemporales().catch((e: Error) => this.#log.warn({ err: e.message }, 'no pude borrar temporales viejos'));
         this.#relojMantenimiento = setInterval(() => this.#mantenimiento(), 60_000);
         this.#relojMantenimiento.unref();
         this.#relojNodo = setInterval(() => { this.revisarNodo().catch((e: Error) => this.#log.error({ err: e.message }, 'falló la revisión entre nodos')); }, 2_000);
@@ -306,7 +307,7 @@ export class Nexus implements Nucleo {
         clearInterval(this.#relojNodo);
         clearInterval(this.#relojGrupos);
         this.sesiones.apagar();
-        this.#volcarContadores();
+        this.volcarContadores();
         this.gob.detener();
         this.db.cerrar();
     }
@@ -526,7 +527,7 @@ export class Nexus implements Nucleo {
         this.plan.encolar({
             prioridad: 4, nombre: 'mantenimiento', timeoutMs: 30_000,
             ejecutar: async () => {
-                this.#volcarContadores();
+                this.volcarContadores();
                 this.db.limpiarAuditoria(90);
                 this.db.limpiarIncidentes(30);
                 this.db.limpiarProcesados(6 * 3_600_000);
@@ -570,15 +571,20 @@ export class Nexus implements Nucleo {
     }
 
     /** Los contadores de mensajes por sesión se escriben en lote (no una escritura por mensaje). */
-    #volcarContadores(): void {
+    volcarContadores(): void {
         if (this.#actividad.size) {
-            const lote = [...this.#actividad].map(([k, v]) => { const i = k.indexOf('|'); return { grupo: k.slice(0, i), jid: k.slice(i + 1), n: v.n, ultimo: v.ultimo }; });
+            const pendientes = [...this.#actividad];
+            const lote = pendientes.map(([k, v]) => { const i = k.indexOf('|'); return { grupo: k.slice(0, i), jid: k.slice(i + 1), n: v.n, ultimo: v.ultimo }; });
             this.#actividad.clear();
+            let guardado = false;
             try {
                 const semana = semanaActual();
                 this.db.sumarActividad(lote, semana);
+                guardado = true;
                 for (const g of new Set(lote.map((f) => f.grupo))) cerrarTemporada(this.db, g, semana);
             } catch (e) { this.#log.error({ err: (e as Error).message }, 'no pude guardar actividad'); }
+            // Todo esto corre de corrido (sin await): nada se contó entre el vaciado y aquí. Se reintenta en el próximo minuto.
+            if (!guardado) for (const [k, v] of pendientes) this.#actividad.set(k, v);
         }
         if (!this.#contadorMensajes.size) return;
         const lote = [...this.#contadorMensajes];
@@ -587,6 +593,7 @@ export class Nexus implements Nucleo {
             this.db.transaccion(() => { for (const [id, n] of lote) this.db.actualizarSesion(id, { sumarMensajes: n }); });
         } catch (e) {
             this.#log.error({ err: (e as Error).message }, 'no pude guardar contadores');
+            for (const [id, n] of lote) this.#contadorMensajes.set(id, n);
         }
     }
 

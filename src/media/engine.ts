@@ -11,6 +11,7 @@ import { CacheLRU } from '../core/cache.ts';
 import { Planificador } from '../core/scheduler.ts';
 import { correr, ErrorMedio, tipoPorFirma } from './ffmpeg.ts';
 import { ponerMetadatosSticker } from './webp.ts';
+import { exigirPublica } from '../core/red-publica.ts';
 
 export interface OpcionesMedia {
     ffmpeg: string;
@@ -120,6 +121,20 @@ export class MotorMedia {
         this.#cola.concurrencia = n;
     }
 
+    /** Borra carpetas de trabajo que quedaron de un apagado a mitad de una descarga (más de 1 hora: nada dura tanto). */
+    async limpiarTemporales(ahora = Date.now()): Promise<number> {
+        let n = 0;
+        for (const d of await fs.readdir(this.#o.dirTemporal)) {
+            if (!/^nexus-(yt|media)-/.test(d)) continue;
+            const ruta = path.join(this.#o.dirTemporal, d);
+            const info = await fs.stat(ruta).catch(() => null);
+            if (!info?.isDirectory() || ahora - info.mtimeMs < 3_600_000) continue;
+            await fs.rm(ruta, { recursive: true, force: true });
+            n++;
+        }
+        return n;
+    }
+
     liberarCache(): void {
         this.#hechos.clear();
     }
@@ -218,6 +233,7 @@ export class MotorMedia {
      */
     async descargarLink(url: string, senalExterna?: AbortSignal): Promise<ResultadoDescarga> {
         if (!/^https:\/\/[^\s]+$/i.test(url) || url.length > 500) throw new ErrorMedio('formato', 'Ese link no es válido');
+        await exigirPublica(url);
         return this.#colaRed.encolar({
             prioridad: 3, nombre: 'descarga', timeoutMs: 180_000,
             ejecutar: async (senal) => {

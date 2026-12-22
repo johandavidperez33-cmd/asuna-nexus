@@ -99,15 +99,17 @@ function iniciar() {
     pintar();
 }
 async function pintar() {
-    $main.replaceChildren(h('p', { clase: 'suave' }, 'Cargando…'));
+    // Cada vista pinta solo en su propio marco: si se cambió de pestaña mientras cargaba, no tapa la nueva.
+    const $aqui = $main;
+    $aqui.replaceChildren(h('p', { clase: 'suave' }, 'Cargando…'));
     const fn = { inicio: vInicio, bots: vBots, grupos: vGrupos, ajustes: vAjustes, comandos: vComandos, usuarios: vUsuarios, seguridad: vSeguridad }[vista];
-    try { await fn(); } catch (e) { if (e.message !== '401') $main.replaceChildren(tarjeta('Error', e.message)); }
+    try { await fn($aqui); } catch (e) { if (e.message !== '401') $aqui.replaceChildren(tarjeta('Error', e.message)); }
 }
 async function cargarPlugins() { if (!plugins.length) plugins = await api('GET', '/v1/plugins'); return plugins; }
 
 // ---------- vistas ----------
 let refresco;
-async function vInicio() {
+async function vInicio($main) {
     const r = await api('GET', '/v1/resumen');
     const rec = r.recursos || {};
     const ses = r.sesiones?.enMemoria || {};
@@ -128,12 +130,14 @@ async function vInicio() {
         ),
     );
     clearTimeout(refresco);
-    refresco = setTimeout(() => { if (vista === 'inicio' && token) pintar(); }, 15_000);
+    // Se refresca sin parpadeo; si falla un momento, se deja lo que había y se vuelve a intentar.
+    const refrescar = () => { if ($main.isConnected && vista === 'inicio' && token) vInicio($main).catch(() => { if (token) refresco = setTimeout(refrescar, 15_000); }); };
+    refresco = setTimeout(refrescar, 15_000);
 }
 
 const MODOS = [['publico', '🌍 Público — responde a todos'], ['privado', '🔒 Privado — solo a su dueño'], ['grupos', '👥 Solo grupos'], ['chats', '💬 Solo chats privados'], ['pausa', '⏸️ En pausa']];
 
-async function vBots() {
+async function vBots($main) {
     const r = await api('GET', '/v1/sesiones?limite=200');
     const lista = r.items || [];
     $main.replaceChildren(
@@ -263,7 +267,7 @@ async function editarComandos(id, cfg, guardarBot) {
 const PROTECCION = [['links', '🔗 Anti links (todos)'], ['spam', '🌀 Anti spam'], ['imagenes', '🖼️ Anti imágenes'], ['videos', '🎬 Anti videos'], ['stickers', '🎭 Anti stickers'],
     ['audios', '🎙️ Anti audios'], ['documentos', '📄 Anti archivos'], ['contactos', '👤 Anti contactos'], ['expulsar', '🚪 Sacar a la 3.ª advertencia']];
 
-async function vGrupos() {
+async function vGrupos($main) {
     const r = await api('GET', '/v1/grupos?limite=200');
     let lista = r.items || [];
     let buscar = '';
@@ -293,7 +297,7 @@ async function vGrupos() {
     dibujar();
 }
 
-async function vAjustes() {
+async function vAjustes($main) {
     const r = await api('GET', '/v1/ajustes');
     // Tras guardar se vuelve a dibujar: si el servidor cambió el proveedor solo (por la clave o el modelo), se ve.
     const guardar = async (id, v) => { const x = await intentar(() => api('PATCH', '/v1/ajustes', { [id]: v }), '✅ Guardado'); if (x && id.startsWith('ia.')) pintar(); return x; };
@@ -322,7 +326,7 @@ async function vAjustes() {
         h('div', { clase: 'rejilla' }, r.secciones.map((sec) => tarjeta(sec, r.ajustes.filter((a) => a.seccion === sec).map(campo), sec.includes('Inteligencia') ? boton : null))));
 }
 
-async function vComandos() {
+async function vComandos($main) {
     plugins = await api('GET', '/v1/plugins');
     const porCat = {};
     for (const p of plugins) (porCat[p.categoria || 'Otros'] ??= []).push(p);
@@ -345,7 +349,7 @@ async function vComandos() {
 }
 
 const dolares = (n) => (Number(n) >= Number.MAX_VALUE ? '$∞' : '$' + Math.floor(Number(n) || 0).toLocaleString('es-CO'));
-async function vUsuarios() {
+async function vUsuarios($main) {
     let buscar = '';
     // Cantidad positiva = dar, negativa = quitar
     async function darDinero(destino, nombre) {
@@ -374,8 +378,11 @@ async function vUsuarios() {
             crece('👑 ' + (o.nombre || (o.numero ? '+' + o.numero : 'Sin nombre')), (o.numero ? '+' + o.numero : 'número oculto') + (o.fijo ? ' · principal' : o.activo ? '' : ' · bloqueado')),
             o.fijo ? null : h('button', { clase: 'btn peligro', onclick: () => ponerOwner(o.jid, o.nombre || o.numero || 'esta persona', false) }, 'Quitar'))));
     }
+    let pedido = 0;
     async function cargar() {
+        const mio = ++pedido;
         const r = await api('GET', '/v1/usuarios?limite=100' + (buscar ? '&buscar=' + enc(buscar) : ''));
+        if (mio !== pedido) return; // ya se escribió otra búsqueda
         cuerpo.replaceChildren(...(r.items || []).map((u) => fila(
             crece(u.nombre || u.jid, `${u.jid} · ${u.rol || 'usuario'} · ${dolares(u.monedas)}`),
             u.rol === 'owner' ? null : h('button', { clase: 'btn borde', title: 'Hacer Owner', onclick: () => ponerOwner(u.jid, u.nombre || u.jid, true) }, '👑'),
@@ -393,12 +400,12 @@ async function vUsuarios() {
             const n = numero.value.replace(/\D/g, '');
             if (n.length >= 8) darDinero(n, '+' + n); else aviso('⚠️ Escribe el número con código de país');
         } }, 'Dar'))),
-        h('input', { type: 'text', clase: 'buscar', placeholder: '🔎 Nombre o número', estilo: 'max-width:360px', oninput: (e) => { buscar = e.target.value.trim(); clearTimeout(t); t = setTimeout(cargar, 300); } }),
+        h('input', { type: 'text', clase: 'buscar', placeholder: '🔎 Nombre o número', estilo: 'max-width:360px', oninput: (e) => { buscar = e.target.value.trim(); clearTimeout(t); t = setTimeout(() => intentar(cargar), 300); } }),
         cuerpo);
     await Promise.all([cargar(), api('GET', '/v1/owners').then((r) => pintarOwners(r.items))]);
 }
 
-async function vSeguridad() {
+async function vSeguridad($main) {
     const [disp, aud, inc, cop] = await Promise.all([api('GET', '/v1/dispositivos'), api('GET', '/v1/auditoria?limite=40'), api('GET', '/v1/incidentes?limite=30'), api('GET', '/v1/copias')]);
     const fecha = (ms) => new Date(ms).toLocaleString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const items = (x) => Array.isArray(x) ? x : x.items || [];

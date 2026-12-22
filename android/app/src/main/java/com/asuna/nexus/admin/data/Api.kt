@@ -83,11 +83,13 @@ class Api(private val base: String, private var renovacion: String?, private val
     suspend fun pedir(metodo: String, ruta: String, cuerpo: JSONObject? = null, extra: Map<String, String> = emptyMap()): JSONObject {
         if (token == null) candado.withLock { if (token == null) renovar() }
         val idem = if (metodo != "GET") mapOf("Idempotency-Key" to UUID.randomUUID().toString()) else emptyMap()
+        val usado = token
         return try {
-            pedirCrudo(base, metodo, ruta, token, cuerpo, extra + idem)
+            pedirCrudo(base, metodo, ruta, usado, cuerpo, extra + idem)
         } catch (e: ErrorApi) {
             if (e.codigo != 401) throw e
-            candado.withLock { token = null; renovar() }
+            // Si otra petición ya lo renovó mientras esperaba, se usa ese: renovar de más agota el límite del servidor.
+            candado.withLock { if (token == null || token == usado) { token = null; renovar() } }
             pedirCrudo(base, metodo, ruta, token, cuerpo, extra + idem)
         }
     }

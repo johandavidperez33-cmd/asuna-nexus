@@ -39,6 +39,11 @@ export function leerLlaveMaestra(crudo: string | undefined): Buffer | null {
 export async function usarAuthCifrado(ruta: string, sesionId: string, maestra: Buffer): Promise<{ state: AuthenticationState; saveCreds: () => Promise<void>; close: () => void }> {
     const llave = llaveSesion(maestra, sesionId);
     const db = new DatabaseSync(ruta);
+    // Si algo falla al abrir (llave equivocada, archivo dañado), no se deja el archivo abierto: se reintenta muchas veces.
+    try { return preparar(db, sesionId, llave); } catch (e) { db.close(); throw e; }
+}
+
+function preparar(db: DatabaseSync, sesionId: string, llave: Buffer): { state: AuthenticationState; saveCreds: () => Promise<void>; close: () => void } {
     db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
         PRAGMA cache_size = -256; PRAGMA wal_autocheckpoint = 128; PRAGMA journal_size_limit = 524288;
         CREATE TABLE IF NOT EXISTS boveda (tipo TEXT NOT NULL, id TEXT NOT NULL, valor BLOB NOT NULL, PRIMARY KEY (tipo, id)) STRICT, WITHOUT ROWID;`);

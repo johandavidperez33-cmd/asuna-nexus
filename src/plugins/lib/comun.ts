@@ -2,6 +2,7 @@
 // Todo lo del usuario (banco, inventario, colecciones, esperas…) vive en UN registro JSON por persona
 // (tabla `datos`, ámbito "u"), así cada comando hace una lectura y una escritura.
 
+import { exigirPublica } from '../../core/red-publica.ts';
 import type { Contexto } from '../runtime.ts';
 import { ajuste } from '../../core/ajustes.ts';
 import type { Almacen } from '../../storage/db.ts';
@@ -167,7 +168,18 @@ export function barajar<T>(xs: T[]): T[] {
 
 /** Descarga un JSON o una imagen con tiempo máximo y tamaño máximo. */
 export async function traer(url: string, senal: AbortSignal, maxBytes = 8 * 1024 * 1024): Promise<Buffer> {
-    const r = await fetch(url, { signal: AbortSignal.any([senal, AbortSignal.timeout(20_000)]), headers: { 'User-Agent': 'AsunaNexus/2.0' } });
+    const signal = AbortSignal.any([senal, AbortSignal.timeout(20_000)]);
+    let r: Response;
+    // Las redirecciones se siguen a mano: cada salto se revisa para que nadie llegue a los servicios internos.
+    for (let salto = 0; ; salto++) {
+        await exigirPublica(url);
+        r = await fetch(url, { signal, redirect: 'manual', headers: { 'User-Agent': 'AsunaNexus/2.0' } });
+        const destino = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+        if (!destino) break;
+        await r.body?.cancel();
+        if (salto >= 5) throw new Error('demasiadas redirecciones');
+        url = new URL(destino, url).href;
+    }
     if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
     const partes: Buffer[] = [];
     let total = 0;

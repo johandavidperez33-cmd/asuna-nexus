@@ -21,8 +21,31 @@ export interface CachesCompartidas {
 
 export function crearCaches(): CachesCompartidas {
     return {
-        grupos: new CacheLRU<string, GroupMetadata>({ max: 5_000, ttlMs: 10 * 60_000 }),
-        enviados: new CacheLRU<string, proto.IMessage>({ max: 20_000, ttlMs: 10 * 60_000 }),
+        grupos: new CacheLRU<string, GroupMetadata>({ max: 2_000, ttlMs: 5 * 60_000 }),
+        enviados: new CacheLRU<string, proto.IMessage>({ max: 5_000, ttlMs: 10 * 60_000 }),
+    };
+}
+
+/**
+ * Datos de grupos con caché: sin esto, cada mensaje a un grupo le pregunta a WhatsApp la lista de miembros.
+ * Las peticiones iguales al tiempo comparten una sola consulta. Si el grupo cambia mientras llega la respuesta,
+ * esa respuesta se usa pero no se guarda (ya puede estar vieja).
+ */
+export function lectorGrupos(cache: CacheLRU<string, GroupMetadata>, pedir: (jid: string) => Promise<GroupMetadata>) {
+    const enCurso = new Map<string, Promise<GroupMetadata>>();
+    return {
+        leer(jid: string): Promise<GroupMetadata> {
+            const lista = cache.get(jid);
+            if (lista) return Promise.resolve(lista);
+            const previa = enCurso.get(jid);
+            if (previa) return previa;
+            const p: Promise<GroupMetadata> = pedir(jid)
+                .then((g) => { if (enCurso.get(jid) === p) cache.set(jid, g); return g; })
+                .finally(() => { if (enCurso.get(jid) === p) enCurso.delete(jid); });
+            enCurso.set(jid, p);
+            return p;
+        },
+        olvidar(jid: string): void { cache.delete(jid); enCurso.delete(jid); },
     };
 }
 
@@ -80,7 +103,7 @@ export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, l
         const { state, saveCreds, close } = llaveMaestra
             ? await usarAuthCifrado(ruta, sesionId, llaveMaestra)
             : await useSqliteAuthState({ dbPath: ruta, driver: 'node:sqlite' });
-        const sock = makeWASocket({
+        const abrir = () => makeWASocket({
             auth: state,
             ...(version ? { version } : {}),
             logger: logBaileys.child({ sesion: sesionId }) as never,
@@ -89,10 +112,20 @@ export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, l
             syncFullHistory: false,
             generateHighQualityLinkPreview: false,
             emitOwnEvents: false,
-            cachedGroupMetadata: async (jid: string) => caches.grupos.get(jid),
+            cachedGroupMetadata: async (jid: string) => (jid.endsWith('@g.us') ? grupos.leer(jid) : undefined),
             getMessage: async (key: WAMessageKey) => (key.id ? caches.enviados.get(key.id) : undefined),
             ...laboratorio,
         });
+        let sock: ReturnType<typeof abrir>;
+        const grupos = lectorGrupos(caches.grupos, (jid) => sock.groupMetadata(jid));
+        try { sock = abrir(); } catch (e) { close(); throw e; }
+        // Lo enviado se recuerda un rato: si la conexión se corta y vuelve, aún se puede reenviar a quien no lo pudo leer.
+        const mandar = sock.sendMessage.bind(sock);
+        sock.sendMessage = (async (...a: Parameters<typeof mandar>) => {
+            const r = await mandar(...a);
+            if (r?.key?.id && r.message) caches.enviados.set(r.key.id, r.message);
+            return r;
+        }) as typeof sock.sendMessage;
         adelgazarReintentos(sock);
         if (sesionId === 'principal') {
             recordarTelefonos(sock, []);
@@ -109,8 +142,8 @@ export function fabricaBaileys(dirSesiones: string, caches: CachesCompartidas, l
         sock.ev.on('creds.update', () => {
             void Promise.resolve(saveCreds()).catch((e: Error) => log.error({ sesion: sesionId, err: e.message }, 'no pude guardar credenciales'));
         });
-        sock.ev.on('groups.update', (cambios) => { for (const c of cambios) if (c.id) caches.grupos.delete(c.id); });
-        sock.ev.on('group-participants.update', (c) => { caches.grupos.delete(c.id); });
+        sock.ev.on('groups.update', (cambios) => { for (const c of cambios) if (c.id) grupos.olvidar(c.id); });
+        sock.ev.on('group-participants.update', (c) => { grupos.olvidar(c.id); });
         // Al cerrar el socket se cierra también el archivo de credenciales (no deja handles abiertos).
         let cerrado = false;
         const cerrarCreds = () => { if (!cerrado) { cerrado = true; try { close(); } catch { /* ya cerrado */ } } };

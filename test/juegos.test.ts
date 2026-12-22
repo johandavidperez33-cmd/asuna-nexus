@@ -1,3 +1,4 @@
+import dns from 'node:dns/promises';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Nexus } from '../src/nexus.ts';
@@ -7,6 +8,9 @@ import type { MensajeEntrante } from '../src/messages/engine.ts';
 import { SocketFalso, configPrueba, dirTemporal, esperar } from './falso.ts';
 
 import { banco } from './banco.ts';
+
+// Aquí no hay internet: tampoco DNS (cada archivo de pruebas corre en su propio proceso).
+dns.lookup = (async () => { throw new Error('sin red'); }) as unknown as typeof dns.lookup;
 const log = crearLogger('silent');
 const ANA = '573000000021@s.whatsapp.net', BETO = '573000000022@s.whatsapp.net';
 const GRUPO = '120363000000000123@g.us';

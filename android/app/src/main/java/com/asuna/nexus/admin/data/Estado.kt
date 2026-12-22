@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,13 +62,17 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
     private fun nueva(servidor: String, renovacion: String?) = Api(servidor, renovacion) { boveda.guardar(servidor, it) }
 
     /** Tareas de red: muestran error amable y nunca tumban la app. */
-    private fun tarea(bloque: suspend Api.() -> Unit) {
+    private fun tarea(alFallar: () -> Unit = {}, bloque: suspend Api.() -> Unit) {
         val a = api ?: return
         viewModelScope.launch {
             _ui.update { it.copy(ocupado = true) }
-            try { a.bloque() } catch (e: ErrorApi) {
+            try { a.bloque() } catch (e: CancellationException) {
+                throw e
+            } catch (e: ErrorApi) {
+                alFallar()
                 if (e.codigo == 401) salir("Tu sesión venció. Entra otra vez.") else avisar(e.message ?: "Error")
             } catch (e: Exception) {
+                alFallar()
                 avisar("Sin conexión con el servidor")
             } finally { _ui.update { it.copy(ocupado = false) } }
         }
@@ -161,10 +166,11 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         if (actual.cargando || (actual.fin && !desdeCero)) return
         val cursor = if (desdeCero) null else actual.siguiente
         _ui.update { it.copy(sesiones = (if (desdeCero) Lista() else actual).copy(cargando = true)) }
-        tarea {
+        // Si falla, se quita el "cargando": si no, la lista no volvería a cargar hasta cerrar la app.
+        tarea({ _ui.update { it.copy(sesiones = it.sesiones.copy(cargando = false)) } }) {
             val r = pedir("GET", "/v1/sesiones?limite=50" + (cursor?.let { "&cursor=$it" } ?: ""))
             val sig = r.optString("siguiente").takeIf { it.isNotEmpty() && it != "null" }
-            _ui.update { it.copy(sesiones = Lista((if (desdeCero) emptyList() else it.sesiones.items) + r.lista("items"), sig, false, sig == null)) }
+            _ui.update { it.copy(sesiones = Lista(((if (desdeCero) emptyList() else it.sesiones.items) + r.lista("items")).distinctBy { s -> s.optString("id") }, sig, false, sig == null)) }
         }
     }
 
@@ -177,11 +183,13 @@ class EstadoApp(app: Application) : AndroidViewModel(app) {
         val actual = _ui.value.usuarios
         if (actual.cargando || actual.fin) return
         _ui.update { it.copy(usuarios = actual.copy(cargando = true)) }
-        val q = URLEncoder.encode(_ui.value.buscar, "UTF-8")
-        tarea {
+        val buscado = _ui.value.buscar
+        val q = URLEncoder.encode(buscado, "UTF-8")
+        tarea({ _ui.update { if (it.buscar == buscado) it.copy(usuarios = it.usuarios.copy(cargando = false)) else it } }) {
             val r = pedir("GET", "/v1/usuarios?limite=50&buscar=$q" + (actual.siguiente?.let { "&cursor=$it" } ?: ""))
             val sig = r.optString("siguiente").takeIf { it.isNotEmpty() && it != "null" }
-            _ui.update { it.copy(usuarios = Lista(it.usuarios.items + r.lista("items"), sig, false, sig == null)) }
+            // Una respuesta de una búsqueda anterior no se mezcla con la nueva.
+            _ui.update { if (it.buscar == buscado) it.copy(usuarios = Lista((it.usuarios.items + r.lista("items")).distinctBy { u -> u.optString("jid") }, sig, false, sig == null)) else it }
         }
     }
 

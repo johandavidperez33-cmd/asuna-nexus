@@ -238,7 +238,8 @@ export class Almacen {
             this.db.exec('COMMIT');
             return r;
         } catch (e) {
-            this.db.exec('ROLLBACK');
+            // Si SQLite ya deshizo la transacción, ROLLBACK falla: no debe tapar el error de verdad.
+            try { this.db.exec('ROLLBACK'); } catch { /* ya deshecha */ }
             for (const f of this.#oyentesDato.values()) f(null);
             throw e;
         }

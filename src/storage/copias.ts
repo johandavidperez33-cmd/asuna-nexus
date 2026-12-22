@@ -30,12 +30,16 @@ export async function hacerCopia(dirDatos: string, diasRetencion = 14): Promise<
     let ultimas: Record<string, number> = {};
     try { ultimas = JSON.parse(fs.readFileSync(indice, 'utf8')) as Record<string, number>; } catch { /* primera vez */ }
     let sesiones = 0, omitidas = 0;
+    // Una sesión sin cambios solo se salta si su copia sigue en una carpeta que no se va a borrar por vieja.
+    const vencida = (p: string) => Date.now() - fs.statSync(p).mtimeMs > diasRetencion * 86_400_000;
+    const vigentes = fs.readdirSync(raiz).filter((d) => /^\d{8}-\d{6}$/.test(d)).map((d) => path.join(raiz, d)).filter((p) => !vencida(p));
+    const guardada = (f: string) => vigentes.some((p) => fs.existsSync(path.join(p, 'sesiones', f)));
     const dirSes = path.join(dirDatos, 'sesiones');
     for (const f of fs.existsSync(dirSes) ? fs.readdirSync(dirSes) : []) {
         if (!f.endsWith('.db')) continue;
         const ruta = path.join(dirSes, f);
         const cambio = Math.max(fs.statSync(ruta).mtimeMs, fs.existsSync(ruta + '-wal') ? fs.statSync(ruta + '-wal').mtimeMs : 0);
-        if (ultimas[f] && ultimas[f]! >= cambio) { omitidas++; continue; }
+        if (ultimas[f] && ultimas[f]! >= cambio && guardada(f)) { omitidas++; continue; }
         await copiarVerificado(ruta, path.join(carpeta, 'sesiones', f));
         ultimas[f] = cambio;
         sesiones++;
@@ -45,7 +49,7 @@ export async function hacerCopia(dirDatos: string, diasRetencion = 14): Promise<
 
     for (const d of fs.readdirSync(raiz)) {
         const p = path.join(raiz, d);
-        if (/^\d{8}-\d{6}$/.test(d) && Date.now() - fs.statSync(p).mtimeMs > diasRetencion * 86_400_000) fs.rmSync(p, { recursive: true, force: true });
+        if (/^\d{8}-\d{6}$/.test(d) && vencida(p)) fs.rmSync(p, { recursive: true, force: true });
     }
     return { carpeta, sesiones, omitidas };
 }
