@@ -172,6 +172,8 @@ export class MotorMensajes {
     #silenciados = new Map<string, number>();
     /** Últimos mensajes de texto por grupo (solo en RAM, máx. 60 por grupo) para #resumen y #historia. */
     #recientes = new CacheLRU<string, { n: string; t: string }[]>({ max: 2_000, ttlMs: 6 * 60 * 60_000 });
+    /** Grupos donde está el bot principal (en caché 30 s): para callar a los sub-bots ahí. */
+    #gruposDelPrincipal: { set: Set<string>; hasta: number } = { set: new Set(), hasta: 0 };
     /** Palabras con nota de voz guardada (#guardaraudio), por grupo. Se relee cada minuto. */
     #disparadores = new CacheLRU<string, string[]>({ max: 5_000, ttlMs: 60_000 });
     #cadenas = new Map<string, { cola: Promise<void>; n: number }>();
@@ -335,6 +337,7 @@ export class MotorMensajes {
             const config=this.configSesion(sesionId);
             if(cliente.fase!=='activa'||!sesion?.activa||sesion.numero!==cliente.numero||sesion.dueno!==cliente.dueno||
                 general?.apagado||local?.apagado||(!esGrupoAct&&general?.privado)||ajuste<boolean>('subbots.pausa')||
+                (esGrupoAct&&ajuste<boolean>('subbots.calladoConPrincipal')&&this.#principalEnGrupo(chat))||
                 config.modo==='pausa'||(esGrupoAct && (this.#db.grupo(chat)?.activo===0 ||
                 (config.gruposPermitidos.length && !config.gruposPermitidos.includes(chat))))) return;
             if((general?.enlaces||local?.enlaces)&&/https?:|www[.]/i.test(texto)) return;
@@ -655,6 +658,16 @@ export class MotorMensajes {
 
     /** El número real detrás de un LID, si ya se conoce; si no, el mismo LID. */
     numeroReal(jid: string): string { return this.#pnYa(jid); }
+
+    /** ¿El bot principal está en este grupo? (su última sincronización, en caché 30 s). */
+    #principalEnGrupo(chat: string): boolean {
+        const ahora = Date.now();
+        if (ahora > this.#gruposDelPrincipal.hasta) {
+            const lista = this.#db.dato<{ jid: string }[]>('gruposbot', 'principal', []);
+            this.#gruposDelPrincipal = { set: new Set(lista.map((g) => g.jid)), hasta: ahora + 30_000 };
+        }
+        return this.#gruposDelPrincipal.set.has(chat);
+    }
 
     /** Vuelve a leer quiénes son Owner (al arrancar y cuando cambia en la app). */
     recargarOwners(): void {

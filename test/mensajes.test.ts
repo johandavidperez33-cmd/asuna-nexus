@@ -38,6 +38,32 @@ test('responde #ping y no responde a mensajes sin prefijo ni a comandos inexiste
     await nx.apagar();
 });
 
+test('callar sub-bots donde está Asuna: el sub se calla en los grupos del principal, pero no en los suyos', async () => {
+    const nx = preparar();
+    nx.ajustes.cambiar({ 'general.retrasoMax': 0 });   // sin retardo "humano": responde al instante
+    const G = '120363000000000001@g.us';   // grupo donde SÍ está el principal
+    const H = '120363000000000099@g.us';   // grupo donde el principal NO está
+    nx.db.crearSesion({ id: 'sb-1', tipo: 'subbot', numero: '573000000055', dueno: 'd@s.whatsapp.net' });
+    nx.db.guardarDato('cliente', 'sb-1', { numero: '573000000055', dueno: 'd@s.whatsapp.net', fase: 'activa' });
+    nx.db.guardarDato('gruposbot', 'principal', [{ jid: G }]);
+    const s = new SocketFalso();
+    let quien = 0;   // un número distinto cada vez: así el enfriamiento por usuario no interfiere
+    const ping = (chat: string) => nx.mensajes.recibir('sb-1', s, msg('#ping', `5730000007${quien++}@s.whatsapp.net`, chat));
+    // Apagado: el sub responde en el grupo del principal
+    ping(G); await esperar(300);
+    assert.match(textos(s).join('\n'), /Pong/, 'con el ajuste apagado el sub responde');
+    // Encendido: se calla donde está el principal...
+    nx.ajustes.cambiar({ 'subbots.calladoConPrincipal': true });
+    const antes = s.enviados.length;
+    ping(G); await esperar(300);
+    assert.equal(s.enviados.length, antes, 'se calla en el grupo del principal');
+    // ...pero sigue respondiendo en su propio grupo
+    const textoAntes = textos(s).length;
+    ping(H); await esperar(300);
+    assert.match(textos(s).slice(textoAntes).join('\n'), /Pong/, 'en su propio grupo sigue respondiendo');
+    await nx.apagar();
+});
+
 test('el mismo mensaje recibido por 2 bots del grupo se responde UNA vez', async () => {
     const nx = preparar();
     const a = new SocketFalso(), b = new SocketFalso();
@@ -159,7 +185,7 @@ test('si falla el botón, #serbot entrega el texto en el mismo grupo autorizado'
         return enviar(jid,contenido);
     };
     nx.mensajes.recibir('principal',sock,msg('#serbot'));
-    await esperar(120);
+    await esperar(300);
     assert.ok(sock.enviados.every(e=>e.jid===grupo));
     assert.match(textos(sock).join(' '),/ABCD1234/);
     assert.match(textos(sock).join(' '),/Dispositivos vinculados/);
