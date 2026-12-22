@@ -42,13 +42,16 @@ async function apagarPrender(ctx: Contexto, prender: boolean): Promise<void> {
 /** Un solo mensaje: el código escrito dentro (se copia en cualquier teléfono) y el botón Copiar encima. */
 async function darCodigo(codigo: string, entregar: (c: Record<string, unknown>) => Promise<void>): Promise<void> {
     const cuerpo =
-        '🌹 *Asuna Nexus* 🌹\n\n' +
+        '💜 *Asuna Nexus* 💜\n\n' +
         'Tu código para vincular:\n' +
         '🔑 *' + codigo + '*\n\n' +
-        '📲 WhatsApp → *Dispositivos vinculados* → *Vincular con número de teléfono* → pega el código.\n' +
+        '📲 *Cómo vincular:*\n' +
+        '1️⃣ Tres puntos ⋮ → *Dispositivos vinculados*\n' +
+        '2️⃣ *Vincular con número de teléfono*\n' +
+        '3️⃣ Pega el código\n\n' +
         '⏳ Vence en 1 minuto.';
     try {
-        await entregar({ interactive: { body: cuerpo, footer: '🌹 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
+        await entregar({ interactive: { body: cuerpo, footer: '💜 Asuna Nexus', nativeFlow: { buttons: [{ type: 'cta_copy', text: '📋 Copiar código', code: codigo }] } } });
     } catch {
         // Si el teléfono no muestra el botón, el mismo texto con el código ya alcanza.
         await entregar({ text: cuerpo });
