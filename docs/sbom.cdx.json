@@ -1039,14 +1039,14 @@
       ]
     },
     {
-      "bom-ref": "baileys@7.2.4",
+      "bom-ref": "baileys@7.3.0",
       "type": "library",
       "name": "baileys",
-      "version": "7.2.4",
+      "version": "7.3.0",
       "scope": "required",
       "author": "Rajeh Taher",
       "description": "TypeScript library for the WhatsApp Web API, actively maintained by WhiskeySockets. Docs: https://baileys.wiki",
-      "purl": "pkg:npm/baileys@7.2.4",
+      "purl": "pkg:npm/baileys@7.3.0",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -1056,7 +1056,7 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "https://registry.npmjs.org/baileys/-/baileys-7.2.4.tgz"
+          "url": "https://registry.npmjs.org/baileys/-/baileys-7.3.0.tgz"
         },
         {
           "type": "vcs",
@@ -1074,7 +1074,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "e2ec3ed194730e268902e16d74306a5d33ce6efd56bee3c05e0eeed56f86e1f029ba05c26d1d31f0724eb60931efc929cee2fceccdfd224929d1034a82833fbe"
+          "content": "7cbb2e7507c341f7b585b238c23fde6a013ea08835636edde67ee76fd47385efba65a653c6681330c612c44ab95286b8e528d8fed62098b8b588a1aee508153b"
         }
       ],
       "licenses": [
@@ -2547,7 +2547,7 @@
     {
       "ref": "asuna-nexus@2.0.0-alpha.1",
       "dependsOn": [
-        "baileys@7.2.4",
+        "baileys@7.3.0",
         "pino@10.4.0"
       ]
     },
@@ -2660,7 +2660,7 @@
       "dependsOn": []
     },
     {
-      "ref": "baileys@7.2.4",
+      "ref": "baileys@7.3.0",
       "dependsOn": [
         "@cacheable/node-cache@1.7.6",
         "@hapi/boom@9.1.4",

@@ -80,6 +80,20 @@ Con 120.000: 20.000 mensajes en 2,2 s, p50 22 ms, p95 47 ms, p99 52 ms, 0 errore
 socket (antes ~1,12 MB). RSS: ~1,3 MB por socket, incluyendo el servidor local. Al cerrar, el heap vuelve a la base
 (33,6 → 28,1 MB) y los descriptores a 23 en las 5 rondas: sin fuga. Una sesión con chats y claves gastará más.
 
+### Baileys 7.3.0 con sesión iniciada contra un servidor local (23 dic 2026, Node 22.24)
+
+Sockets **reales** con cifrado real y sesión iniciada, conectados a un servidor de prueba local (**no** es WhatsApp).
+
+| Prueba | 7.2.4 | 7.3.0 |
+|---|---:|---:|
+| 8 min con 18 cortes: `#ping` enviados / respondidos | 3.867 / 3.867 | 3.860 / 3.860 |
+| Latencia p50 / p95 / p99 | 23 / 33 / 40 ms | 22 / 31 / 36 ms |
+| RSS al empezar / al terminar esos 8 min | 221 / 227 MB | 203 / 208 MB |
+| 60 sub-bots: RSS por sesión recién vinculada | 2,4 MB | 2,7 MB |
+| 60 sub-bots cortados a la vez: tiempo hasta volver todos | 3,0 s | 3,0 s |
+
+Son sesiones casi sin chats: con cuentas reales la RAM por sesión será mayor.
+
 ## NO medido todavía
 
 - **100.000 sub-bots reales.** Lo de arriba es simulado: no prueba red, cifrado, memoria con sesión iniciada ni límites de WhatsApp.
