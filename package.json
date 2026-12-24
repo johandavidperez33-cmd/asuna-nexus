@@ -18,7 +18,7 @@
   },
   "homepage": "https://github.com/johandavidperez33-cmd/asuna-nexus#readme",
   "dependencies": {
-    "baileys": "7.2.4",
+    "baileys": "7.3.0",
     "pino": "10.4.0",
     "sharp": "0.35.6"
   },

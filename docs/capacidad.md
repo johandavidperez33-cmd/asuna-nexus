@@ -93,6 +93,20 @@ Las diferencias de la primera y segunda fila son de una sola corrida: pueden ser
 `bench/escala.ts nodos 40000 4`: se mató un proceso con 13.335 sesiones; 26.666 siguieron abiertas y las demás volvieron en 54 s,
 0 duplicadas, base íntegra. Con WhatsApp real (10 sub-bots, muestra de 45 s): ~10 % de un núcleo y 152 MB de RAM propia.
 
+### Baileys 7.3.0 con sesión iniciada contra un servidor local (23 dic 2026, Node 22.24)
+
+Sockets **reales** con cifrado real y sesión iniciada, conectados a un servidor de prueba local (**no** es WhatsApp).
+
+| Prueba | 7.2.4 | 7.3.0 |
+|---|---:|---:|
+| 8 min con 18 cortes: `#ping` enviados / respondidos | 3.867 / 3.867 | 3.860 / 3.860 |
+| Latencia p50 / p95 / p99 | 23 / 33 / 40 ms | 22 / 31 / 36 ms |
+| RSS al empezar / al terminar esos 8 min | 221 / 227 MB | 203 / 208 MB |
+| 60 sub-bots: RSS por sesión recién vinculada | 2,4 MB | 2,7 MB |
+| 60 sub-bots cortados a la vez: tiempo hasta volver todos | 3,0 s | 3,0 s |
+
+Son sesiones casi sin chats: con cuentas reales la RAM por sesión será mayor.
+
 ## NO medido todavía
 
 - **100.000 sub-bots reales.** Lo de arriba es simulado: no prueba red, cifrado, memoria con sesión iniciada ni límites de WhatsApp.
