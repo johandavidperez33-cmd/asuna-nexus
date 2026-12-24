@@ -86,7 +86,8 @@ class Api(private val base: String = "https://asunabot.com/taller") {
         throw IOException("Conexión cerrada")
     }
 
-    fun cortar() { flujo?.disconnect() }
+    /** Lo que corta la conexión en vivo de este momento, y nunca una que se abra después. */
+    fun corte(): () -> Unit { val c = flujo; return { c?.disconnect() } }
 }
 
 private fun copiar(de: InputStream, a: (ByteArray, Int, Int) -> Unit, largo: Long, seguir: () -> Boolean, avance: (Float) -> Unit) {

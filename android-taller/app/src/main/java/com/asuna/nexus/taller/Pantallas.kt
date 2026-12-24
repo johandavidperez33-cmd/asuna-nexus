@@ -159,7 +159,7 @@ private fun Encabezado(e: Estado) = Row(Modifier.fillMaxWidth().background(color
     val espera = remember(e.mensajes) { pendientes(renglones(e.mensajes)).isNotEmpty() }
     val plan = v.uso?.porcentaje ?: 0
     val (dice, tinta) = when {
-        !e.conectado -> "conectando…" to Ambar
+        !e.conectado -> (if (e.sinRed) "sin conexión, reintentando…" else "conectando…") to Ambar
         espera -> "espera tu respuesta" to Ambar
         v.trabajando -> "escribiendo…" to color.acento
         e.bot?.encendido == false -> "el bot está apagado" to Rojo

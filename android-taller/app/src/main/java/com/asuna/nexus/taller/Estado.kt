@@ -17,6 +17,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +45,8 @@ private const val MAX_ADJUNTOS = 10
 /** Instalar un plugin puede tardar: el servidor espera hasta 150 s. */
 private const val LARGO = 170_000
 
-class Estado(app: Application) : AndroidViewModel(app) {
+class Estado @JvmOverloads constructor(app: Application, private val api: Api = Api()) : AndroidViewModel(app) {
     private val boveda = Boveda(app)
-    private val api = Api()
     val vistas = Vistas { api.traer("muestra?id=${enUrl(it)}") }
     private val guardarropa = Guardarropa(app)
     private val actualizador = Actualizador(app, api)
@@ -74,6 +74,9 @@ class Estado(app: Application) : AndroidViewModel(app) {
     var mensajes by mutableStateOf(listOf<Mensaje>()); internal set
     var parcial by mutableStateOf(""); internal set
     var conectado by mutableStateOf(false); internal set
+    /** Ya se intentó y no hubo respuesta: seguramente no hay internet. */
+    var sinRed by mutableStateOf(false); internal set
+    private var enVivo = false
     var vivo by mutableStateOf(Vivo()); internal set
     var bot by mutableStateOf<Bot?>(null); internal set
     var borrador by mutableStateOf("")
@@ -132,21 +135,44 @@ class Estado(app: Application) : AndroidViewModel(app) {
         conexion = viewModelScope.launch {
             launch { while (isActive) { runCatching { leerBot() }; delay(20_000) } }
             launch { while (isActive) { runCatching { buscarVersion() }; delay(60_000) } }
+            enVivo = false
+            launch { respaldo() }
             var espera = 1_000L
             while (isActive) {
+                val llego = AtomicBoolean()
+                // Si abre pero no llega nada, está atascada: se corta y se empieza otra.
+                val vigia = launch(Dispatchers.IO) { delay(15_000); if (!llego.get()) api.corte()() }
                 try {
                     withContext(Dispatchers.IO) {
                         api.escuchar(mensajes.lastOrNull()?.n ?: 0) { tipo, d ->
                             espera = 1_000L
-                            if (isActive) viewModelScope.launch { recibir(tipo, d) }
+                            llego.set(true)
+                            if (isActive) viewModelScope.launch { enVivo = true; recibir(tipo, d) }
                         }
                     }
                 } catch (e: CancellationException) { throw e } catch (e: ErrorApi) {
                     if (e.codigo == 401) { olvidar(e.message); return@launch }
-                } catch (_: Exception) { /* sin red: se reintenta */ }
-                conectado = false
+                } catch (_: Exception) { /* sin red: se reintenta */ } finally { vigia.cancel() }
+                enVivo = false
                 delay(espera)
                 espera = (espera * 2).coerceAtMost(15_000)
+            }
+        }
+    }
+
+    /** Mientras no hay conexión en vivo, pregunta cada pocos segundos: el chat sigue andando aunque la red la bloquee. */
+    private suspend fun respaldo() {
+        while (true) {
+            delay(4_000)
+            if (enVivo) continue
+            try {
+                val d = io { api.pedir("aldia?desde=${mensajes.lastOrNull()?.n ?: 0}", espera = 12_000) }
+                if (enVivo) continue
+                recibir("historial", d.getJSONObject("historial"))
+                recibir("estado", d.getJSONObject("estado"))
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                if (e is ErrorApi && e.codigo == 401) return olvidar(e.message)
+                if (!enVivo) { conectado = false; sinRed = true }
             }
         }
     }
@@ -156,7 +182,8 @@ class Estado(app: Application) : AndroidViewModel(app) {
         conexion = null
         conectado = false
         // Fuera del hilo de la pantalla: cerrar la red puede tardar.
-        viewModelScope.launch(Dispatchers.IO) { api.cortar() }
+        val cortar = api.corte()
+        viewModelScope.launch(Dispatchers.IO) { cortar() }
     }
 
     private fun recibir(tipo: String, d: JSONObject) {
@@ -165,6 +192,7 @@ class Estado(app: Application) : AndroidViewModel(app) {
                 mensajes = unir(mensajes, d.getJSONArray("eventos").lista(::leerMensaje), d.getLong("primero"))
                 parcial = d.getString("parcial")
                 conectado = true
+                sinRed = false
             }
             "evento" -> {
                 val m = leerMensaje(d)

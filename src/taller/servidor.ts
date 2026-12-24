@@ -73,7 +73,11 @@ export function crearTaller(o: OpcionesTaller): http.Server {
         trabajando: c.trabajando, pendientes: c.pendientes, ajustes: c.ajustes, contexto: c.contexto, uso: c.uso, semana: c.semana, tokens: c.consumo.resumen(),
     });
 
+    const historial = (desde: number) => ({ eventos: c.desde(desde), parcial: c.parcial, primero: c.desde(0)[0]?.n ?? 0 });
+
     const transmitir = (req: http.IncomingMessage, res: http.ServerResponse, d: Dispositivo, desde: number) => {
+        // Un teléfono usa una sola conexión en vivo: la anterior quedó muerta (cambio de red, app cerrada de golpe).
+        for (const [viejo, hash] of abiertos) if (hash === d.hash) { abiertos.delete(viejo); viejo.destroy(); }
         if (abiertos.size >= 10) throw new ErrorHttp(503, 'Demasiadas conexiones');
         // `identity`: si Caddy comprime este flujo, retiene los datos y la app se queda en "conectando…".
         res.writeHead(200, { 'content-type': 'text/event-stream', 'content-encoding': 'identity', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
@@ -85,7 +89,7 @@ export function crearTaller(o: OpcionesTaller): http.Server {
         const evento = (e: Evento) => mandar('evento', e);
         const parcial = (texto: string) => mandar('parcial', { texto });
         const estado = () => mandar('estado', resumen());
-        mandar('historial', { eventos: c.desde(desde), parcial: c.parcial, primero: c.desde(0)[0]?.n ?? 0 });
+        mandar('historial', historial(desde));
         estado();
         c.on('evento', evento).on('parcial', parcial).on('estado', estado);
         const latido = setInterval(() => res.write(': ok\n\n'), 20_000);
@@ -120,6 +124,8 @@ export function crearTaller(o: OpcionesTaller): http.Server {
         }
         const d = entrar(req);
         if (ruta === 'GET /taller/eventos') return transmitir(req, res, d, Number(url.searchParams.get('desde')) || 0);
+        // Lo mismo en una respuesta corta, para cuando la red no deja pasar la conexión en vivo.
+        if (ruta === 'GET /taller/aldia') return json(res, 200, { historial: historial(Number(url.searchParams.get('desde')) || 0), estado: resumen() });
         if (ruta === 'GET /taller/muestra') {
             const m = await o.muestras.leer(url.searchParams.get('id') ?? '');
             res.writeHead(200, { 'content-type': m.tipo, 'content-length': m.datos.length, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' });
@@ -198,7 +204,7 @@ export function crearTaller(o: OpcionesTaller): http.Server {
             else { await o.equipo.plugin(cadena(b.accion), cadena(b.id)); c.anotarPlan(''); c.renovar(); }
             return json(res, 200, { ok: true });
         }
-        if (ruta === 'GET /taller/conexiones') return json(res, 200, { conexiones: await c.conexiones() });
+        if (ruta === 'GET /taller/conexiones') return json(res, 200, { conexiones: await c.conexionesListas() });
         if (ruta === 'POST /taller/conexiones') {
             const b = await leer(req), accion = b.accion;
             if (accion !== 'encender' && accion !== 'apagar' && accion !== 'reconectar') throw new ErrorHttp(400, 'Acción inválida');

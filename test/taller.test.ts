@@ -387,7 +387,7 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/taller/`;
     const post = (r: string, b: unknown, token = '', ip = '1.1.1.1') => fetch(url + r, { method: 'POST', body: JSON.stringify(b), headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': ip } });
     for (const r of ['mensaje', 'permiso', 'parar', 'nueva', 'salir', 'adjunto', 'ajustes', 'plan', 'skill', 'agente', 'olvidar', 'plugins', 'conexiones']) assert.equal((await post(r, { texto: 'hola' })).status, 401, r);
-    for (const r of ['eventos', 'bot', 'consumo', 'equipo', 'plugins', 'conexiones', 'cambios', 'cambio?ruta=a', 'archivos', 'archivo?ruta=a', 'registro', 'muestra?id=a']) assert.equal((await fetch(url + r)).status, 401, r);
+    for (const r of ['eventos', 'bot', 'consumo', 'equipo', 'plugins', 'conexiones', 'cambios', 'cambio?ruta=a', 'archivos', 'archivo?ruta=a', 'registro', 'aldia', 'muestra?id=a']) assert.equal((await fetch(url + r)).status, 401, r);
     assert.equal((await post('entrar', { clave: 'mala' })).status, 401);
     const { token } = await (await post('entrar', { clave: CLAVE, dispositivo: 'cel' })).json() as { token: string };
     assert.equal(fs.readFileSync(path.join(dir, 'datos/dispositivos.json'), 'utf8').includes(token), false);
@@ -398,6 +398,9 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     let visto = '';
     const hasta = async (x: string) => { while (!visto.includes(x)) { const r = await lector.read(); if (r.done) throw new Error('cortado'); visto += r.value; } };
     await hasta('event: historial');
+    // Sin conexión en vivo, la app se pone al día con una respuesta corta.
+    const alDia = await (await fetch(`${url}aldia?desde=0`, { headers: { authorization: `Bearer ${token}` } })).json() as { historial: { eventos: unknown[]; primero: number }; estado: { trabajando: boolean } };
+    assert.deepEqual([alDia.historial.eventos.length, alDia.estado.trabajando], [c.desde(0).length, false]);
     const jpg = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).jpeg().toBuffer();
     const subido = await (await fetch(`${url}adjunto?nombre=${encodeURIComponent('año.jpg')}`, { method: 'POST', body: new Uint8Array(jpg), headers: { authorization: `Bearer ${token}` } })).json() as { id: string; nombre: string };
     assert.equal(subido.nombre, 'año.jpg');

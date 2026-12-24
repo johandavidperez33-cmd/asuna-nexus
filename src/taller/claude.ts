@@ -218,6 +218,15 @@ export class Conversacion extends EventEmitter {
         // Solo nombre y estado: la configuración puede traer claves.
         return LISTA(r.mcpServers).map(OBJETO).map((m) => ({ nombre: texto(m.name), estado: texto(m.status), origen: texto(m.scope) }));
     }
+    /** Espera (hasta 8 s) a que las conexiones terminen de abrir: así nadie ve "conectando" para siempre. */
+    async conexionesListas(): Promise<Conexion[]> {
+        let todas = await this.conexiones();
+        for (let i = 0; i < 20 && todas.some((c) => c.estado === 'pending'); i++) {
+            await new Promise((r) => setTimeout(r, 400));
+            todas = await this.conexiones();
+        }
+        return todas;
+    }
     async conexion(nombre: string, accion: 'encender' | 'apagar' | 'reconectar'): Promise<void> {
         const hijo = this.#encender();
         if (!(await this.conexiones()).some((c) => c.nombre === nombre)) throw new ErrorHttp(404, 'Esa conexión no existe');
@@ -231,12 +240,7 @@ export class Conversacion extends EventEmitter {
         let faltan: Conexion[] = [];
         for (let vuelta = 0; vuelta < 3; vuelta++) {
             // Una conexión que todavía está abriendo ignora el cambio: se espera a que termine y luego se comprueba.
-            let todas = await this.conexiones();
-            for (let i = 0; i < 20 && todas.some((c) => c.estado === 'pending'); i++) {
-                await new Promise((r) => setTimeout(r, 400));
-                todas = await this.conexiones();
-            }
-            faltan = todas.filter((c) => (c.estado === 'disabled') === encender);
+            faltan = (await this.conexionesListas()).filter((c) => (c.estado === 'disabled') === encender);
             if (!faltan.length) return;
             // Encender una conexión caída da error, pero queda encendida: no debe tumbar el plan.
             for (const c of faltan) await this.#pedir(hijo, 'mcp_toggle', { serverName: c.nombre, enabled: encender }, 40_000).catch(() => { /* se comprueba en la otra vuelta */ });
