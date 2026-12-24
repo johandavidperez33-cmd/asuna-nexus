@@ -63,6 +63,13 @@ class ConexionTest {
         assertEquals(listOf(7L), e.mensajes.map { it.n })
     }
 
+    @Test fun `el modelo y el plan elegidos se ven al volver a abrir, sin esperar la conexion`() {
+        val puesto = """{"trabajando":false,"ajustes":{"modelo":"sonnet","esfuerzo":"medium","modo":"auto","plan":"medio"}}"""
+        probar({ if ("/aldia" in it) json("""{"historial":${historial(1)},"estado":$puesto}""") else json("{}", 503) }) { it.conectado }
+        val otra = Estado(RuntimeEnvironment.getApplication(), Api("http://127.0.0.1:1/taller"))
+        assertEquals(Ajustes("sonnet", "medium", "auto", "medio"), otra.vivo.ajustes)
+    }
+
     @Test fun `si el servidor esta lleno tambien sigue`() {
         probar({ if ("/aldia" in it) json("""{"historial":${historial(3)},"estado":$estadoVacio}""") else json("""{"error":"Demasiadas conexiones"}""", 503) }) { it.conectado }
     }

@@ -197,13 +197,20 @@ export class Conversacion extends EventEmitter {
         if (esfuerzo !== undefined && !ESFUERZOS.some((x) => x === esfuerzo)) throw new ErrorHttp(400, 'Ese esfuerzo no existe');
         if (modo !== undefined && !MODOS.some((x) => x === modo)) throw new ErrorHttp(400, 'Ese modo no existe');
         const hijo = this.#hijo;
-        if (hijo) {
-            if (modelo !== undefined) await this.#pedir(hijo, 'set_model', { model: modelo });
-            if (esfuerzo) await this.#pedir(hijo, 'apply_flag_settings', { settings: { effortLevel: esfuerzo } });
-            else if (esfuerzo === '' && this.ajustes.esfuerzo) this.renovar();
-            if (modo !== undefined) await this.#pedir(hijo, 'set_permission_mode', { mode: modo });
+        // Si Claude se cierra justo ahora, lo elegido se guarda igual: al volver a abrir arranca con eso.
+        const avisar = async (que: string, datos: Record<string, unknown>) => {
+            if (hijo && this.#hijo === hijo) await this.#pedir(hijo, que, datos).catch((e: unknown) => { if (!(e instanceof ErrorHttp && e.codigo === 503)) throw e; });
+        };
+        if (modelo !== undefined) { await avisar('set_model', { model: modelo }); this.#guardarAjustes({ modelo }); }
+        if (esfuerzo !== undefined) {
+            const quitar = !esfuerzo && !!this.ajustes.esfuerzo;
+            if (esfuerzo) await avisar('apply_flag_settings', { settings: { effortLevel: esfuerzo } });
+            this.#guardarAjustes({ esfuerzo });
+            if (quitar) this.renovar();
         }
-        this.#guardarAjustes({ ...(modelo !== undefined && { modelo }), ...(esfuerzo !== undefined && { esfuerzo }), ...(modo !== undefined && { modo }) });
+        if (modo !== undefined) { await avisar('set_permission_mode', { mode: modo }); this.#guardarAjustes({ modo }); }
+        // Otro Claude alcanzó a abrir con lo anterior: se vuelve a abrir con lo nuevo.
+        if (hijo && this.#hijo && this.#hijo !== hijo) this.renovar();
         return this.ajustes;
     }
 

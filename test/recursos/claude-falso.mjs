@@ -46,7 +46,7 @@ const CONTROL = {
     apply_flag_settings: (r) => { esfuerzo = r.settings.effortLevel; return {}; },
     set_permission_mode: (r) => { modo = r.mode; return {}; },
     mcp_status: () => ({ mcpServers: conexiones }),
-    mcp_toggle: (r) => { conexiones[0].status = r.enabled ? 'connected' : 'disabled'; return {}; },
+    mcp_toggle: (r) => { if (!fs.existsSync('../terca')) conexiones[0].status = r.enabled ? 'connected' : 'disabled'; return {}; },
     interrupt: () => ({}),
 };
 

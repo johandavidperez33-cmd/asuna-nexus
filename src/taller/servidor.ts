@@ -164,12 +164,12 @@ export function crearTaller(o: OpcionesTaller): http.Server {
             const k = await c.catalogo();
             c.anotarPlan('');
             await o.equipo.plan(plan, k);
-            c.renovar();
-            await c.todasLasConexiones(PLANES[plan].extras);
-            const { esfuerzo } = PLANES[plan];
+            const { esfuerzo, extras } = PLANES[plan];
             if (!esfuerzo || k.modelos.find((m) => m.id === c.ajustes.modelo)?.esfuerzos.includes(esfuerzo)) await c.ajustar({ esfuerzo });
-            // Se anota al final: si algo falló a medias, la app no dice que el plan quedó puesto.
+            // Lo elegido queda guardado aunque falle una conexión: se avisa, y tocar el plan otra vez lo reintenta.
             c.anotarPlan(plan);
+            c.renovar();
+            await c.todasLasConexiones(extras).catch((e: unknown) => { throw e instanceof ErrorHttp ? new ErrorHttp(e.codigo, `El plan quedó guardado, pero falta una parte. ${e.message} Toca el plan de nuevo para completarlo.`) : e; });
             return json(res, 200, c.ajustes);
         }
         if (ruta === 'GET /taller/consumo') return json(res, 200, { ...c.consumo.detalle(), contexto: c.contexto, uso: c.uso, semana: c.semana });

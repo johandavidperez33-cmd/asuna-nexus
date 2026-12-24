@@ -51,6 +51,8 @@ class Estado @JvmOverloads constructor(app: Application, private val api: Api = 
     private val guardarropa = Guardarropa(app)
     private val actualizador = Actualizador(app, api)
     private var conexion: Job? = null
+    /** Lo último elegido (modelo, plan…), para mostrarlo desde que abre la app y no esperar la conexión. Manda el servidor. */
+    private val elegido = app.getSharedPreferences("elegido", Application.MODE_PRIVATE)
 
     var pantalla by mutableStateOf(if (boveda.tieneSesion) Pantalla.BLOQUEADA else Pantalla.ENTRAR); internal set
     var pestana by mutableStateOf(Pestana.CHAT)
@@ -77,7 +79,8 @@ class Estado @JvmOverloads constructor(app: Application, private val api: Api = 
     /** Ya se intentó y no hubo respuesta: seguramente no hay internet. */
     var sinRed by mutableStateOf(false); internal set
     private var enVivo = false
-    var vivo by mutableStateOf(Vivo()); internal set
+    var vivo by mutableStateOf(Vivo(ajustes = leerAjustes(elegido.getString("json", null)?.let { runCatching { JSONObject(it) }.getOrNull() }))); internal set
+    private fun recordar(a: Ajustes) = elegido.edit().putString("json", a.aJson().toString()).apply()
     var bot by mutableStateOf<Bot?>(null); internal set
     var borrador by mutableStateOf("")
     val subidas = mutableStateListOf<Subida>()
@@ -202,7 +205,7 @@ class Estado @JvmOverloads constructor(app: Application, private val api: Api = 
                 if (nuevo) contarEnVoz(m)
             }
             "parcial" -> parcial += d.getString("texto")
-            "estado" -> { vivo = leerVivo(d); if (!vivo.trabajando) parcial = "" }
+            "estado" -> { val antes = vivo.ajustes; vivo = leerVivo(d); if (vivo.ajustes != antes) recordar(vivo.ajustes); if (!vivo.trabajando) parcial = "" }
         }
     }
 
@@ -235,11 +238,11 @@ class Estado @JvmOverloads constructor(app: Application, private val api: Api = 
     fun ajustar(modelo: String? = null, esfuerzo: String? = null, modo: String? = null) = tarea("ajustes") {
         val j = JSONObject()
         modelo?.let { j.put("modelo", it) }; esfuerzo?.let { j.put("esfuerzo", it) }; modo?.let { j.put("modo", it) }
-        vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("ajustes", j) }))
+        vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("ajustes", j) })).also { recordar(it.ajustes) }
     }
 
     fun elegirPlan(id: String) = tarea("ajustes") {
-        try { vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("plan", JSONObject().put("plan", id), LARGO) })) }
+        try { vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("plan", JSONObject().put("plan", id), LARGO) })).also { recordar(it.ajustes) } }
         // También si falló a medias: que los interruptores muestren lo que de verdad quedó.
         finally { equipo = null; plugins = null; conexiones = null; cargarEquipo(fresco = true) }
     }

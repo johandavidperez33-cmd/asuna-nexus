@@ -272,12 +272,12 @@ private fun PanelAjustes(e: Estado) {
                 if (!todos && modelos.size > 5) TextButton({ todos = true }) { Mini("Ver los ${modelos.size} modelos", tinta = color.acento, tamano = 14) }
             }
             Titulo("plan")
-            PLANES.forEach { (id, nombre, explica) -> Elegible(nombre, explica, id == a.plan, libre && !e.vivo.trabajando) { if (id != a.plan) e.elegirPlan(id) } }
+            PLANES.forEach { (id, nombre, explica) -> Elegible(nombre, explica, id == a.plan, libre && !e.vivo.trabajando) { e.elegirPlan(id) } }
             Mini(when {
                 !libre -> "Cambiando… puede tardar un momento."
                 e.vivo.trabajando -> "Podrás cambiar de plan cuando Claude termine."
                 a.plan.isEmpty() -> "Ahora está a tu manera. El plan no cambia el modelo ni los permisos."
-                else -> "Si quieres, ajusta cada cosa en Equipo. El plan no cambia el modelo ni los permisos."
+                else -> "Lo que elijas queda guardado. El plan no cambia el modelo ni los permisos."
             })
             Titulo("esfuerzo")
             val puede = modelos?.firstOrNull { it.id == a.modelo }?.esfuerzos.orEmpty()

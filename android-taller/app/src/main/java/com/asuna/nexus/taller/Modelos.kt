@@ -11,7 +11,9 @@ data class Gasto(val entrada: Long = 0, val salida: Long = 0, val cache: Long = 
 fun leerGasto(j: JSONObject?) = if (j == null) Gasto() else Gasto(j.optLong("entrada"), j.optLong("salida"), j.optLong("cache"), j.optDouble("usd", 0.0))
 
 data class Bot(val encendido: Boolean, val subbots: Int?, val total: Int?, val memoriaMb: Int?, val libreMb: Int? = null)
-data class Ajustes(val modelo: String = "default", val esfuerzo: String = "", val modo: String = "default", val plan: String = "")
+data class Ajustes(val modelo: String = "default", val esfuerzo: String = "", val modo: String = "default", val plan: String = "") {
+    fun aJson() = JSONObject().put("modelo", modelo).put("esfuerzo", esfuerzo).put("modo", modo).put("plan", plan)
+}
 data class Medida(val porcentaje: Int, val vuelve: Long = 0)
 data class Vivo(
     val trabajando: Boolean = false, val ajustes: Ajustes = Ajustes(), val contexto: Medida? = null, val uso: Medida? = null, val semana: Medida? = null,

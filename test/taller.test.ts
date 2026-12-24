@@ -136,6 +136,18 @@ test('taller: modelo, esfuerzo y modo cambian en vivo y se conservan', async (t)
     assert.equal(otro.ajustes.modo, 'default');
 });
 
+test('taller: el modelo elegido se guarda aunque Claude se cierre en ese momento', async (t) => {
+    const dir = carpeta(), c = crear(t, dir);
+    await c.catalogo();
+    const cambio = c.ajustar({ modelo: 'haiku', esfuerzo: 'high' });
+    c.cerrar();
+    assert.equal((await cambio).modelo, 'haiku');
+    assert.equal((await decir(c, 'ajustes')).texto, 'haiku|high|default');
+    await quieto(c);
+    c.nueva();
+    assert.equal((await decir(crear(t, dir), 'ajustes')).texto, 'haiku|high|default');
+});
+
 test('taller: "sí, siempre" recuerda solo ese comando, y se puede quitar', async (t) => {
     const dir = carpeta(), c = crear(t, dir), leer = () => fs.readFileSync(path.join(dir, 'recordado'), 'utf8').trim().split('\n').map((x) => JSON.parse(x) as unknown);
     const pedir = async (mensaje: string, siempre: boolean) => {
@@ -417,6 +429,14 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     assert.equal((await c.conexiones())[0]?.estado, 'disabled');
     assert.equal(((await (await post('plan', { plan: 'completo' }, token)).json()) as { esfuerzo: string }).esfuerzo, 'high');
     assert.equal((await c.conexiones())[0]?.estado, 'connected');
+    // Una conexión terca no hace perder el plan elegido.
+    fs.writeFileSync(path.join(copia, '../terca'), '');
+    const aMedias = await post('plan', { plan: 'medio' }, token);
+    assert.equal(aMedias.status, 502);
+    assert.match(((await aMedias.json()) as { error: string }).error, /quedó guardado.*serena/);
+    assert.equal(c.ajustes.plan, 'medio');
+    fs.rmSync(path.join(copia, '../terca'));
+    assert.equal(((await (await post('plan', { plan: 'medio' }, token)).json()) as { plan: string }).plan, 'medio');
     assert.equal((await post('skill', { nombre: 'pdf', encender: false }, token)).status, 200);
     assert.equal(c.ajustes.plan, '');
     assert.equal((await post('mensaje', { adjuntos: Array(11).fill(subido.id) }, token)).status, 400);
