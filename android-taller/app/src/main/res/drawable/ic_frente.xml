@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- El rayo de Asuna entre los signos de programar: < > -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M37,42 L26,54 L37,66"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M71,42 L82,54 L71,66"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M57,36 L45,56 L53,56 L49,73 L64,50 L55,50 Z"/>
+</vector>

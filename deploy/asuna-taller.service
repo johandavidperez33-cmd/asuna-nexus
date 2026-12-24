@@ -1,0 +1,26 @@
+# Taller de Asuna: el chat con Claude de la app del Owner. Aparte del bot, para que uno no tumbe al otro.
+# Corre como root porque usa la sesión de Claude del Owner y debe poder instalar cambios (siempre con su "Aprobar").
+[Unit]
+Description=Taller de Asuna (chat con Claude)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+Environment=HOME=/root LANG=C.UTF-8
+# TALLER_CLAVE_HASH: solo el SHA-256 de la clave.
+EnvironmentFile=/etc/asuna-taller/env
+WorkingDirectory=/opt/asuna-nexus
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning src/taller/main.ts
+Restart=always
+RestartSec=5
+# Lo que Claude instale en el bot lo debe poder leer el usuario del bot. Los datos del taller se crean privados aparte.
+UMask=0022
+# Claude con sus plugins usa unos 400 MB; el resto es para las pruebas.
+MemoryMax=2500M
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target
