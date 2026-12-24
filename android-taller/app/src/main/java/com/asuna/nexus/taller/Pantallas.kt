@@ -196,7 +196,7 @@ private fun PanelMenu(e: Estado) {
         Cabeza("Menú", e::volver)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 4.dp)) {
             val a = e.vivo.ajustes
-            Opcion(Iconos.Ajustes, "Cómo trabaja Claude", listOf(modeloActual(e), if (a.esfuerzo.isEmpty()) "" else "esfuerzo ${nombreEsfuerzo(a.esfuerzo).lowercase()}", "permisos: ${nombreModo(a.modo).lowercase()}").filter { it.isNotEmpty() }.joinToString(" · ")) { e.panel = Panel.AJUSTES }
+            Opcion(Iconos.Ajustes, "Cómo trabaja Claude", listOf(modeloActual(e), nombrePlan(a.plan), if (a.esfuerzo.isEmpty()) "" else "esfuerzo ${nombreEsfuerzo(a.esfuerzo).lowercase()}", "permisos: ${nombreModo(a.modo).lowercase()}").filter { it.isNotEmpty() }.joinToString(" · ")) { e.panel = Panel.AJUSTES }
             e.apariencia.pestanas.filter { it != Pestana.CHAT }.forEach { p ->
                 Opcion(Iconos.de(p), p.nombre, when (p) {
                     Pestana.CODIGO -> e.cambios?.archivos?.size?.let { if (it == 0) "Sin cambios por ahora" else if (it == 1) "1 archivo cambiado" else "$it archivos cambiados" } ?: "Lo que Claude cambió, archivo por archivo"
@@ -271,6 +271,14 @@ private fun PanelAjustes(e: Estado) {
                 modelos.filterIndexed { i, m -> todos || i < 4 || m.id == a.modelo }.forEach { m -> Elegible(m.nombre, m.descripcion, m.id == a.modelo, libre) { if (m.id != a.modelo) e.ajustar(modelo = m.id) } }
                 if (!todos && modelos.size > 5) TextButton({ todos = true }) { Mini("Ver los ${modelos.size} modelos", tinta = color.acento, tamano = 14) }
             }
+            Titulo("plan")
+            PLANES.forEach { (id, nombre, explica) -> Elegible(nombre, explica, id == a.plan, libre && !e.vivo.trabajando) { if (id != a.plan) e.elegirPlan(id) } }
+            Mini(when {
+                !libre -> "Cambiando… puede tardar un momento."
+                e.vivo.trabajando -> "Podrás cambiar de plan cuando Claude termine."
+                a.plan.isEmpty() -> "Ahora está a tu manera. El plan no cambia el modelo ni los permisos."
+                else -> "Si quieres, ajusta cada cosa en Equipo. El plan no cambia el modelo ni los permisos."
+            })
             Titulo("esfuerzo")
             val puede = modelos?.firstOrNull { it.id == a.modelo }?.esfuerzos.orEmpty()
             if (puede.isEmpty()) Mini(if (modelos == null) "…" else "Este modelo no deja elegir el esfuerzo.")

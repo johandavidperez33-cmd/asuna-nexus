@@ -11,14 +11,14 @@ data class Gasto(val entrada: Long = 0, val salida: Long = 0, val cache: Long = 
 fun leerGasto(j: JSONObject?) = if (j == null) Gasto() else Gasto(j.optLong("entrada"), j.optLong("salida"), j.optLong("cache"), j.optDouble("usd", 0.0))
 
 data class Bot(val encendido: Boolean, val subbots: Int?, val total: Int?, val memoriaMb: Int?, val libreMb: Int? = null)
-data class Ajustes(val modelo: String = "default", val esfuerzo: String = "", val modo: String = "default")
+data class Ajustes(val modelo: String = "default", val esfuerzo: String = "", val modo: String = "default", val plan: String = "")
 data class Medida(val porcentaje: Int, val vuelve: Long = 0)
 data class Vivo(
     val trabajando: Boolean = false, val ajustes: Ajustes = Ajustes(), val contexto: Medida? = null, val uso: Medida? = null, val semana: Medida? = null,
     val hoy: Gasto = Gasto(), val conversacion: Gasto = Gasto(),
 )
 private fun JSONObject.medida(k: String) = optJSONObject(k)?.let { Medida(it.optInt("porcentaje"), it.optLong("vuelve")) }
-fun leerAjustes(j: JSONObject?) = if (j == null) Ajustes() else Ajustes(j.optString("modelo", "default"), j.optString("esfuerzo"), j.optString("modo", "default"))
+fun leerAjustes(j: JSONObject?) = if (j == null) Ajustes() else Ajustes(j.optString("modelo", "default"), j.optString("esfuerzo"), j.optString("modo", "default"), j.optString("plan"))
 fun leerVivo(j: JSONObject): Vivo {
     val t = j.optJSONObject("tokens")
     return Vivo(j.optBoolean("trabajando"), leerAjustes(j.optJSONObject("ajustes")), j.medida("contexto"), j.medida("uso"), j.medida("semana"), leerGasto(t?.optJSONObject("hoy")), leerGasto(t?.optJSONObject("conversacion")))
@@ -85,6 +85,12 @@ fun faltan(vuelve: Long, ahora: Long): String? {
 
 val ESFUERZOS = listOf("" to "Recomendado", "low" to "Bajo", "medium" to "Medio", "high" to "Alto", "xhigh" to "Muy alto", "max" to "Máximo")
 fun nombreEsfuerzo(id: String) = ESFUERZOS.firstOrNull { it.first == id }?.second ?: id
+val PLANES = listOf(
+    Triple("completo", "🚀 Alto rendimiento", "Todo encendido: skills, agentes, plugins y conexiones. Esfuerzo alto. Es el que más gasta."),
+    Triple("medio", "⚖️ Medio", "Solo 4 skills y 2 agentes, los que más le sirven a tu bot. Esfuerzo medio. Gasta menos."),
+    Triple("original", "🌱 Original de Claude", "Claude como viene, sin nada agregado. Es el más liviano."),
+)
+fun nombrePlan(id: String) = PLANES.firstOrNull { it.first == id }?.second ?: ""
 val MODOS = listOf(
     Triple("default", "Preguntar", "Edita la copia solo; para lo demás te pide permiso."),
     Triple("auto", "Automático", "Claude decide sin preguntarte. Instalar y reiniciar sí te lo pregunta."),

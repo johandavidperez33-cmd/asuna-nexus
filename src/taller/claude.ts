@@ -22,7 +22,8 @@ interface Esperando { si: (r: Record<string, unknown>) => void; no: (e: Error) =
 export const MODOS = ['default', 'plan', 'auto'] as const;
 export const ESFUERZOS = ['', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** `modelo` 'default' y `esfuerzo` '' significan "lo que Claude recomiende". */
-export interface Ajustes { modelo: string; esfuerzo: string; modo: string }
+/** `plan` vacío: el Owner movió los interruptores a su manera. */
+export interface Ajustes { modelo: string; esfuerzo: string; modo: string; plan: string }
 export interface Catalogo {
     modelos: { id: string; nombre: string; descripcion: string; esfuerzos: string[] }[];
     comandos: { nombre: string; descripcion: string; pista: string }[];
@@ -142,6 +143,7 @@ export class Conversacion extends EventEmitter {
             modelo: texto(a.modelo) || 'default',
             esfuerzo: ESFUERZOS.find((x) => x === a.esfuerzo) ?? '',
             modo: MODOS.find((x) => x === a.modo) ?? 'default',
+            plan: texto(a.plan),
         };
         const c = leerJson(path.join(o.datos, 'catalogo.json')) as Partial<Catalogo>;
         this.#catalogo = { modelos: c.modelos ?? [], comandos: c.comandos ?? [], skills: c.skills ?? [], agentes: c.agentes ?? [] };
@@ -222,6 +224,29 @@ export class Conversacion extends EventEmitter {
         if (accion === 'reconectar') await this.#pedir(hijo, 'mcp_reconnect', { serverName: nombre }, 40_000);
         else await this.#pedir(hijo, 'mcp_toggle', { serverName: nombre, enabled: accion === 'encender' }, 40_000);
     }
+
+    /** Enciende o apaga todas las conexiones; Claude lo recuerda para la copia. */
+    async todasLasConexiones(encender: boolean): Promise<void> {
+        const hijo = this.#encender();
+        let faltan: Conexion[] = [];
+        for (let vuelta = 0; vuelta < 3; vuelta++) {
+            // Una conexión que todavía está abriendo ignora el cambio: se espera a que termine y luego se comprueba.
+            let todas = await this.conexiones();
+            for (let i = 0; i < 20 && todas.some((c) => c.estado === 'pending'); i++) {
+                await new Promise((r) => setTimeout(r, 400));
+                todas = await this.conexiones();
+            }
+            faltan = todas.filter((c) => (c.estado === 'disabled') === encender);
+            if (!faltan.length) return;
+            // Encender una conexión caída da error, pero queda encendida: no debe tumbar el plan.
+            for (const c of faltan) await this.#pedir(hijo, 'mcp_toggle', { serverName: c.nombre, enabled: encender }, 40_000).catch(() => { /* se comprueba en la otra vuelta */ });
+        }
+        faltan = (await this.conexiones()).filter((c) => (c.estado === 'disabled') === encender);
+        if (faltan.length) throw new ErrorHttp(502, `No pude ${encender ? 'encender' : 'apagar'} la conexión ${faltan[0]!.nombre}. Intenta otra vez.`);
+    }
+
+    /** Anota el plan elegido, o '' si se movió un interruptor a mano. */
+    anotarPlan(plan: string): void { if (plan !== this.ajustes.plan) this.#guardarAjustes({ plan }); }
 
     /** Vuelve a abrir Claude para que tome skills, plugins o agentes cambiados. Si está trabajando, espera a que termine. */
     renovar(): void {

@@ -9,7 +9,7 @@ import type { Adjuntos } from './adjuntos.ts';
 import type { Conversacion, Evento } from './claude.ts';
 import type { Codigo } from './codigo.ts';
 import { ErrorHttp, LISTA, OBJETO, texto as cadena } from './comun.ts';
-import type { Equipo } from './equipo.ts';
+import { esPlan, PLANES, type Equipo } from './equipo.ts';
 import type { Muestras } from './muestras.ts';
 
 const TREINTA_DIAS = 30 * 24 * 60 * 60_000;
@@ -150,6 +150,21 @@ export function crearTaller(o: OpcionesTaller): http.Server {
             const dado = (k: string) => (b[k] === undefined ? {} : { [k]: cadena(b[k]) });
             return json(res, 200, await c.ajustar({ ...dado('modelo'), ...dado('esfuerzo'), ...dado('modo') }));
         }
+        if (ruta === 'POST /taller/plan') {
+            const plan = cadena((await leer(req)).plan);
+            if (!esPlan(plan)) throw new ErrorHttp(400, 'Ese plan no existe');
+            if (c.trabajando) throw new ErrorHttp(409, 'Espera a que Claude termine para cambiar de plan');
+            const k = await c.catalogo();
+            c.anotarPlan('');
+            await o.equipo.plan(plan, k);
+            c.renovar();
+            await c.todasLasConexiones(PLANES[plan].extras);
+            const { esfuerzo } = PLANES[plan];
+            if (!esfuerzo || k.modelos.find((m) => m.id === c.ajustes.modelo)?.esfuerzos.includes(esfuerzo)) await c.ajustar({ esfuerzo });
+            // Se anota al final: si algo falló a medias, la app no dice que el plan quedó puesto.
+            c.anotarPlan(plan);
+            return json(res, 200, c.ajustes);
+        }
         if (ruta === 'GET /taller/consumo') return json(res, 200, { ...c.consumo.detalle(), contexto: c.contexto, uso: c.uso, semana: c.semana });
 
         // Equipo: skills, agentes, plugins y conexiones.
@@ -168,6 +183,7 @@ export function crearTaller(o: OpcionesTaller): http.Server {
             if (typeof b.encender !== 'boolean' || !(esSkill ? k.skills : k.agentes).some((x) => x.nombre === nombre)) throw new ErrorHttp(404, 'No existe en tu equipo');
             if (esSkill && nombre.includes(':')) throw new ErrorHttp(409, 'Esa skill viene en un plugin: apaga el plugin');
             await (esSkill ? o.equipo.skill(nombre, b.encender) : o.equipo.agente(nombre, b.encender));
+            c.anotarPlan('');
             c.renovar();
             return json(res, 200, { ok: true });
         }
@@ -178,7 +194,7 @@ export function crearTaller(o: OpcionesTaller): http.Server {
         if (ruta === 'POST /taller/plugins') {
             const b = await leer(req);
             if (b.tienda !== undefined) await o.equipo.tienda(cadena(b.tienda));
-            else { await o.equipo.plugin(cadena(b.accion), cadena(b.id)); c.renovar(); }
+            else { await o.equipo.plugin(cadena(b.accion), cadena(b.id)); c.anotarPlan(''); c.renovar(); }
             return json(res, 200, { ok: true });
         }
         if (ruta === 'GET /taller/conexiones') return json(res, 200, { conexiones: await c.conexiones() });
@@ -186,6 +202,7 @@ export function crearTaller(o: OpcionesTaller): http.Server {
             const b = await leer(req), accion = b.accion;
             if (accion !== 'encender' && accion !== 'apagar' && accion !== 'reconectar') throw new ErrorHttp(400, 'Acción inválida');
             await c.conexion(cadena(b.nombre), accion);
+            if (accion !== 'reconectar') c.anotarPlan('');
             return json(res, 200, { ok: true });
         }
 

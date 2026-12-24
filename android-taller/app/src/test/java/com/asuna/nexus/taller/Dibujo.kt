@@ -42,7 +42,7 @@ class Dibujo {
         pantalla = Pantalla.CHAT; conectado = true; novedades = null
         mensajes = charla
         bot = Bot(true, 11, 12, 410, 5_400)
-        vivo = Vivo(false, Ajustes("opus", "high", "default"), Medida(31), Medida(42, System.currentTimeMillis() + 8_100_000), Medida(18, System.currentTimeMillis() + 300_000_000), Gasto(182_000, 64_000, 4_100_000, 3.9), Gasto(41_000, 12_000, 900_000, 0.9))
+        vivo = Vivo(false, Ajustes("opus", "high", "default", "completo"), Medida(31), Medida(42, System.currentTimeMillis() + 8_100_000), Medida(18, System.currentTimeMillis() + 300_000_000), Gasto(182_000, 64_000, 4_100_000, 3.9), Gasto(41_000, 12_000, 900_000, 0.9))
         equipo = Equipo(
             listOf(Modelo("default", "Recomendado", "El que mejor rinde con tu plan", listOf("low", "medium", "high")), opus, Modelo("haiku", "Haiku 5.5", "El más rápido y barato", emptyList())),
             listOf(Comando("code-review", "Revisa los cambios buscando errores", "[nivel]"), Comando("security-review", "Revisión de seguridad de los cambios", ""), Comando("simplify", "Simplifica el código cambiado", "")),

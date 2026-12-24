@@ -210,6 +210,12 @@ class Estado(app: Application) : AndroidViewModel(app) {
         vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("ajustes", j) }))
     }
 
+    fun elegirPlan(id: String) = tarea("ajustes") {
+        try { vivo = vivo.copy(ajustes = leerAjustes(io { api.pedir("plan", JSONObject().put("plan", id), LARGO) })) }
+        // También si falló a medias: que los interruptores muestren lo que de verdad quedó.
+        finally { equipo = null; plugins = null; conexiones = null; cargarEquipo(fresco = true) }
+    }
+
     /** Deja un pedido listo en el chat para que el Owner lo complete o lo mande. */
     fun preparar(texto: String) { borrador = texto; alChat() }
 

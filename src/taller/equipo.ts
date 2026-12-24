@@ -12,6 +12,15 @@ const REPO = /^[A-Za-z0-9][\w.-]{0,38}\/[\w.][\w.-]{0,99}$/;
 const ACCIONES = { instalar: 'install', encender: 'enable', apagar: 'disable', quitar: 'uninstall', actualizar: 'update' } as const;
 type Accion = keyof typeof ACCIONES;
 
+/** Planes: qué queda encendido y con cuánto esfuerzo. El Owner puede afinar después cada interruptor. */
+export const PLANES = {
+    completo: { esfuerzo: 'high', extras: true, skills: [] as string[], agentes: [] as string[] },
+    medio: { esfuerzo: 'medium', extras: false, skills: ['systematic-debugging', 'test-driven-development', 'typescript-patterns', 'safety-guard'], agentes: ['revisor-asuna', 'medico-bot'] },
+    original: { esfuerzo: '', extras: false, skills: [] as string[], agentes: [] as string[] },
+} as const;
+export type Plan = keyof typeof PLANES;
+export const esPlan = (x: string): x is Plan => Object.hasOwn(PLANES, x);
+
 export interface Plugin { id: string; version: string; encendido: boolean; propio: boolean }
 export interface Ofrecido { id: string; nombre: string; descripcion: string; tienda: string; instalaciones: number; puesto: boolean }
 
@@ -31,11 +40,13 @@ export class Equipo {
     /** Lo que ve la app: cada skill y agente con su interruptor. Las skills de un plugin van con su plugin. */
     lista(c: Catalogo): Record<string, unknown> {
         const a = this.#leer();
+        const apagados = new Set(Object.entries(OBJETO(a.enabledPlugins)).filter(([, v]) => v === false).map(([id]) => id.split('@')[0]));
+        const conPlugin = (n: string) => !n.includes(':') || !apagados.has(n.split(':')[0]);
         const skills = OBJETO(a.skillOverrides), negados = new Set(LISTA(OBJETO(a.permissions).deny));
         return {
-            skills: c.skills.map((s) => ({ ...s, encendida: skills[s.nombre] !== 'off', plugin: s.nombre.includes(':') ? s.nombre.split(':')[0] : '' })),
+            skills: c.skills.map((s) => ({ ...s, encendida: skills[s.nombre] !== 'off' && conPlugin(s.nombre), plugin: s.nombre.includes(':') ? s.nombre.split(':')[0] : '' })),
             permisos: LISTA(OBJETO(a.permissions).allow).map(texto).filter(Boolean),
-            agentes: c.agentes.map((x) => ({ ...x, encendido: !negados.has(`Agent(${x.nombre})`), plugin: x.nombre.includes(':') ? x.nombre.split(':')[0] : '' })),
+            agentes: c.agentes.map((x) => ({ ...x, encendido: !negados.has(`Agent(${x.nombre})`) && conPlugin(x.nombre), plugin: x.nombre.includes(':') ? x.nombre.split(':')[0] : '' })),
         };
     }
 
@@ -53,6 +64,28 @@ export class Equipo {
             const deny = LISTA(p.deny).filter((x) => x !== regla);
             if (!encender) deny.push(regla);
             guardarJson(this.#ajustes, { ...a, permissions: { ...p, deny } }, 2);
+        });
+    }
+
+    /** Pone todos los interruptores de un plan de una sola vez. Los permisos guardados y lo demás no se tocan. */
+    plan(nombre: Plan, c: Catalogo): Promise<void> {
+        const { extras, skills, agentes } = PLANES[nombre];
+        return this.#uno(async () => {
+            const plugins = await this.plugins();
+            const a = this.#leer(), p = OBJETO(a.permissions);
+            const deny = LISTA(p.deny).filter((x) => !/^Agent\(.*\)$/.test(texto(x)));
+            // Las que ya estaban apagadas y Claude no nombra siguen apagadas, salvo en el plan completo.
+            const apagadas = extras ? {} : { ...OBJETO(a.skillOverrides) };
+            if (!extras) {
+                for (const s of c.skills) {
+                    if (s.nombre.includes(':')) continue;
+                    if (s.origen === 'built-in' || (skills as readonly string[]).includes(s.nombre)) delete apagadas[s.nombre];
+                    else apagadas[s.nombre] = 'off';
+                }
+                for (const x of c.agentes) if (x.origen && !x.nombre.includes(':') && !(agentes as readonly string[]).includes(x.nombre)) deny.push(`Agent(${x.nombre})`);
+            }
+            const enabledPlugins = { ...OBJETO(a.enabledPlugins), ...Object.fromEntries(plugins.map((x) => [x.id, extras])) };
+            guardarJson(this.#ajustes, { ...a, enabledPlugins, permissions: { ...p, deny }, skillOverrides: apagadas }, 2);
         });
     }
 

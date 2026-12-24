@@ -248,6 +248,28 @@ test('taller: skills, agentes y plugins se encienden y apagan solo en la copia',
     assert.equal(fs.readFileSync(f, 'utf8'), '{mal');
 });
 
+test('taller: cada plan mueve los interruptores y respeta los permisos guardados', async (t) => {
+    const dir = carpeta(), copia = path.join(dir, 'copia'), f = path.join(copia, '.claude/settings.local.json');
+    crear(t, dir);
+    const e = new Equipo({ programa: [process.execPath, FALSO], copia });
+    const s = (nombre: string, origen: string) => ({ nombre, origen, descripcion: '', tokens: 1 });
+    const k = {
+        modelos: [], comandos: [], skills: [s('pdf', 'syncedSkills'), s('safety-guard', 'userSettings'), s('simplify', 'built-in'), s('caveman:x', 'plugin')],
+        agentes: [s('Explore', ''), s('medico-bot', 'userSettings'), s('otro', 'userSettings'), s('caveman:rev', 'plugin')],
+    };
+    const leer = () => JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, unknown>;
+    fs.mkdirSync(path.dirname(f));
+    fs.writeFileSync(f, JSON.stringify({ otra: 1, permissions: { allow: ['x'], deny: ['Bash(malo)', 'Agent(Explore)'] }, skillOverrides: { simplify: 'off' } }));
+    await e.plan('medio', k);
+    assert.deepEqual(leer(), { otra: 1, permissions: { allow: ['x'], deny: ['Bash(malo)', 'Agent(otro)'] }, skillOverrides: { pdf: 'off' }, enabledPlugins: { 'caveman@synced': false } });
+    // Lo de un plugin apagado también se ve apagado.
+    assert.deepEqual((e.lista(k) as { skills: { encendida: boolean }[] }).skills.map((x) => x.encendida), [false, true, true, false]);
+    await e.plan('original', k);
+    assert.deepEqual(leer(), { otra: 1, permissions: { allow: ['x'], deny: ['Bash(malo)', 'Agent(medico-bot)', 'Agent(otro)'] }, skillOverrides: { pdf: 'off', 'safety-guard': 'off' }, enabledPlugins: { 'caveman@synced': false } });
+    await e.plan('completo', k);
+    assert.deepEqual(leer(), { otra: 1, permissions: { allow: ['x'], deny: ['Bash(malo)'] }, skillOverrides: {}, enabledPlugins: { 'caveman@synced': true } });
+});
+
 test('taller: las conexiones se manejan sin mostrar sus claves', async (t) => {
     const c = crear(t, carpeta());
     assert.deepEqual(await c.conexiones(), [{ nombre: 'serena', estado: 'connected', origen: 'user' }]);
@@ -364,7 +386,7 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     t.after(() => { s.closeAllConnections(); s.close(); });
     const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/taller/`;
     const post = (r: string, b: unknown, token = '', ip = '1.1.1.1') => fetch(url + r, { method: 'POST', body: JSON.stringify(b), headers: { authorization: `Bearer ${token}`, 'x-forwarded-for': ip } });
-    for (const r of ['mensaje', 'permiso', 'parar', 'nueva', 'salir', 'adjunto', 'ajustes', 'skill', 'agente', 'olvidar', 'plugins', 'conexiones']) assert.equal((await post(r, { texto: 'hola' })).status, 401, r);
+    for (const r of ['mensaje', 'permiso', 'parar', 'nueva', 'salir', 'adjunto', 'ajustes', 'plan', 'skill', 'agente', 'olvidar', 'plugins', 'conexiones']) assert.equal((await post(r, { texto: 'hola' })).status, 401, r);
     for (const r of ['eventos', 'bot', 'consumo', 'equipo', 'plugins', 'conexiones', 'cambios', 'cambio?ruta=a', 'archivos', 'archivo?ruta=a', 'registro', 'muestra?id=a']) assert.equal((await fetch(url + r)).status, 401, r);
     assert.equal((await post('entrar', { clave: 'mala' })).status, 401);
     const { token } = await (await post('entrar', { clave: CLAVE, dispositivo: 'cel' })).json() as { token: string };
@@ -382,6 +404,17 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     await hasta('sesion-1|image|');
     assert.ok(visto.includes('event: parcial'));
     assert.equal((await post('mensaje', { adjuntos: ['../../../etc/passwd'] }, token)).status, 410);
+
+    // Un plan cambia equipo, conexiones y esfuerzo; mover algo a mano lo deja "a tu manera".
+    while (c.trabajando) await new Promise((r) => setTimeout(r, 10));
+    assert.equal((await post('plan', { plan: 'constructor' }, token)).status, 400);
+    await c.ajustar({ modelo: 'haiku' });
+    assert.deepEqual(await (await post('plan', { plan: 'original' }, token)).json(), { ...c.ajustes, plan: 'original', esfuerzo: '' });
+    assert.equal((await c.conexiones())[0]?.estado, 'disabled');
+    assert.equal(((await (await post('plan', { plan: 'completo' }, token)).json()) as { esfuerzo: string }).esfuerzo, 'high');
+    assert.equal((await c.conexiones())[0]?.estado, 'connected');
+    assert.equal((await post('skill', { nombre: 'pdf', encender: false }, token)).status, 200);
+    assert.equal(c.ajustes.plan, '');
     assert.equal((await post('mensaje', { adjuntos: Array(11).fill(subido.id) }, token)).status, 400);
     assert.equal((await post('skill', { nombre: 'inventada', encender: false }, token)).status, 404);
     assert.equal((await post('skill', { nombre: 'caveman:caveman', encender: false }, token)).status, 409);
