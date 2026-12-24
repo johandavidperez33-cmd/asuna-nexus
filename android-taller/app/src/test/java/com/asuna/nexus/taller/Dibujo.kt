@@ -5,7 +5,11 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertTrue
@@ -74,6 +78,17 @@ class Dibujo {
     @Test fun entrar() = foto("01-entrar", estado { pantalla = Pantalla.ENTRAR })
     @Test fun vacio() = foto("02-vacio", estado { mensajes = emptyList() })
     @Test fun chat() = foto("03-chat", estado())
+    @Test fun usoCasiLleno() = foto("29-uso-casi-lleno", estado { vivo = vivo.copy(contexto = Medida(92)); borrador = "Agrega un comando de sorteos" })
+    @Test fun usoAbierto() {
+        r.setContent { App(estado()) {} }
+        r.onNodeWithContentDescription("Uso, memoria del chat al 31 %").performClick()
+        r.waitForIdle()
+        r.onNodeWithText("Ver todo el consumo").assertExists()
+        // captureToImage fotografía la ventana principal; la ventanita se dibuja desde su propia vista.
+        val v = (r.onAllNodes(isRoot())[1].fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+        val b = r.runOnIdle { Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { v.draw(android.graphics.Canvas(it)) } }
+        File("build/pantallas/30-uso-abierto.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
     @Test fun menu() = foto("24-menu", estado { panel = Panel.MENU })
     @Test fun trabajando() = foto("25-trabajando", estado {
         vivo = vivo.copy(trabajando = true)

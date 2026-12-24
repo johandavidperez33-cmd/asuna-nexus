@@ -8,6 +8,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -315,12 +318,35 @@ private fun Compositor(e: Estado, manos: Manos) = Column(Modifier.fillMaxWidth()
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         Row(Modifier.weight(1f).clip(CAJA).background(color.carta).border(1.dp, color.borde, CAJA).heightIn(min = 50.dp), verticalAlignment = Alignment.Bottom) {
             Mas(e, manos)
-            Escritura(e.borrador, { e.borrador = it }, Modifier.weight(1f).padding(top = 14.dp, bottom = 14.dp, end = if (hay) 0.dp else 14.dp))
+            Escritura(e.borrador, { e.borrador = it }, Modifier.weight(1f).padding(top = 14.dp, bottom = 14.dp))
+            Uso(e)
             if (hay) BotonIcono(Iconos.Micro, "Seguir hablando", color.acento) { manos.hablar() }
         }
         if (e.vivo.trabajando && !hay) Redondito(Iconos.Parar, "Detener a Claude", Rojo, color.fondo, "parar" !in e.enCurso) { e.parar() }
         if (hay) Redondito(Iconos.Enviar, "Enviar", color.barra, color.sobre, !e.ocupado && e.conectado) { e.enviar(e.borrador, delBorrador = true) }
         else Redondito(Iconos.Micro, "Hablar", color.barra, color.sobre) { manos.hablar() }
+    }
+}
+
+/** El círculo de uso, como en Claude: cuánto va lleno de memoria el chat. Al tocarlo muestra también el plan. */
+@Composable
+private fun Uso(e: Estado) = Box {
+    var abierto by remember { mutableStateOf(false) }
+    val lleno = e.vivo.contexto?.porcentaje
+    val tinta = when { (lleno ?: 0) >= 90 -> Rojo; (lleno ?: 0) >= 75 -> Ambar; else -> color.acento }
+    val riel = color.borde
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { abierto = true }.semantics { contentDescription = "Uso" + if (lleno == null) "" else ", memoria del chat al $lleno %" }, Alignment.Center) {
+        Canvas(Modifier.size(30.dp)) {
+            val g = 3.dp.toPx()
+            val lado = Size(size.width - g, size.height - g)
+            drawArc(riel, 0f, 360f, false, Offset(g / 2, g / 2), lado, style = Stroke(g))
+            if (lleno != null && lleno > 0) drawArc(tinta, -90f, 3.6f * lleno.coerceAtMost(100), false, Offset(g / 2, g / 2), lado, style = Stroke(g, cap = StrokeCap.Round))
+        }
+        Mini(lleno?.toString() ?: "–", tinta = color.texto, tamano = 10, negrita = true, lineas = 1)
+    }
+    DropdownMenu(abierto, { abierto = false }, containerColor = color.carta) {
+        Box(Modifier.width(290.dp).padding(horizontal = 8.dp)) { Medidores(e.vivo) }
+        DropdownMenuItem({ Mini("Ver todo el consumo", tinta = color.acento, tamano = 14, negrita = true) }, { abierto = false; e.ir(Pestana.CONSUMO) })
     }
 }
 
