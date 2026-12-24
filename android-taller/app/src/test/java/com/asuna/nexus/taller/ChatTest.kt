@@ -80,6 +80,12 @@ class ChatTest {
         assertEquals(null, faltan(1, 5_000_000))
     }
 
+    @Test fun `la sesion actual vuelve a cero cuando se renueva`() {
+        assertEquals(42, Medida(42, 8_100).alDia(8_099_000).porcentaje)
+        assertEquals(0, Medida(42, 8_100).alDia(8_100_000).porcentaje)
+        assertEquals(42, Medida(42).alDia(8_100_000).porcentaje)
+    }
+
     @Test fun `los dias sin gasto van en cero y sin huecos`() {
         val d = seguidos(listOf(Dia("2026-12-30", Gasto(5)), Dia("2027-01-02", Gasto(7)), Dia("2026-01-01", Gasto(9))), LocalDate.of(2027, 1, 2), 4)
         assertEquals(listOf("2026-12-30" to 5L, "2026-12-31" to 0L, "2027-01-01" to 0L, "2027-01-02" to 7L), d.map { it.dia to it.gasto.entrada })

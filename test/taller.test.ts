@@ -387,6 +387,15 @@ test('taller: las vistas previas solo muestran imágenes y páginas de las carpe
     assert.ok(!fs.readFileSync(path.join(dir, 'datos/historial.jsonl'), 'utf8').includes('"claude","texto":"![web](p.html)'));
 });
 
+test('taller: el uso de la sesión actual sigue ahí después de reiniciar', async (t) => {
+    const dir = carpeta(), c = crear(t, dir);
+    assert.equal(c.uso, null);
+    await decir(c, 'limites');
+    c.cerrar();
+    const otra = crear(t, dir);
+    assert.deepEqual([otra.uso, otra.semana], [{ porcentaje: 42, vuelve: 1900000000 }, { porcentaje: 18, vuelve: 1900500000 }]);
+});
+
 test('taller: la puerta exige clave, frena intentos y permite cerrar todos los teléfonos', async (t) => {
     const dir = carpeta(), c = crear(t, dir);
     const copia = path.join(dir, 'copia'), muestras = new Muestras(path.join(dir, 'datos/muestras'), copia);

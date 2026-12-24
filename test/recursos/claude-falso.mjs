@@ -89,7 +89,10 @@ createInterface({ input: process.stdin }).on('line', (l) => {
     else if (t === 'caer') process.exit(3);
     else if (t === 'colgar') { /* no responde */ }
     else if (t === 'mudo') di({ type: 'result', is_error: false, result: 'respuesta suelta', modelUsage: gasto() });
-    else if (t === 'ajustes') fin(`${modelo}|${esfuerzo}|${modo}`);
+    else if (t === 'limites') {
+        di({ type: 'rate_limit_event', rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.42, resetsAt: 1900000000 }, seven_day: { utilization: 0.18, resetsAt: 1900500000 } } } });
+        fin('listo');
+    } else if (t === 'ajustes') fin(`${modelo}|${esfuerzo}|${modo}`);
     else {
         di({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'ho' } } });
         fin(`${sesion}|${c[0].type}|${process.env.TALLER_CLAVE_HASH ?? 'sin-clave'}|${valor('--resume') ? 'sigue' : 'nueva'}`);

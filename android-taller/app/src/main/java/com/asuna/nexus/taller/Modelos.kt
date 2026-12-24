@@ -74,9 +74,12 @@ fun nombreModelo(id: String): String {
 }
 
 /** "en 2 h 15 min", contado desde ahora. Acepta segundos o milisegundos. */
+private fun enMs(t: Long) = if (t < 100_000_000_000) t * 1000 else t
+/** Si la hora de renovarse ya pasó, lo gastado vuelve a cero aunque Claude no haya avisado todavía. */
+fun Medida.alDia(ahora: Long = System.currentTimeMillis()) = if (vuelve > 0 && enMs(vuelve) <= ahora) Medida(0) else this
 fun faltan(vuelve: Long, ahora: Long): String? {
     if (vuelve <= 0) return null
-    val min = ((if (vuelve < 100_000_000_000) vuelve * 1000 else vuelve) - ahora) / 60_000
+    val min = (enMs(vuelve) - ahora) / 60_000
     return when {
         min <= 0 -> null
         min < 60 -> "en $min min"

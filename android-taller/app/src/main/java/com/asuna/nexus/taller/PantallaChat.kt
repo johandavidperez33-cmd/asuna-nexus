@@ -332,10 +332,10 @@ private fun Compositor(e: Estado, manos: Manos) = Column(Modifier.fillMaxWidth()
 @Composable
 private fun Uso(e: Estado) = Box {
     var abierto by remember { mutableStateOf(false) }
-    val lleno = e.vivo.contexto?.porcentaje
+    val lleno = e.vivo.uso?.alDia()?.porcentaje
     val tinta = when { (lleno ?: 0) >= 90 -> Rojo; (lleno ?: 0) >= 75 -> Ambar; else -> color.acento }
     val riel = color.borde
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { abierto = true }.semantics { contentDescription = "Uso" + if (lleno == null) "" else ", memoria del chat al $lleno %" }, Alignment.Center) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { abierto = true }.semantics { contentDescription = "Uso" + if (lleno == null) "" else ", sesión actual al $lleno %" }, Alignment.Center) {
         Canvas(Modifier.size(30.dp)) {
             val g = 3.dp.toPx()
             val lado = Size(size.width - g, size.height - g)

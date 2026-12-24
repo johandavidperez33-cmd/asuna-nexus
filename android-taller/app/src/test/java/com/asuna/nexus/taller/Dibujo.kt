@@ -78,10 +78,10 @@ class Dibujo {
     @Test fun entrar() = foto("01-entrar", estado { pantalla = Pantalla.ENTRAR })
     @Test fun vacio() = foto("02-vacio", estado { mensajes = emptyList() })
     @Test fun chat() = foto("03-chat", estado())
-    @Test fun usoCasiLleno() = foto("29-uso-casi-lleno", estado { vivo = vivo.copy(contexto = Medida(92)); borrador = "Agrega un comando de sorteos" })
+    @Test fun usoCasiLleno() = foto("29-uso-casi-lleno", estado { vivo = vivo.copy(uso = Medida(92)); borrador = "Agrega un comando de sorteos" })
     @Test fun usoAbierto() {
         r.setContent { App(estado()) {} }
-        r.onNodeWithContentDescription("Uso, memoria del chat al 31 %").performClick()
+        r.onNodeWithContentDescription("Uso, sesión actual al 42 %").performClick()
         r.waitForIdle()
         r.onNodeWithText("Ver todo el consumo").assertExists()
         // captureToImage fotografía la ventana principal; la ventanita se dibuja desde su propia vista.

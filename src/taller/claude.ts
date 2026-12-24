@@ -147,6 +147,9 @@ export class Conversacion extends EventEmitter {
         };
         const c = leerJson(path.join(o.datos, 'catalogo.json')) as Partial<Catalogo>;
         this.#catalogo = { modelos: c.modelos ?? [], comandos: c.comandos ?? [], skills: c.skills ?? [], agentes: c.agentes ?? [] };
+        const l = leerJson(path.join(o.datos, 'limites.json')) as Partial<Pick<Conversacion, 'uso' | 'semana'>>;
+        this.uso = l.uso ?? null;
+        this.semana = l.semana ?? null;
         this.#cargar();
     }
 
@@ -411,6 +414,8 @@ export class Conversacion extends EventEmitter {
             const leer = (x: unknown) => { const i = OBJETO(x); return typeof i.utilization === 'number' ? { porcentaje: Math.round(i.utilization * 100), vuelve: Number(i.resetsAt) || 0 } : null; };
             this.uso = leer(v.five_hour) ?? this.uso;
             this.semana = leer(v.seven_day) ?? this.semana;
+            try { guardarJson(path.join(this.#o.datos, 'limites.json'), { uso: this.uso, semana: this.semana }); } catch { /* se vuelve a guardar con la próxima respuesta */ }
+            this.#cambio();
         } else if (m.type === 'result') this.#resultado(hijo, m);
     }
 

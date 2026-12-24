@@ -157,7 +157,7 @@ private fun Aviso(texto: String, modifier: Modifier, alCerrar: () -> Unit) = Row
 private fun Encabezado(e: Estado) = Row(Modifier.fillMaxWidth().background(color.carta).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     val v = e.vivo
     val espera = remember(e.mensajes) { pendientes(renglones(e.mensajes)).isNotEmpty() }
-    val plan = v.uso?.porcentaje ?: 0
+    val plan = v.uso?.alDia()?.porcentaje ?: 0
     val (dice, tinta) = when {
         !e.conectado -> (if (e.sinRed) "sin conexión, reintentando…" else "conectando…") to Ambar
         espera -> "espera tu respuesta" to Ambar
@@ -202,7 +202,7 @@ private fun PanelMenu(e: Estado) {
                     Pestana.CODIGO -> e.cambios?.archivos?.size?.let { if (it == 0) "Sin cambios por ahora" else if (it == 1) "1 archivo cambiado" else "$it archivos cambiados" } ?: "Lo que Claude cambió, archivo por archivo"
                     Pestana.BOT -> e.bot?.let { b -> (if (b.encendido) "Encendido" else "Apagado") + if (b.subbots != null) " · ${b.subbots} sub-bots conectados" else "" } ?: "Cómo está el bot y qué dice su registro"
                     Pestana.EQUIPO -> "Skills, agentes, plugins, conexiones y permisos"
-                    else -> "${corto(e.vivo.hoy.nuevos)} tokens hoy" + (e.vivo.uso?.let { " · plan al ${it.porcentaje} %" } ?: "")
+                    else -> "${corto(e.vivo.hoy.nuevos)} tokens hoy" + (e.vivo.uso?.alDia()?.let { " · plan al ${it.porcentaje} %" } ?: "")
                 }) { e.ir(p) }
             }
             Opcion(Iconos.Paleta, "Apariencia", "Colores, letra, botones, voz y actualizaciones") { e.panel = Panel.APARIENCIA }
@@ -312,7 +312,7 @@ fun Medidores(v: Vivo) = Carta {
             if (m == null) Mini(sinDato, tamano = 11) else { Barra(m.porcentaje); faltan(m.vuelve, ahora)?.let { Mini("Se renueva $it", tamano = 11) } }
         }
     }
-    uno("Plan, 5 horas", v.uso, "Aparece cuando Claude responda.")
-    uno("Plan, semana", v.semana, "Aparece cuando Claude responda.")
+    uno("Sesión actual (5 horas)", v.uso?.alDia(ahora), "Aparece cuando Claude responda.")
+    uno("Semana", v.semana?.alDia(ahora), "Aparece cuando Claude responda.")
     uno("Memoria de esta conversación", v.contexto, "Aparece cuando Claude responda.")
 }
