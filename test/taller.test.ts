@@ -393,6 +393,7 @@ test('taller: la puerta exige clave, frena intentos y permite cerrar todos los t
     assert.equal(fs.readFileSync(path.join(dir, 'datos/dispositivos.json'), 'utf8').includes(token), false);
 
     const ev = await fetch(`${url}eventos?desde=0`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal(ev.headers.get('content-encoding'), 'identity'); // comprimido, Caddy lo retiene y la app no conecta
     const lector = ev.body!.pipeThrough(new TextDecoderStream()).getReader();
     let visto = '';
     const hasta = async (x: string) => { while (!visto.includes(x)) { const r = await lector.read(); if (r.done) throw new Error('cortado'); visto += r.value; } };

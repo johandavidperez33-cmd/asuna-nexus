@@ -75,7 +75,8 @@ export function crearTaller(o: OpcionesTaller): http.Server {
 
     const transmitir = (req: http.IncomingMessage, res: http.ServerResponse, d: Dispositivo, desde: number) => {
         if (abiertos.size >= 10) throw new ErrorHttp(503, 'Demasiadas conexiones');
-        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        // `identity`: si Caddy comprime este flujo, retiene los datos y la app se queda en "conectando…".
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'content-encoding': 'identity', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' });
         const mandar = (tipo: string, datos: unknown) => {
             // Un teléfono que no lee no puede llenar la memoria: se corta y al volver recibe lo que faltó.
             if (res.writableLength > 8 * 1024 * 1024) { res.destroy(); return; }
