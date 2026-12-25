@@ -98,6 +98,7 @@ Son sesiones casi sin chats: con cuentas reales la RAM por sesión será mayor.
 
 - **100.000 sub-bots reales.** Lo de arriba es simulado: no prueba red, cifrado, memoria con sesión iniciada ni límites de WhatsApp.
 - Varios servidores: los procesos comparten SQLite solo dentro de una misma máquina.
+- **Baileys 7.3.1.** Pendiente: las mediciones con sesión iniciada de arriba son de la 7.3.0 y no se repitieron.
 - **RAM por sesión real de Baileys.** Este entorno no puede conectarse a WhatsApp (red bloqueada). Hay que
   medirlo en el VPS con sesiones reales autorizadas: `GET /v1/resumen` con 10, 50 y 100 sub-bots.
 - Pruebas largas (24 h, 72 h, 7 días): no se han corrido. No se declaran superadas.
